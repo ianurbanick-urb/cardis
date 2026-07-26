@@ -1,0 +1,30 @@
+# Build results
+bin/
+obj/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# User-specific config with secrets/environment overrides
+appsettings.Development.json
+appsettings.Production.json
+
+# Rider / VS Code
+.idea/
+.vscode/
+
+# NuGet
+*.nupkg
+packages/
+
+# Publish output
+publish/
+PublishProfiles/*.user
+
+# OS files
+.DS_Store
+Thumbs.db
