@@ -1,0 +1,16 @@
+using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
+
+namespace CARDIS.Models
+{
+    [Table("Customer_posting_group")]
+    public class CustomerPostingGroup
+    {
+        [Key]
+        [StringLength(10)]
+        public string code { get; set; } = "";
+
+        [StringLength(100)]
+        public string? description { get; set; }
+    }
+}

@@ -24,11 +24,15 @@ namespace CARDIS.Models
         [StringLength(40)]
         public string? post_code { get; set; }
 
+        public PostCode? PostCode { get; set; }
+
         [StringLength(100)]
         public string? city { get; set; }
 
         [StringLength(20)]
         public string? country_code { get; set; }
+
+        public Country? Country { get; set; }
 
         [StringLength(200)]
         public string? email { get; set; }

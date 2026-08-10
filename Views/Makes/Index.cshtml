@@ -1,0 +1,41 @@
+@model IEnumerable<CARDIS.Models.Make>
+
+@{
+    ViewData["Title"] = "Makes";
+}
+
+<h1>Makes</h1>
+<p>
+    <a class="btn btn-primary" asp-controller="Makes" asp-action="New">
+        New Make
+    </a>
+</p>
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>Code</th>
+            <th>Description</th>
+            <th>Warranty</th>
+            <th>Service Contract</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var make in Model)
+        {
+            <tr>
+                <td>@make.code</td>
+                <td>@make.description</td>
+                <td>@make.Warranty</td>
+                <td>@make.Serv_Contract</td>
+                <td>
+                    <a asp-controller="Makes"
+                       asp-action="Card"
+                       asp-route-id="@make.code">
+                        Open
+                    </a>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

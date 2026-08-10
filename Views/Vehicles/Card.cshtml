@@ -1,0 +1,245 @@
+@model CARDIS.ViewModels.VehicleCardViewModel
+
+@{
+    ViewData["Title"] = "Vehicle Card";
+    var isNew = string.IsNullOrEmpty(Model.OriginalVIN);
+}
+
+<h1>Vehicle Card</h1>
+
+<form asp-controller="Vehicles" asp-action="Card" method="post">
+
+    <input type="hidden" asp-for="OriginalVIN" />
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>General</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">VIN</label>
+                    @if (isNew)
+                    {
+                        <input asp-for="VIN" class="form-control" />
+                    }
+                    else
+                    {
+                        <input asp-for="VIN" class="form-control" readonly />
+                    }
+                    <span asp-validation-for="VIN" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Make</label>
+                    <select asp-for="Make_Code" asp-items="ViewBag.MakeList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Model No.</label>
+                    <select asp-for="Model_No" asp-items="ViewBag.ModelList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Variant</label>
+                    <input asp-for="Variant_Code" class="form-control" />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-6">
+                    <label class="form-label">Search Description</label>
+                    <input asp-for="Search_Description" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Type</label>
+                    <input asp-for="Type" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Status</label>
+                    <input asp-for="Vehicle_Status" class="form-control" />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-3 form-check ms-2 mt-4">
+                    <input asp-for="Blocked" class="form-check-input" />
+                    <label class="form-check-label" asp-for="Blocked">Blocked</label>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Ownership</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Customer</label>
+                    <select asp-for="Customer_No" asp-items="ViewBag.CustomerList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Vendor</label>
+                    <select asp-for="Vendor_No" asp-items="ViewBag.VendorList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Location</label>
+                    <select asp-for="Location_Code" asp-items="ViewBag.LocationList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Registration</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">License No.</label>
+                    <input asp-for="License_No" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Country of Origin</label>
+                    <select asp-for="Country_of_Origin_Code" asp-items="ViewBag.CountryList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Production Year</label>
+                    <input asp-for="Prod_Year" type="date" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Initial Registration</label>
+                    <input asp-for="Initial_Registration" type="date" class="form-control" />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Mileage</label>
+                    <input asp-for="Mileage" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Net Weight</label>
+                    <input asp-for="Net_Weight" class="form-control" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Posting</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Gen. Prod. Posting Group</label>
+                    <input asp-for="Gen_Prod_Posting_Group" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">VAT Prod. Posting Group</label>
+                    <input asp-for="VAT_Prod_Posting_Group" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">No. Series</label>
+                    <input asp-for="No_Series" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Department</label>
+                    <input asp-for="Department_Code" class="form-control" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <a class="btn btn-secondary"
+       asp-controller="Vehicles"
+       asp-action="Index">
+        Back to list
+    </a>
+
+    <button type="submit" class="btn btn-primary">
+        Save
+    </button>
+
+</form>
+
+@if (isNew)
+{
+    @section Scripts {
+        <script>
+            (function () {
+                document.getElementById('VIN').addEventListener('blur', async function () {
+                    const vin = this.value.trim();
+
+                    if (vin.length < 3) {
+                        return;
+                    }
+
+                    try {
+                        const response = await fetch('/Vehicles/LookupWmc?vin=' + encodeURIComponent(vin));
+
+                        if (!response.ok) {
+                            return;
+                        }
+
+                        const data = await response.json();
+                        selectByValue('Make_Code', data.makeCode);
+                        selectByValue('Model_No', data.modelNo);
+                    } catch (err) {
+                        // ignore lookup errors, user can still pick Make manually
+                    }
+                });
+
+                function selectByValue(elementId, value) {
+                    if (!value) {
+                        return;
+                    }
+
+                    const el = document.getElementById(elementId);
+                    if (!el) {
+                        return;
+                    }
+
+                    const target = value.toString().toLowerCase();
+                    for (const option of el.options) {
+                        if (option.value.toLowerCase() === target) {
+                            el.value = option.value;
+                            return;
+                        }
+                    }
+                }
+            })();
+        </script>
+    }
+}

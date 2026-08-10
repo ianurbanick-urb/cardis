@@ -17,11 +17,17 @@ namespace CARDIS.ViewModels
         public string? RegistrationNo { get; set; }
         public string? VATRegistrationNo { get; set; }
         public string? CustomerTypeCode { get; set; }
+        public string? TitleCode { get; set; }
 
         public string? CustomerPostingGroup { get; set; }
         public string? CustomerPriceGroup { get; set; }
+        public string? GeneralGroupCode { get; set; }
+        public string? VATGroupCode { get; set; }
         public string? PaymentTermsCode { get; set; }
+        public string? PaymentMethodCode { get; set; }
         public string? CurrencyCode { get; set; }
+        public string? SalespersonCode { get; set; }
+        public string? LanguageCode { get; set; }
 
         public string? address_line_1 { get; set; }
         public string? address_line_2 { get; set; }

@@ -19,8 +19,12 @@ namespace CARDIS.Models
         [StringLength(20)]
         public string? CustomerTypeCode { get; set; }
 
+        public CustomerType? CustomerType { get; set; }
+
         [StringLength(20)]
         public string? TitleCode { get; set; }
+
+        public Title? Title { get; set; }
 
         [Required]
         [StringLength(300)]
@@ -47,14 +51,28 @@ namespace CARDIS.Models
         [StringLength(20)]
         public string? SalespersonCode { get; set; }
 
+        public Salesperson? Salesperson { get; set; }
+
         public decimal? BudgetedAmount { get; set; }
         public decimal? CreditLimitLCY { get; set; }
 
         [StringLength(20)]
         public string? CustomerPostingGroup { get; set; }
 
+        public CustomerPostingGroup? CustomerPostingGroupLookup { get; set; }
+
         [StringLength(20)]
         public string? CustomerPriceGroup { get; set; }
+
+        [StringLength(10)]
+        public string? GeneralGroupCode { get; set; }
+
+        public GeneralGroup? GeneralGroup { get; set; }
+
+        [StringLength(10)]
+        public string? VATGroupCode { get; set; }
+
+        public VatGroup? VatGroup { get; set; }
 
         [StringLength(40)]
         public string? CustomerDiscGroup { get; set; }
@@ -62,14 +80,20 @@ namespace CARDIS.Models
         [StringLength(20)]
         public string? LanguageCode { get; set; }
 
+        public Language? Language { get; set; }
+
         [StringLength(20)]
         public string? CurrencyCode { get; set; }
 
         [StringLength(20)]
         public string? PaymentTermsCode { get; set; }
 
+        public PaymentTerm? PaymentTerm { get; set; }
+
         [StringLength(20)]
         public string? PaymentMethodCode { get; set; }
+
+        public PaymentMethod? PaymentMethod { get; set; }
 
         [StringLength(20)]
         public string? ShipmentMethodCode { get; set; }
