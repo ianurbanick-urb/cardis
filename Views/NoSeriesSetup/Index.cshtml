@@ -1,0 +1,86 @@
+@model IEnumerable<CARDIS.Models.NoSeriesSetup>
+
+@{
+    ViewData["Title"] = "No. Series Setup";
+    var noSeriesList = (IEnumerable<CARDIS.Models.NumberSeries>)ViewBag.NoSeriesList;
+}
+
+<h1>No. Series Setup</h1>
+
+<table class="table table-striped align-middle">
+    <thead>
+        <tr>
+            <th>Branch ID</th>
+            <th>Location</th>
+            <th>Document Type</th>
+            <th>No. Series</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var row in Model)
+        {
+            <tr>
+                <td>@row.Branch_ID</td>
+                <td>@row.Location</td>
+                <td>@row.Document_Type</td>
+                <td>
+                    <form asp-controller="NoSeriesSetup" asp-action="Update" method="post" class="d-flex gap-2">
+                        <input type="hidden" name="branchId" value="@row.Branch_ID" />
+                        <input type="hidden" name="location" value="@row.Location" />
+                        <input type="hidden" name="documentType" value="@row.Document_Type" />
+
+                        <select name="noSeries" class="form-control form-control-sm">
+                            <option value="">-- none --</option>
+                            @foreach (var ns in noSeriesList)
+                            {
+                                @if (ns.Code == row.No_Series)
+                                {
+                                    <option value="@ns.Code" selected>@ns.Code - @ns.Description</option>
+                                }
+                                else
+                                {
+                                    <option value="@ns.Code">@ns.Code - @ns.Description</option>
+                                }
+                            }
+                        </select>
+
+                        <button type="submit" class="btn btn-sm btn-primary">Save</button>
+                    </form>
+                </td>
+                <td>
+                    <form asp-controller="NoSeriesSetup" asp-action="Delete" method="post">
+                        <input type="hidden" name="branchId" value="@row.Branch_ID" />
+                        <input type="hidden" name="location" value="@row.Location" />
+                        <input type="hidden" name="documentType" value="@row.Document_Type" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                    </form>
+                </td>
+            </tr>
+        }
+
+        <tr>
+            <td colspan="5">
+                <form asp-controller="NoSeriesSetup" asp-action="Create" method="post" class="d-flex gap-2 align-items-center">
+                    <input name="branchId" placeholder="Branch ID" class="form-control form-control-sm" />
+                    <input name="location" placeholder="Location" class="form-control form-control-sm" />
+                    <input name="documentType" placeholder="Document Type" class="form-control form-control-sm" />
+
+                    <select name="noSeries" class="form-control form-control-sm">
+                        <option value="">-- none --</option>
+                        @foreach (var ns in noSeriesList)
+                        {
+                            <option value="@ns.Code">@ns.Code - @ns.Description</option>
+                        }
+                    </select>
+
+                    <button type="submit" class="btn btn-sm btn-success text-nowrap">Add</button>
+                </form>
+            </td>
+        </tr>
+    </tbody>
+</table>
+
+<a class="btn btn-secondary" asp-controller="Setup" asp-action="Index">
+    Back to Setup
+</a>

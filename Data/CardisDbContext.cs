@@ -39,6 +39,7 @@ namespace CARDIS.Data
         public DbSet<WorldManufacturerCode> WorldManufacturerCodes { get; set; }
         public DbSet<PurchaseLine> PurchaseLines { get; set; }
         public DbSet<PurchaseHeader> PurchaseHeaders { get; set; }
+        public DbSet<NoSeriesSetup> NoSeriesSetups { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -306,6 +307,9 @@ namespace CARDIS.Data
                 .WithMany()
                 .HasForeignKey(pl => new { pl.Document_Type, pl.Document_No })
                 .HasPrincipalKey(ph => new { ph.Document_Type, ph.No_ });
+
+            modelBuilder.Entity<NoSeriesSetup>()
+                .HasKey(s => new { s.Branch_ID, s.Location, s.Document_Type });
         }
     }
 }

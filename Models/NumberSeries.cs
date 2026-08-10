@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace CARDIS.Models
 {
-    [Table("NumberSeries")]
+    [Table("Number_Series")]
     public class NumberSeries
     {
         [Key]
