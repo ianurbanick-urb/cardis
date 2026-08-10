@@ -53,6 +53,11 @@ namespace CARDIS.Models
 
         public VatGroup? VatGroup { get; set; }
 
+        [StringLength(10)]
+        public string? GeneralGroupCode { get; set; }
+
+        public GeneralGroup? GeneralGroup { get; set; }
+
         public int? address_id { get; set; }
 
         public Address? Address { get; set; }

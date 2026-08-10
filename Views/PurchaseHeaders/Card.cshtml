@@ -1,0 +1,167 @@
+@model CARDIS.ViewModels.PurchaseHeaderCardViewModel
+
+@{
+    ViewData["Title"] = "Purchase Document Card";
+    var isNew = string.IsNullOrEmpty(Model.OriginalNo);
+}
+
+<h1>Purchase Document Card</h1>
+
+<form asp-controller="PurchaseHeaders" asp-action="Card" method="post">
+
+    <input type="hidden" asp-for="OriginalDocumentType" />
+    <input type="hidden" asp-for="OriginalNo" />
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>General</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Document Type</label>
+                    @if (isNew)
+                    {
+                        <select asp-for="Document_Type" asp-items="ViewBag.DocumentTypeList" class="form-control"></select>
+                    }
+                    else
+                    {
+                        <input asp-for="Document_Type" class="form-control" readonly />
+                    }
+                    <span asp-validation-for="Document_Type" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">No.</label>
+                    @if (isNew)
+                    {
+                        <input asp-for="No_" class="form-control" />
+                    }
+                    else
+                    {
+                        <input asp-for="No_" class="form-control" readonly />
+                    }
+                    <span asp-validation-for="No_" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Status</label>
+                    <input asp-for="Status" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Location</label>
+                    <select asp-for="Location_Code" asp-items="ViewBag.LocationList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Posting Date</label>
+                    <input asp-for="Posting_Date" type="date" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Document Date</label>
+                    <input asp-for="Document_Date" type="date" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Due Date</label>
+                    <input asp-for="Due_Date" type="date" class="form-control" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Vendor</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Buy-from Vendor</label>
+                    <select asp-for="Buy_from_Vendor_No" asp-items="ViewBag.BuyFromVendorList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Buy-from Vendor Name</label>
+                    <input asp-for="Buy_from_Vendor_Name" class="form-control" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Pay-to Vendor</label>
+                    <select asp-for="Pay_to_Vendor_No" asp-items="ViewBag.PayToVendorList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Vendor Invoice No.</label>
+                    <input asp-for="Vendor_Invoice_No" class="form-control" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Posting</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Payment Terms</label>
+                    <select asp-for="Payment_Terms_Code" asp-items="ViewBag.PaymentTermList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Payment Method</label>
+                    <select asp-for="Payment_Method_Code" asp-items="ViewBag.PaymentMethodList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Currency</label>
+                    <input asp-for="Currency_Code" class="form-control" />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Amount</label>
+                    <input asp-for="Amount" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Amount Including VAT</label>
+                    <input asp-for="Amount_Including_VAT" class="form-control" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <a class="btn btn-secondary"
+       asp-controller="PurchaseHeaders"
+       asp-action="Index">
+        Back to list
+    </a>
+
+    <button type="submit" class="btn btn-primary">
+        Save
+    </button>
+
+</form>

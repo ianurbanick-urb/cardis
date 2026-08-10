@@ -37,6 +37,8 @@ namespace CARDIS.Data
         public DbSet<VehicleModel> VehicleModels { get; set; }
         public DbSet<Item> Items { get; set; }
         public DbSet<WorldManufacturerCode> WorldManufacturerCodes { get; set; }
+        public DbSet<PurchaseLine> PurchaseLines { get; set; }
+        public DbSet<PurchaseHeader> PurchaseHeaders { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -256,6 +258,54 @@ namespace CARDIS.Data
                 .WithMany()
                 .HasForeignKey(v => v.address_id)
                 .HasPrincipalKey(a => a.ID);
+
+            modelBuilder.Entity<Vendor>()
+                .HasOne(v => v.GeneralGroup)
+                .WithMany()
+                .HasForeignKey(v => v.GeneralGroupCode)
+                .HasPrincipalKey(g => g.code);
+
+            modelBuilder.Entity<PurchaseLine>()
+                .HasKey(pl => new { pl.Document_Type, pl.Document_No, pl.Line_No });
+
+            modelBuilder.Entity<PurchaseHeader>()
+                .HasKey(ph => new { ph.Document_Type, ph.No_ });
+
+            modelBuilder.Entity<PurchaseHeader>()
+                .HasOne(ph => ph.BuyFromVendor)
+                .WithMany()
+                .HasForeignKey(ph => ph.Buy_from_Vendor_No)
+                .HasPrincipalKey(v => v.No);
+
+            modelBuilder.Entity<PurchaseHeader>()
+                .HasOne(ph => ph.PayToVendor)
+                .WithMany()
+                .HasForeignKey(ph => ph.Pay_to_Vendor_No)
+                .HasPrincipalKey(v => v.No);
+
+            modelBuilder.Entity<PurchaseHeader>()
+                .HasOne(ph => ph.PaymentTerm)
+                .WithMany()
+                .HasForeignKey(ph => ph.Payment_Terms_Code)
+                .HasPrincipalKey(p => p.code);
+
+            modelBuilder.Entity<PurchaseHeader>()
+                .HasOne(ph => ph.PaymentMethod)
+                .WithMany()
+                .HasForeignKey(ph => ph.Payment_Method_Code)
+                .HasPrincipalKey(p => p.code);
+
+            modelBuilder.Entity<PurchaseHeader>()
+                .HasOne(ph => ph.Location)
+                .WithMany()
+                .HasForeignKey(ph => ph.Location_Code)
+                .HasPrincipalKey(l => l.Code);
+
+            modelBuilder.Entity<PurchaseLine>()
+                .HasOne(pl => pl.PurchaseHeader)
+                .WithMany()
+                .HasForeignKey(pl => new { pl.Document_Type, pl.Document_No })
+                .HasPrincipalKey(ph => new { ph.Document_Type, ph.No_ });
         }
     }
 }

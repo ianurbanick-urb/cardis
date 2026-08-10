@@ -21,6 +21,7 @@ namespace CARDIS.ViewModels
         public string? CurrencyCode { get; set; }
         public string? LanguageCode { get; set; }
         public string? VATGroupCode { get; set; }
+        public string? GeneralGroupCode { get; set; }
         public bool Blocked { get; set; }
 
         public string? address_line_1 { get; set; }

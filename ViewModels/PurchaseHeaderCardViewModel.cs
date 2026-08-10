@@ -1,0 +1,34 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace CARDIS.ViewModels
+{
+    public class PurchaseHeaderCardViewModel
+    {
+        public string? OriginalDocumentType { get; set; }
+        public string? OriginalNo { get; set; }
+
+        [Required]
+        public string Document_Type { get; set; } = "";
+
+        [Required]
+        public string No_ { get; set; } = "";
+
+        public string? Buy_from_Vendor_No { get; set; }
+        public string? Buy_from_Vendor_Name { get; set; }
+        public string? Pay_to_Vendor_No { get; set; }
+
+        public DateOnly? Posting_Date { get; set; }
+        public DateOnly? Document_Date { get; set; }
+        public DateOnly? Due_Date { get; set; }
+
+        public string? Vendor_Invoice_No { get; set; }
+        public string? Currency_Code { get; set; }
+        public string? Payment_Terms_Code { get; set; }
+        public string? Payment_Method_Code { get; set; }
+        public string? Location_Code { get; set; }
+
+        public decimal? Amount { get; set; }
+        public decimal? Amount_Including_VAT { get; set; }
+        public string? Status { get; set; }
+    }
+}

@@ -1,0 +1,44 @@
+@model IEnumerable<CARDIS.Models.PurchaseHeader>
+
+@{
+    ViewData["Title"] = "Purchase Documents";
+}
+
+<h1>Purchase Documents</h1>
+<p>
+    <a class="btn btn-primary" asp-controller="PurchaseHeaders" asp-action="New">
+        New Purchase Document
+    </a>
+</p>
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>Type</th>
+            <th>No.</th>
+            <th>Buy-from Vendor</th>
+            <th>Posting Date</th>
+            <th>Status</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var header in Model)
+        {
+            <tr>
+                <td>@header.Document_Type</td>
+                <td>@header.No_</td>
+                <td>@header.Buy_from_Vendor_No @header.Buy_from_Vendor_Name</td>
+                <td>@header.Posting_Date</td>
+                <td>@header.Status</td>
+                <td>
+                    <a asp-controller="PurchaseHeaders"
+                       asp-action="Card"
+                       asp-route-documentType="@header.Document_Type"
+                       asp-route-no="@header.No_">
+                        Open
+                    </a>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

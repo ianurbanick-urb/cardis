@@ -33,6 +33,7 @@ namespace CARDIS.Controllers
             await PopulatePaymentMethodListAsync(null);
             await PopulateLanguageListAsync(null);
             await PopulateVatGroupListAsync(null);
+            await PopulateGeneralGroupListAsync(null);
             await PopulateCountryListAsync(null);
             await PopulatePostCodeListAsync(null);
 
@@ -65,6 +66,7 @@ namespace CARDIS.Controllers
                 CurrencyCode = vendor.CurrencyCode,
                 LanguageCode = vendor.LanguageCode,
                 VATGroupCode = vendor.VATGroupCode,
+                GeneralGroupCode = vendor.GeneralGroupCode,
                 Blocked = (vendor.Blocked ?? 0) != 0,
 
                 address_line_1 = vendor.Address?.address_line_1,
@@ -83,6 +85,7 @@ namespace CARDIS.Controllers
             await PopulatePaymentMethodListAsync(vendor.PaymentMethodCode);
             await PopulateLanguageListAsync(vendor.LanguageCode);
             await PopulateVatGroupListAsync(vendor.VATGroupCode);
+            await PopulateGeneralGroupListAsync(vendor.GeneralGroupCode);
             await PopulateCountryListAsync(vendor.Address?.country_code);
             await PopulatePostCodeListAsync(vendor.Address?.post_code);
 
@@ -106,6 +109,7 @@ namespace CARDIS.Controllers
                 await PopulatePaymentMethodListAsync(vm.PaymentMethodCode);
                 await PopulateLanguageListAsync(vm.LanguageCode);
                 await PopulateVatGroupListAsync(vm.VATGroupCode);
+                await PopulateGeneralGroupListAsync(vm.GeneralGroupCode);
                 await PopulateCountryListAsync(vm.country_code);
                 await PopulatePostCodeListAsync(vm.post_code);
 
@@ -160,6 +164,7 @@ namespace CARDIS.Controllers
             vendor.CurrencyCode = vm.CurrencyCode;
             vendor.LanguageCode = vm.LanguageCode;
             vendor.VATGroupCode = vm.VATGroupCode;
+            vendor.GeneralGroupCode = vm.GeneralGroupCode;
             vendor.Blocked = vm.Blocked ? 1 : 0;
 
             if (vendor.Address != null)
@@ -243,6 +248,16 @@ namespace CARDIS.Controllers
                 .ToListAsync();
 
             ViewBag.VatGroupList = new SelectList(groups, "code", "Display", selectedCode);
+        }
+
+        private async Task PopulateGeneralGroupListAsync(string? selectedCode)
+        {
+            var groups = await _context.GeneralGroups
+                .OrderBy(g => g.code)
+                .Select(g => new { g.code, Display = g.code + " - " + g.description })
+                .ToListAsync();
+
+            ViewBag.GeneralGroupList = new SelectList(groups, "code", "Display", selectedCode);
         }
 
         private async Task PopulateCountryListAsync(string? selectedCode)
