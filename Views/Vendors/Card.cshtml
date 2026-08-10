@@ -1,0 +1,298 @@
+@model CARDIS.ViewModels.VendorCardViewModel
+
+@{
+    ViewData["Title"] = "Vendor Card";
+    var isNew = string.IsNullOrEmpty(Model.OriginalNo);
+}
+
+<h1>Vendor Card</h1>
+
+<form asp-controller="Vendors" asp-action="Card" method="post">
+
+    <input type="hidden" asp-for="OriginalNo" />
+    <input type="hidden" asp-for="address_id" />
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>General</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Vendor No.</label>
+                    @if (isNew)
+                    {
+                        <input asp-for="No" class="form-control" />
+                    }
+                    else
+                    {
+                        <input asp-for="No" class="form-control" readonly />
+                    }
+                    <span asp-validation-for="No" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-9">
+                    <label class="form-label">Name</label>
+                    <input asp-for="Name" class="form-control" />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-6">
+                    <label class="form-label">Registered Name</label>
+                    <input asp-for="RegisteredName" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Registration No.</label>
+                    <div class="input-group">
+                        <input asp-for="RegistrationNo" class="form-control" />
+                        <button type="button" id="aresLookupBtn" class="btn btn-outline-secondary">
+                            Load from ARES
+                        </button>
+                    </div>
+                    <div id="aresLookupError" class="text-danger small mt-1 d-none"></div>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">VAT Registration No.</label>
+                    <input asp-for="VATRegistrationNo" class="form-control" />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Tax Registration No.</label>
+                    <input asp-for="TaxRegistrationNo" class="form-control" />
+                </div>
+
+                <div class="col-md-3 form-check ms-2 mt-4">
+                    <input asp-for="Blocked" class="form-check-input" />
+                    <label class="form-check-label" asp-for="Blocked">Blocked</label>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Address</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-8">
+                    <label class="form-label">Address</label>
+                    <input asp-for="address_line_1" class="form-control" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Address 2</label>
+                    <input asp-for="address_line_2" class="form-control" />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Post Code</label>
+                    <input asp-for="post_code" class="form-control" list="post_code_list" autocomplete="off" />
+                    <datalist id="post_code_list">
+                        @foreach (var p in ViewBag.PostCodeList)
+                        {
+                            <option value="@p.code" data-city="@p.city">@p.city</option>
+                        }
+                    </datalist>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">City</label>
+                    <input asp-for="city" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Country</label>
+                    <select asp-for="country_code" asp-items="ViewBag.CountryList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Contact</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Phone</label>
+                    <input asp-for="phone_no" class="form-control" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Mobile</label>
+                    <input asp-for="mobile_phone_no" class="form-control" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Email</label>
+                    <input asp-for="email" class="form-control" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Posting</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Payment Terms</label>
+                    <select asp-for="PaymentTermsCode" asp-items="ViewBag.PaymentTermList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Payment Method</label>
+                    <select asp-for="PaymentMethodCode" asp-items="ViewBag.PaymentMethodList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Currency</label>
+                    <input asp-for="CurrencyCode" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Language</label>
+                    <select asp-for="LanguageCode" asp-items="ViewBag.LanguageList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">VAT Group</label>
+                    <select asp-for="VATGroupCode" asp-items="ViewBag.VatGroupList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <a class="btn btn-secondary"
+       asp-controller="Vendors"
+       asp-action="Index">
+        Back to list
+    </a>
+
+    <button type="submit" class="btn btn-primary">
+        Save
+    </button>
+
+</form>
+
+@section Scripts {
+    <script>
+        document.getElementById('post_code').addEventListener('input', function () {
+            const cityInput = document.getElementById('city');
+            const datalist = document.getElementById('post_code_list');
+
+            if (!cityInput || !datalist) {
+                return;
+            }
+
+            const match = Array.from(datalist.options).find(o => o.value === this.value);
+
+            if (match) {
+                cityInput.value = match.dataset.city || '';
+            }
+        });
+
+        document.getElementById('aresLookupBtn').addEventListener('click', async function () {
+            const button = this;
+            const icoInput = document.getElementById('RegistrationNo');
+            const errorBox = document.getElementById('aresLookupError');
+            const ico = icoInput.value.trim();
+
+            errorBox.classList.add('d-none');
+            errorBox.textContent = '';
+
+            if (!ico) {
+                errorBox.textContent = 'Zadejte IČO.';
+                errorBox.classList.remove('d-none');
+                return;
+            }
+
+            button.disabled = true;
+            const originalText = button.textContent;
+            button.textContent = 'Loading…';
+
+            try {
+                const response = await fetch('/Ares/Lookup?ico=' + encodeURIComponent(ico));
+                const data = await response.json();
+
+                if (!response.ok) {
+                    errorBox.textContent = data && data.error ? data.error : 'Data se nepodařilo načíst.';
+                    errorBox.classList.remove('d-none');
+                    return;
+                }
+
+                setValue('Name', data.name);
+                setValue('RegisteredName', data.registeredName);
+                setValue('VATRegistrationNo', data.vatRegistrationNo);
+                setValue('address_line_1', data.addressLine1);
+                setValue('city', data.city);
+                setValue('post_code', data.postCode);
+                selectByValue('country_code', data.countryCode);
+                selectByValue('VATGroupCode', data.vatGroupCode);
+            } catch (err) {
+                errorBox.textContent = 'Data se nepodařilo načíst.';
+                errorBox.classList.remove('d-none');
+            } finally {
+                button.disabled = false;
+                button.textContent = originalText;
+            }
+        });
+
+        function setValue(elementId, value) {
+            if (value === undefined || value === null) {
+                return;
+            }
+
+            const el = document.getElementById(elementId);
+            if (el) {
+                el.value = value;
+            }
+        }
+
+        function selectByValue(elementId, value) {
+            if (!value) {
+                return;
+            }
+
+            const el = document.getElementById(elementId);
+            if (!el) {
+                return;
+            }
+
+            const target = value.toString().toLowerCase();
+            for (const option of el.options) {
+                if (option.value.toLowerCase() === target) {
+                    el.value = option.value;
+                    return;
+                }
+            }
+        }
+    </script>
+}

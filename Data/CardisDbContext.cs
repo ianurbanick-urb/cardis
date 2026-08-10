@@ -226,6 +226,36 @@ namespace CARDIS.Data
                 .WithMany()
                 .HasForeignKey(w => w.Default_Model)
                 .HasPrincipalKey(m => m.Code);
+
+            modelBuilder.Entity<Vendor>()
+                .HasOne(v => v.PaymentTerm)
+                .WithMany()
+                .HasForeignKey(v => v.PaymentTermsCode)
+                .HasPrincipalKey(p => p.code);
+
+            modelBuilder.Entity<Vendor>()
+                .HasOne(v => v.PaymentMethod)
+                .WithMany()
+                .HasForeignKey(v => v.PaymentMethodCode)
+                .HasPrincipalKey(p => p.code);
+
+            modelBuilder.Entity<Vendor>()
+                .HasOne(v => v.Language)
+                .WithMany()
+                .HasForeignKey(v => v.LanguageCode)
+                .HasPrincipalKey(l => l.code);
+
+            modelBuilder.Entity<Vendor>()
+                .HasOne(v => v.VatGroup)
+                .WithMany()
+                .HasForeignKey(v => v.VATGroupCode)
+                .HasPrincipalKey(vg => vg.code);
+
+            modelBuilder.Entity<Vendor>()
+                .HasOne(v => v.Address)
+                .WithMany()
+                .HasForeignKey(v => v.address_id)
+                .HasPrincipalKey(a => a.ID);
         }
     }
 }

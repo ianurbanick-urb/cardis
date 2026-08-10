@@ -1,0 +1,41 @@
+@model IEnumerable<CARDIS.Models.Vendor>
+
+@{
+    ViewData["Title"] = "Vendors";
+}
+
+<h1>Vendors</h1>
+<p>
+    <a class="btn btn-primary" asp-controller="Vendors" asp-action="New">
+        New Vendor
+    </a>
+</p>
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>No.</th>
+            <th>Name</th>
+            <th>Registration No.</th>
+            <th>VAT Registration No.</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var vendor in Model)
+        {
+            <tr>
+                <td>@vendor.No</td>
+                <td>@vendor.Name</td>
+                <td>@vendor.RegistrationNo</td>
+                <td>@vendor.VATRegistrationNo</td>
+                <td>
+                    <a asp-controller="Vendors"
+                       asp-action="Card"
+                       asp-route-id="@vendor.No">
+                        Open
+                    </a>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
