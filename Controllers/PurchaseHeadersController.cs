@@ -74,6 +74,22 @@ namespace CARDIS.Controllers
                 Status = header.Status
             };
 
+            vm.Lines = await _context.PurchaseLines
+                .Where(pl => pl.Document_Type == documentType && pl.Document_No == no)
+                .OrderBy(pl => pl.Line_No)
+                .Select(pl => new PurchaseLineRowViewModel
+                {
+                    Line_No = pl.Line_No,
+                    Type = pl.Type,
+                    No_ = pl.No_,
+                    Description = pl.Description,
+                    Location_Code = pl.Location_Code,
+                    Quantity = pl.Quantity,
+                    Direct_Unit_Cost = pl.Direct_Unit_Cost,
+                    Amount = pl.Amount
+                })
+                .ToListAsync();
+
             await PopulateVendorListAsync(header.Buy_from_Vendor_No, "BuyFromVendorList");
             await PopulateVendorListAsync(header.Pay_to_Vendor_No, "PayToVendorList");
             await PopulatePaymentTermListAsync(header.Payment_Terms_Code);
@@ -145,6 +161,58 @@ namespace CARDIS.Controllers
             await _context.SaveChangesAsync();
 
             return RedirectToAction("Card", new { documentType = header.Document_Type, no = header.No_ });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> AddLine(string documentType, string no, string? type, string? itemNo, string? description, string? locationCode, decimal? quantity, decimal? directUnitCost)
+        {
+            var headerExists = await _context.PurchaseHeaders
+                .AnyAsync(h => h.Document_Type == documentType && h.No_ == no);
+
+            if (!headerExists)
+            {
+                return NotFound();
+            }
+
+            var lastLineNo = await _context.PurchaseLines
+                .Where(pl => pl.Document_Type == documentType && pl.Document_No == no)
+                .Select(pl => (int?)pl.Line_No)
+                .MaxAsync() ?? 0;
+
+            _context.PurchaseLines.Add(new PurchaseLine
+            {
+                Document_Type = documentType,
+                Document_No = no,
+                Line_No = lastLineNo + 10000,
+                Type = type,
+                No_ = itemNo,
+                Description = description,
+                Location_Code = locationCode,
+                Quantity = quantity,
+                Direct_Unit_Cost = directUnitCost,
+                Amount = quantity.HasValue && directUnitCost.HasValue ? quantity * directUnitCost : null
+            });
+
+            await _context.SaveChangesAsync();
+
+            return RedirectToAction("Card", new { documentType, no });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteLine(string documentType, string no, int lineNo)
+        {
+            var line = await _context.PurchaseLines.FirstOrDefaultAsync(pl =>
+                pl.Document_Type == documentType && pl.Document_No == no && pl.Line_No == lineNo);
+
+            if (line != null)
+            {
+                _context.PurchaseLines.Remove(line);
+                await _context.SaveChangesAsync();
+            }
+
+            return RedirectToAction("Card", new { documentType, no });
         }
 
         private void PopulateDocumentTypeList(string? selectedType)

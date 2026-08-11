@@ -30,5 +30,7 @@ namespace CARDIS.ViewModels
         public decimal? Amount { get; set; }
         public decimal? Amount_Including_VAT { get; set; }
         public string? Status { get; set; }
+
+        public List<PurchaseLineRowViewModel> Lines { get; set; } = new();
     }
 }

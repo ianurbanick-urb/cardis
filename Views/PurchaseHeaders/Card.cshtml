@@ -165,3 +165,73 @@
     </button>
 
 </form>
+
+@if (!isNew)
+{
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Lines</strong>
+        </div>
+
+        <div class="card-body">
+            <table class="table table-striped align-middle">
+                <thead>
+                    <tr>
+                        <th>Line No.</th>
+                        <th>Type</th>
+                        <th>No.</th>
+                        <th>Description</th>
+                        <th>Location</th>
+                        <th>Quantity</th>
+                        <th>Direct Unit Cost</th>
+                        <th>Amount</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var line in Model.Lines)
+                    {
+                        <tr>
+                            <td>@line.Line_No</td>
+                            <td>@line.Type</td>
+                            <td>@line.No_</td>
+                            <td>@line.Description</td>
+                            <td>@line.Location_Code</td>
+                            <td>@line.Quantity</td>
+                            <td>@line.Direct_Unit_Cost</td>
+                            <td>@line.Amount</td>
+                            <td>
+                                <form asp-controller="PurchaseHeaders" asp-action="DeleteLine" method="post">
+                                    <input type="hidden" name="documentType" value="@Model.Document_Type" />
+                                    <input type="hidden" name="no" value="@Model.No_" />
+                                    <input type="hidden" name="lineNo" value="@line.Line_No" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+
+                    <tr>
+                        <td colspan="9">
+                            <form asp-controller="PurchaseHeaders" asp-action="AddLine" method="post" class="d-flex gap-2 flex-wrap align-items-center">
+                                <input type="hidden" name="documentType" value="@Model.Document_Type" />
+                                <input type="hidden" name="no" value="@Model.No_" />
+
+                                <input name="type" placeholder="Type" class="form-control form-control-sm" style="max-width:100px" />
+                                <input name="itemNo" placeholder="No." class="form-control form-control-sm" style="max-width:100px" />
+                                <input name="description" placeholder="Description" class="form-control form-control-sm" style="max-width:200px" />
+                                <select name="locationCode" class="form-control form-control-sm" style="max-width:120px" asp-items="ViewBag.LocationList">
+                                    <option value="">-- location --</option>
+                                </select>
+                                <input name="quantity" type="number" step="any" placeholder="Quantity" class="form-control form-control-sm" style="max-width:100px" />
+                                <input name="directUnitCost" type="number" step="any" placeholder="Direct Unit Cost" class="form-control form-control-sm" style="max-width:130px" />
+
+                                <button type="submit" class="btn btn-sm btn-success text-nowrap">Add Line</button>
+                            </form>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
