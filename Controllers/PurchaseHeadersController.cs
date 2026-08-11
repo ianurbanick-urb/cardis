@@ -155,31 +155,31 @@ namespace CARDIS.Controllers
         private async Task PopulateVendorListAsync(string? selectedNo, string viewBagKey)
         {
             var vendors = await _context.Vendors
-                .OrderBy(v => v.No)
-                .Select(v => new { v.No, Display = v.No + " - " + v.Name })
+                .OrderBy(v => v.No_)
+                .Select(v => new { v.No_, Display = v.No_ + " - " + v.Name })
                 .ToListAsync();
 
-            ViewData[viewBagKey] = new SelectList(vendors, "No", "Display", selectedNo);
+            ViewData[viewBagKey] = new SelectList(vendors, "No_", "Display", selectedNo);
         }
 
         private async Task PopulatePaymentTermListAsync(string? selectedCode)
         {
             var terms = await _context.PaymentTerms
-                .OrderBy(t => t.code)
-                .Select(t => new { t.code, Display = t.code + " - " + t.description })
+                .OrderBy(t => t.Code)
+                .Select(t => new { t.Code, Display = t.Code + " - " + t.Description })
                 .ToListAsync();
 
-            ViewBag.PaymentTermList = new SelectList(terms, "code", "Display", selectedCode);
+            ViewBag.PaymentTermList = new SelectList(terms, "Code", "Display", selectedCode);
         }
 
         private async Task PopulatePaymentMethodListAsync(string? selectedCode)
         {
             var methods = await _context.PaymentMethods
-                .OrderBy(m => m.code)
-                .Select(m => new { m.code, Display = m.code + " - " + m.description })
+                .OrderBy(m => m.Code)
+                .Select(m => new { m.Code, Display = m.Code + " - " + m.Description })
                 .ToListAsync();
 
-            ViewBag.PaymentMethodList = new SelectList(methods, "code", "Display", selectedCode);
+            ViewBag.PaymentMethodList = new SelectList(methods, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateLocationListAsync(string? selectedCode)

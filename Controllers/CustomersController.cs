@@ -1,4 +1,4 @@
-﻿using CARDIS.Data;
+using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
@@ -37,7 +37,7 @@ namespace CARDIS.Controllers
 
             var address = new Address
             {
-                TenantId = tenantId
+                TenantID = tenantId
             };
 
             _context.Addresses.Add(address);
@@ -50,16 +50,16 @@ namespace CARDIS.Controllers
                 TenantID = tenantId,
                 CustomerNo = customerNo,
                 Name = "New Customer",
-                address_id = address.ID
+                AddressID = address.ID
             };
 
             _context.Customers.Add(customer);
 
             _context.AddressLinks.Add(new AddressLink
             {
-                address_id = address.ID,
-                link_type_code = "CUSTOMER",
-                entity_id = customer.CustomerID
+                AddressID = address.ID,
+                LinkTypeCode = "CUSTOMER",
+                EntityID = customer.CustomerID
             });
 
             await _context.SaveChangesAsync();
@@ -82,7 +82,7 @@ namespace CARDIS.Controllers
             var vm = new CustomerCardViewModel
             {
                 CustomerID = customer.CustomerID,
-                address_id = customer.address_id,
+                AddressID = customer.AddressID,
 
                 CustomerNo = customer.CustomerNo,
                 Name = customer.Name,
@@ -103,22 +103,22 @@ namespace CARDIS.Controllers
                 SalespersonCode = customer.SalespersonCode,
                 LanguageCode = customer.LanguageCode,
 
-                address_line_1 = customer.Address?.address_line_1,
-                address_line_2 = customer.Address?.address_line_2,
-                post_code = customer.Address?.post_code,
-                city = customer.Address?.city,
-                country_code = customer.Address?.country_code,
+                AddressLine1 = customer.Address?.AddressLine1,
+                AddressLine2 = customer.Address?.AddressLine2,
+                PostCodeCode = customer.Address?.PostCodeCode,
+                City = customer.Address?.City,
+                CountryCode = customer.Address?.CountryCode,
 
-                phone_no = customer.Address?.phone_no,
-                mobile_phone_no = customer.Address?.mobile_phone_no,
-                email = customer.Address?.email,
-                invoicing_email = customer.Address?.invoicing_email
+                PhoneNo = customer.Address?.PhoneNo,
+                MobilePhoneNo = customer.Address?.MobilePhoneNo,
+                Email = customer.Address?.Email,
+                InvoicingEmail = customer.Address?.InvoicingEmail
             };
 
             await PopulateSalespersonListAsync(customer.SalespersonCode);
             await PopulateLanguageListAsync(customer.LanguageCode);
-            await PopulateCountryListAsync(customer.Address?.country_code);
-            await PopulatePostCodeListAsync(customer.Address?.post_code);
+            await PopulateCountryListAsync(customer.Address?.CountryCode);
+            await PopulatePostCodeListAsync(customer.Address?.PostCodeCode);
             await PopulateCustomerTypeListAsync(customer.CustomerTypeCode);
             await PopulateTitleListAsync(customer.TitleCode);
             await PopulateCustomerPostingGroupListAsync(customer.CustomerPostingGroup);
@@ -162,20 +162,20 @@ namespace CARDIS.Controllers
 
             if (customer.Address != null)
             {
-                var postCode = vm.post_code?.Trim();
+                var postCode = vm.PostCodeCode?.Trim();
 
-                customer.Address.address_line_1 = vm.address_line_1;
-                customer.Address.address_line_2 = vm.address_line_2;
-                customer.Address.post_code = postCode;
-                customer.Address.city = vm.city;
-                customer.Address.country_code = vm.country_code;
+                customer.Address.AddressLine1 = vm.AddressLine1;
+                customer.Address.AddressLine2 = vm.AddressLine2;
+                customer.Address.PostCodeCode = postCode;
+                customer.Address.City = vm.City;
+                customer.Address.CountryCode = vm.CountryCode;
 
-                customer.Address.phone_no = vm.phone_no;
-                customer.Address.mobile_phone_no = vm.mobile_phone_no;
-                customer.Address.email = vm.email;
-                customer.Address.invoicing_email = vm.invoicing_email;
+                customer.Address.PhoneNo = vm.PhoneNo;
+                customer.Address.MobilePhoneNo = vm.MobilePhoneNo;
+                customer.Address.Email = vm.Email;
+                customer.Address.InvoicingEmail = vm.InvoicingEmail;
 
-                await EnsurePostCodeExistsAsync(postCode, vm.city, vm.country_code);
+                await EnsurePostCodeExistsAsync(postCode, vm.City, vm.CountryCode);
             }
 
             await _context.SaveChangesAsync();
@@ -190,15 +190,15 @@ namespace CARDIS.Controllers
                 return;
             }
 
-            var exists = await _context.PostCodes.AnyAsync(p => p.code == code);
+            var exists = await _context.PostCodes.AnyAsync(p => p.Code == code);
 
             if (!exists)
             {
                 _context.PostCodes.Add(new PostCode
                 {
-                    code = code,
-                    city = city,
-                    country_code = countryCode ?? "CZ"
+                    Code = code,
+                    City = city,
+                    CountryCode = countryCode ?? "CZ"
                 });
             }
         }
@@ -206,38 +206,38 @@ namespace CARDIS.Controllers
         private async Task PopulateSalespersonListAsync(string? selectedCode)
         {
             var salespeople = await _context.Salespersons
-                .OrderBy(s => s.code)
-                .Select(s => new { s.code, Display = s.code + " - " + s.description })
+                .OrderBy(s => s.Code)
+                .Select(s => new { s.Code, Display = s.Code + " - " + s.Description })
                 .ToListAsync();
 
-            ViewBag.SalespersonList = new SelectList(salespeople, "code", "Display", selectedCode);
+            ViewBag.SalespersonList = new SelectList(salespeople, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateLanguageListAsync(string? selectedCode)
         {
             var languages = await _context.Languages
-                .OrderBy(l => l.code)
-                .Select(l => new { l.code, Display = l.code + " - " + l.description })
+                .OrderBy(l => l.Code)
+                .Select(l => new { l.Code, Display = l.Code + " - " + l.Description })
                 .ToListAsync();
 
-            ViewBag.LanguageList = new SelectList(languages, "code", "Display", selectedCode);
+            ViewBag.LanguageList = new SelectList(languages, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateCountryListAsync(string? selectedCode)
         {
             var countries = await _context.Countries
-                .OrderBy(c => c.code)
-                .Select(c => new { c.code, Display = c.code + " - " + c.description })
+                .OrderBy(c => c.Code)
+                .Select(c => new { c.Code, Display = c.Code + " - " + c.Description })
                 .ToListAsync();
 
-            ViewBag.CountryList = new SelectList(countries, "code", "Display", selectedCode);
+            ViewBag.CountryList = new SelectList(countries, "Code", "Display", selectedCode);
         }
 
         private async Task PopulatePostCodeListAsync(string? selectedCode)
         {
             var postCodes = await _context.PostCodes
-                .OrderBy(p => p.code)
-                .Select(p => new { p.code, p.city })
+                .OrderBy(p => p.Code)
+                .Select(p => new { p.Code, p.City })
                 .ToListAsync();
 
             ViewBag.PostCodeList = postCodes;
@@ -246,71 +246,71 @@ namespace CARDIS.Controllers
         private async Task PopulateCustomerTypeListAsync(string? selectedCode)
         {
             var customerTypes = await _context.CustomerTypes
-                .OrderBy(t => t.code)
-                .Select(t => new { t.code, Display = t.code + " - " + t.description })
+                .OrderBy(t => t.Code)
+                .Select(t => new { t.Code, Display = t.Code + " - " + t.Description })
                 .ToListAsync();
 
-            ViewBag.CustomerTypeList = new SelectList(customerTypes, "code", "Display", selectedCode);
+            ViewBag.CustomerTypeList = new SelectList(customerTypes, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateTitleListAsync(string? selectedCode)
         {
             var titles = await _context.Titles
-                .OrderBy(t => t.code)
-                .Select(t => new { t.code, Display = t.code + " - " + t.description })
+                .OrderBy(t => t.Code)
+                .Select(t => new { t.Code, Display = t.Code + " - " + t.Description })
                 .ToListAsync();
 
-            ViewBag.TitleList = new SelectList(titles, "code", "Display", selectedCode);
+            ViewBag.TitleList = new SelectList(titles, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateCustomerPostingGroupListAsync(string? selectedCode)
         {
             var groups = await _context.CustomerPostingGroups
-                .OrderBy(g => g.code)
-                .Select(g => new { g.code, Display = g.code + " - " + g.description })
+                .OrderBy(g => g.Code)
+                .Select(g => new { g.Code, Display = g.Code + " - " + g.Description })
                 .ToListAsync();
 
-            ViewBag.CustomerPostingGroupList = new SelectList(groups, "code", "Display", selectedCode);
+            ViewBag.CustomerPostingGroupList = new SelectList(groups, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateGeneralGroupListAsync(string? selectedCode)
         {
             var groups = await _context.GeneralGroups
-                .OrderBy(g => g.code)
-                .Select(g => new { g.code, Display = g.code + " - " + g.description })
+                .OrderBy(g => g.Code)
+                .Select(g => new { g.Code, Display = g.Code + " - " + g.Description })
                 .ToListAsync();
 
-            ViewBag.GeneralGroupList = new SelectList(groups, "code", "Display", selectedCode);
+            ViewBag.GeneralGroupList = new SelectList(groups, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateVatGroupListAsync(string? selectedCode)
         {
             var groups = await _context.VatGroups
-                .OrderBy(g => g.code)
-                .Select(g => new { g.code, Display = g.code + " - " + g.description })
+                .OrderBy(g => g.Code)
+                .Select(g => new { g.Code, Display = g.Code + " - " + g.Description })
                 .ToListAsync();
 
-            ViewBag.VatGroupList = new SelectList(groups, "code", "Display", selectedCode);
+            ViewBag.VatGroupList = new SelectList(groups, "Code", "Display", selectedCode);
         }
 
         private async Task PopulatePaymentTermListAsync(string? selectedCode)
         {
             var terms = await _context.PaymentTerms
-                .OrderBy(t => t.code)
-                .Select(t => new { t.code, Display = t.code + " - " + t.description })
+                .OrderBy(t => t.Code)
+                .Select(t => new { t.Code, Display = t.Code + " - " + t.Description })
                 .ToListAsync();
 
-            ViewBag.PaymentTermList = new SelectList(terms, "code", "Display", selectedCode);
+            ViewBag.PaymentTermList = new SelectList(terms, "Code", "Display", selectedCode);
         }
 
         private async Task PopulatePaymentMethodListAsync(string? selectedCode)
         {
             var methods = await _context.PaymentMethods
-                .OrderBy(m => m.code)
-                .Select(m => new { m.code, Display = m.code + " - " + m.description })
+                .OrderBy(m => m.Code)
+                .Select(m => new { m.Code, Display = m.Code + " - " + m.Description })
                 .ToListAsync();
 
-            ViewBag.PaymentMethodList = new SelectList(methods, "code", "Display", selectedCode);
+            ViewBag.PaymentMethodList = new SelectList(methods, "Code", "Display", selectedCode);
         }
     }
 }

@@ -136,7 +136,7 @@ namespace CARDIS.Models
         [StringLength(100)]
         public string? UpdatedByUserID { get; set; }
 
-        public int? address_id { get; set; }
+        public int? AddressID { get; set; }
 
         public Address? Address { get; set; }
     }

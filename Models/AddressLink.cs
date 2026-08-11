@@ -6,16 +6,16 @@ namespace CARDIS.Models
     [Table("Address_link")]
     public class AddressLink
     {
-        public int address_id { get; set; }
+        public int AddressID { get; set; }
 
         public Address? Address { get; set; }
 
         [StringLength(20)]
-        public string link_type_code { get; set; } = "";
+        public string LinkTypeCode { get; set; } = "";
 
         public AddressLinkType? AddressLinkType { get; set; }
 
-        public Guid entity_id { get; set; }
+        public Guid EntityID { get; set; }
 
         [StringLength(20)]
         public string AddressTypeCode { get; set; } = "PRIMARY";

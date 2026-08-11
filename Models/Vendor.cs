@@ -8,7 +8,7 @@ namespace CARDIS.Models
     {
         [Key]
         [StringLength(20)]
-        public string No { get; set; } = "";
+        public string No_ { get; set; } = "";
 
         public Guid VendorID { get; set; }
 
@@ -58,7 +58,7 @@ namespace CARDIS.Models
 
         public GeneralGroup? GeneralGroup { get; set; }
 
-        public int? address_id { get; set; }
+        public int? AddressID { get; set; }
 
         public Address? Address { get; set; }
 

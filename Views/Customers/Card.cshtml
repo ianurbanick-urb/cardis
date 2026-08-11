@@ -9,7 +9,7 @@
 <form asp-controller="Customers" asp-action="Card" method="post">
 
     <input type="hidden" asp-for="CustomerID" />
-    <input type="hidden" asp-for="address_id" />
+    <input type="hidden" asp-for="AddressID" />
 
     <div class="card mb-3">
         <div class="card-header">
@@ -93,35 +93,35 @@
             <div class="row mb-3">
                 <div class="col-md-8">
                     <label class="form-label">Address</label>
-                    <input asp-for="address_line_1" class="form-control" />
+                    <input asp-for="AddressLine1" class="form-control" />
                 </div>
 
                 <div class="col-md-4">
                     <label class="form-label">Address 2</label>
-                    <input asp-for="address_line_2" class="form-control" />
+                    <input asp-for="AddressLine2" class="form-control" />
                 </div>
             </div>
 
             <div class="row mb-3">
                 <div class="col-md-3">
                     <label class="form-label">Post Code</label>
-                    <input asp-for="post_code" class="form-control" list="post_code_list" autocomplete="off" />
+                    <input asp-for="PostCodeCode" class="form-control" list="post_code_list" autocomplete="off" />
                     <datalist id="post_code_list">
                         @foreach (var p in ViewBag.PostCodeList)
                         {
-                            <option value="@p.code" data-city="@p.city">@p.city</option>
+                            <option value="@p.Code" data-city="@p.City">@p.City</option>
                         }
                     </datalist>
                 </div>
 
                 <div class="col-md-6">
                     <label class="form-label">City</label>
-                    <input asp-for="city" class="form-control" />
+                    <input asp-for="City" class="form-control" />
                 </div>
 
                 <div class="col-md-3">
                     <label class="form-label">Country</label>
-                    <select asp-for="country_code" asp-items="ViewBag.CountryList" class="form-control">
+                    <select asp-for="CountryCode" asp-items="ViewBag.CountryList" class="form-control">
                         <option value="">-- none --</option>
                     </select>
                 </div>
@@ -138,17 +138,17 @@
             <div class="row mb-3">
                 <div class="col-md-4">
                     <label class="form-label">Phone</label>
-                    <input asp-for="phone_no" class="form-control" />
+                    <input asp-for="PhoneNo" class="form-control" />
                 </div>
 
                 <div class="col-md-4">
                     <label class="form-label">Mobile</label>
-                    <input asp-for="mobile_phone_no" class="form-control" />
+                    <input asp-for="MobilePhoneNo" class="form-control" />
                 </div>
 
                 <div class="col-md-4">
                     <label class="form-label">Email</label>
-                    <input asp-for="email" class="form-control" />
+                    <input asp-for="Email" class="form-control" />
                 </div>
             </div>
         </div>
@@ -232,8 +232,8 @@
 
 @section Scripts {
     <script>
-        document.getElementById('post_code').addEventListener('input', function () {
-            const cityInput = document.getElementById('city');
+        document.getElementById('PostCodeCode').addEventListener('input', function () {
+            const cityInput = document.getElementById('City');
             const datalist = document.getElementById('post_code_list');
 
             if (!cityInput || !datalist) {
@@ -279,10 +279,10 @@
                 setValue('Name', data.name);
                 setValue('RegisteredName', data.registeredName);
                 setValue('VATRegistrationNo', data.vatRegistrationNo);
-                setValue('address_line_1', data.addressLine1);
-                setValue('city', data.city);
-                setValue('post_code', data.postCode);
-                selectByValue('country_code', data.countryCode);
+                setValue('AddressLine1', data.addressLine1);
+                setValue('City', data.city);
+                setValue('PostCodeCode', data.postCode);
+                selectByValue('CountryCode', data.countryCode);
                 selectByValue('GeneralGroupCode', data.generalGroupCode);
                 selectByValue('VATGroupCode', data.vatGroupCode);
             } catch (err) {

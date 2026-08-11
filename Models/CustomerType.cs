@@ -8,21 +8,21 @@ namespace CARDIS.Models
     {
         [Key]
         [StringLength(10)]
-        public string code { get; set; } = "";
+        public string Code { get; set; } = "";
 
         [StringLength(50)]
-        public string? description { get; set; }
+        public string? Description { get; set; }
 
         [StringLength(30)]
-        public string? type_option { get; set; }
+        public string? TypeOption { get; set; }
 
         [StringLength(10)]
-        public string? gen_group_code { get; set; }
+        public string? GeneralGroupCode { get; set; }
 
         public GeneralGroup? GeneralGroup { get; set; }
 
         [StringLength(10)]
-        public string? vat_group_code { get; set; }
+        public string? VatGroupCode { get; set; }
 
         public VatGroup? VatGroup { get; set; }
     }

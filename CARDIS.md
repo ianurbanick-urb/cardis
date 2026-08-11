@@ -19,15 +19,50 @@ Webová aplikace typu dealer management system (DMS). ASP.NET Core MVC
   (viz CustomersController jako referenční vzor)
 - Async metody (Task<IActionResult>), EF dotazy přes async (ToListAsync 
   apod.)
-- [DOPLNIT: konvence pojmenování tabulek/sloupců, validace 
-  (DataAnnotations/FluentValidation?), nullable reference types 
-  zapnuté/vypnuté, logování]
+- Nullable reference types: zapnuté (`<Nullable>enable</Nullable>` v 
+  CARDIS.csproj). Povinná pole jako non-nullable s výchozí hodnotou 
+  (`= ""`), nepovinná jako `string?`/`int?`/`decimal?` atd.
+- Validace: DataAnnotations na entitách (`[Required]`, `[StringLength(n)]`, 
+  `[Key]`), žádná FluentValidation. Kontrola v controllerech přes 
+  `ModelState.IsValid` (viz MakesController, VendorsController, 
+  VehiclesController, PurchaseHeadersController).
+- Mapování na tabulky přes `[Table("Nazev_Tabulky")]`, DbSet v 
+  CardisDbContext má vždy anglický plurál (`Vendors`, `Vehicles`...), 
+  bez ohledu na to, jak se jmenuje tabulka v DB.
+- Vztahy (FK) se nekonfigurují konvencí, ale explicitně v 
+  `OnModelCreating` přes `HasOne/WithMany/HasForeignKey/HasPrincipalKey` 
+  – typicky FK je kód (string), ne surrogate ID, takže je potřeba i 
+  `HasPrincipalKey`.
+- Pojmenování sloupců/vlastností je jedno pravidlo, ne dvě: **property 
+  = přesný název pole z Business Central/NAV, mezera nahrazena 
+  podtržítkem** (`Vendor_No`, `Location_Code`, `Posting_Date`). Pole, 
+  jejichž BC název je jedno slovo, tak vyjdou jako obyčejný PascalCase 
+  bez podtržítka (`Code`, `Description`, `Type`) – nejde o výjimku, jen 
+  o důsledek stejného pravidla. Pole zakončená v BC tečkou (`"No."`) 
+  mají v C# koncové podtržítko (`No_`), a to i tam, kde by to jinak 
+  nebylo nutné (viz `Vendor.No_`) – kvůli konzistenci se všemi ostatními 
+  `No_` poli.
+  - Entity, které nemají žádný přímý protějšek v BC (typicky `Address` 
+    jako sdílená adresní entita napojená přes `AddressLink`) – použij 
+    běžný idiomatický PascalCase bez podtržítek.
+  - Do 2026-08 byla část staršího kódu (Address, lookup tabulky jako 
+    Country/Language/PaymentTerm/VatGroup..., AddressLink, CustomerType, 
+    Make, Vendor.No) v nekonzistentním lowercase snake_case stylu 
+    (`code`, `address_id`, `country_code`...). Toto bylo narovnáno na 
+    výše uvedené pravidlo. Při psaní nové entity už touto fází neprocházej 
+    – rovnou pojmenovávej podle pravidla výše.
+- Logování: není zavedené žádné (žádný `ILogger`/`_logger` v 
+  Controllers/Services). Pokud se přidává, použij vestavěné 
+  `ILogger<T>` přes DI, žádný externí logovací framework.
 
 ## Práce s DB
 - Migrace přes `dotnet ef migrations add <Nazev>`
 - Update databáze přes `dotnet ef database update`
-- [DOPLNIT: connection string umístění – appsettings.json / 
-  appsettings.Development.json]
+- Connection string: klíč `ConnectionStrings:CardisDb`, definovaný v 
+  `appsettings.Development.json` (v `appsettings.json` chybí – 
+  produkční hodnotu je potřeba doplnit při nasazení). Program.cs ho 
+  čte přes `builder.Configuration.GetConnectionString("CardisDb")` a 
+  registruje `CardisDbContext` s `UseSqlServer`.
 
 ## Stav modulů
 - Hotovo: Adresy (Address), Zákazníci (Customer) – viz CustomersController 

@@ -24,14 +24,14 @@
         @foreach (var make in Model)
         {
             <tr>
-                <td>@make.code</td>
-                <td>@make.description</td>
+                <td>@make.Code</td>
+                <td>@make.Description</td>
                 <td>@make.Warranty</td>
                 <td>@make.Serv_Contract</td>
                 <td>
                     <a asp-controller="Makes"
                        asp-action="Card"
-                       asp-route-id="@make.code">
+                       asp-route-id="@make.Code">
                         Open
                     </a>
                 </td>

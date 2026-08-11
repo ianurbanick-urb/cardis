@@ -221,11 +221,11 @@ namespace CARDIS.Controllers
         private async Task PopulateMakeListAsync(string? selectedCode)
         {
             var makes = await _context.Makes
-                .OrderBy(m => m.code)
-                .Select(m => new { m.code, Display = m.code + " - " + m.description })
+                .OrderBy(m => m.Code)
+                .Select(m => new { m.Code, Display = m.Code + " - " + m.Description })
                 .ToListAsync();
 
-            ViewBag.MakeList = new SelectList(makes, "code", "Display", selectedCode);
+            ViewBag.MakeList = new SelectList(makes, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateModelListAsync(string? selectedCode)
@@ -241,11 +241,11 @@ namespace CARDIS.Controllers
         private async Task PopulateVendorListAsync(string? selectedNo)
         {
             var vendors = await _context.Vendors
-                .OrderBy(v => v.No)
-                .Select(v => new { v.No, Display = v.No + " - " + v.Name })
+                .OrderBy(v => v.No_)
+                .Select(v => new { v.No_, Display = v.No_ + " - " + v.Name })
                 .ToListAsync();
 
-            ViewBag.VendorList = new SelectList(vendors, "No", "Display", selectedNo);
+            ViewBag.VendorList = new SelectList(vendors, "No_", "Display", selectedNo);
         }
 
         private async Task PopulateLocationListAsync(string? selectedCode)
@@ -261,11 +261,11 @@ namespace CARDIS.Controllers
         private async Task PopulateCountryListAsync(string? selectedCode)
         {
             var countries = await _context.Countries
-                .OrderBy(c => c.code)
-                .Select(c => new { c.code, Display = c.code + " - " + c.description })
+                .OrderBy(c => c.Code)
+                .Select(c => new { c.Code, Display = c.Code + " - " + c.Description })
                 .ToListAsync();
 
-            ViewBag.CountryList = new SelectList(countries, "code", "Display", selectedCode);
+            ViewBag.CountryList = new SelectList(countries, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateCustomerListAsync(string? selectedNo)

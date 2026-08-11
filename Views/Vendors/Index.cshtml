@@ -24,14 +24,14 @@
         @foreach (var vendor in Model)
         {
             <tr>
-                <td>@vendor.No</td>
+                <td>@vendor.No_</td>
                 <td>@vendor.Name</td>
                 <td>@vendor.RegistrationNo</td>
                 <td>@vendor.VATRegistrationNo</td>
                 <td>
                     <a asp-controller="Vendors"
                        asp-action="Card"
-                       asp-route-id="@vendor.No">
+                       asp-route-id="@vendor.No_">
                         Open
                     </a>
                 </td>

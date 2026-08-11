@@ -8,10 +8,10 @@ namespace CARDIS.Models
     {
         [Key]
         [StringLength(20)]
-        public string code { get; set; } = "";
+        public string Code { get; set; } = "";
 
         [Required]
         [StringLength(50)]
-        public string description { get; set; } = "";
+        public string Description { get; set; } = "";
     }
 }

@@ -5,10 +5,10 @@ namespace CARDIS.ViewModels
     public class VendorCardViewModel
     {
         public string? OriginalNo { get; set; }
-        public int? address_id { get; set; }
+        public int? AddressID { get; set; }
 
         [Required]
-        public string No { get; set; } = "";
+        public string No_ { get; set; } = "";
 
         public string? Name { get; set; }
         public string? RegisteredName { get; set; }
@@ -24,15 +24,15 @@ namespace CARDIS.ViewModels
         public string? GeneralGroupCode { get; set; }
         public bool Blocked { get; set; }
 
-        public string? address_line_1 { get; set; }
-        public string? address_line_2 { get; set; }
-        public string? post_code { get; set; }
-        public string? city { get; set; }
-        public string? country_code { get; set; }
+        public string? AddressLine1 { get; set; }
+        public string? AddressLine2 { get; set; }
+        public string? PostCodeCode { get; set; }
+        public string? City { get; set; }
+        public string? CountryCode { get; set; }
 
-        public string? phone_no { get; set; }
-        public string? mobile_phone_no { get; set; }
-        public string? email { get; set; }
-        public string? invoicing_email { get; set; }
+        public string? PhoneNo { get; set; }
+        public string? MobilePhoneNo { get; set; }
+        public string? Email { get; set; }
+        public string? InvoicingEmail { get; set; }
     }
 }

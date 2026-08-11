@@ -8,15 +8,15 @@ namespace CARDIS.Models
     {
         [Key]
         [StringLength(20)]
-        public string code { get; set; } = "";
+        public string Code { get; set; } = "";
 
-        public int? area { get; set; }
+        public int? Area { get; set; }
 
         [StringLength(100)]
-        public string? city { get; set; }
+        public string? City { get; set; }
 
         [StringLength(10)]
-        public string? country_code { get; set; }
+        public string? CountryCode { get; set; }
 
         public Country? Country { get; set; }
     }

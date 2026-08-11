@@ -1,11 +1,11 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace CARDIS.ViewModels
 {
     public class CustomerCardViewModel
     {
         public Guid CustomerID { get; set; }
-        public int? address_id { get; set; }
+        public int? AddressID { get; set; }
 
         public string CustomerNo { get; set; } = "";
 
@@ -29,15 +29,15 @@ namespace CARDIS.ViewModels
         public string? SalespersonCode { get; set; }
         public string? LanguageCode { get; set; }
 
-        public string? address_line_1 { get; set; }
-        public string? address_line_2 { get; set; }
-        public string? post_code { get; set; }
-        public string? city { get; set; }
-        public string? country_code { get; set; }
+        public string? AddressLine1 { get; set; }
+        public string? AddressLine2 { get; set; }
+        public string? PostCodeCode { get; set; }
+        public string? City { get; set; }
+        public string? CountryCode { get; set; }
 
-        public string? phone_no { get; set; }
-        public string? mobile_phone_no { get; set; }
-        public string? email { get; set; }
-        public string? invoicing_email { get; set; }
+        public string? PhoneNo { get; set; }
+        public string? MobilePhoneNo { get; set; }
+        public string? Email { get; set; }
+        public string? InvoicingEmail { get; set; }
     }
 }

@@ -1,4 +1,4 @@
-﻿using CARDIS.Models;
+using CARDIS.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace CARDIS.Data
@@ -46,107 +46,107 @@ namespace CARDIS.Data
             modelBuilder.Entity<Customer>()
                 .HasOne(c => c.Address)
                 .WithMany()
-                .HasForeignKey(c => c.address_id)
+                .HasForeignKey(c => c.AddressID)
                 .HasPrincipalKey(a => a.ID);
 
             modelBuilder.Entity<Customer>()
                 .HasOne(c => c.Salesperson)
                 .WithMany()
                 .HasForeignKey(c => c.SalespersonCode)
-                .HasPrincipalKey(s => s.code);
+                .HasPrincipalKey(s => s.Code);
 
             modelBuilder.Entity<Customer>()
                 .HasOne(c => c.Language)
                 .WithMany()
                 .HasForeignKey(c => c.LanguageCode)
-                .HasPrincipalKey(l => l.code);
+                .HasPrincipalKey(l => l.Code);
 
             modelBuilder.Entity<Address>()
                 .HasOne(a => a.Country)
                 .WithMany()
-                .HasForeignKey(a => a.country_code)
-                .HasPrincipalKey(c => c.code);
+                .HasForeignKey(a => a.CountryCode)
+                .HasPrincipalKey(c => c.Code);
 
             modelBuilder.Entity<Address>()
                 .HasOne(a => a.PostCode)
                 .WithMany()
-                .HasForeignKey(a => a.post_code)
-                .HasPrincipalKey(p => p.code);
+                .HasForeignKey(a => a.PostCodeCode)
+                .HasPrincipalKey(p => p.Code);
 
             modelBuilder.Entity<PostCode>()
                 .HasOne(p => p.Country)
                 .WithMany()
-                .HasForeignKey(p => p.country_code)
-                .HasPrincipalKey(c => c.code);
+                .HasForeignKey(p => p.CountryCode)
+                .HasPrincipalKey(c => c.Code);
 
             modelBuilder.Entity<Customer>()
                 .HasOne(c => c.PaymentTerm)
                 .WithMany()
                 .HasForeignKey(c => c.PaymentTermsCode)
-                .HasPrincipalKey(p => p.code);
+                .HasPrincipalKey(p => p.Code);
 
             modelBuilder.Entity<Customer>()
                 .HasOne(c => c.PaymentMethod)
                 .WithMany()
                 .HasForeignKey(c => c.PaymentMethodCode)
-                .HasPrincipalKey(p => p.code);
+                .HasPrincipalKey(p => p.Code);
 
             modelBuilder.Entity<Customer>()
                 .HasOne(c => c.Title)
                 .WithMany()
                 .HasForeignKey(c => c.TitleCode)
-                .HasPrincipalKey(t => t.code);
+                .HasPrincipalKey(t => t.Code);
 
             modelBuilder.Entity<Customer>()
                 .HasOne(c => c.CustomerPostingGroupLookup)
                 .WithMany()
                 .HasForeignKey(c => c.CustomerPostingGroup)
-                .HasPrincipalKey(g => g.code);
+                .HasPrincipalKey(g => g.Code);
 
             modelBuilder.Entity<Customer>()
                 .HasOne(c => c.CustomerType)
                 .WithMany()
                 .HasForeignKey(c => c.CustomerTypeCode)
-                .HasPrincipalKey(t => t.code);
+                .HasPrincipalKey(t => t.Code);
 
             modelBuilder.Entity<CustomerType>()
                 .HasOne(t => t.GeneralGroup)
                 .WithMany()
-                .HasForeignKey(t => t.gen_group_code)
-                .HasPrincipalKey(g => g.code);
+                .HasForeignKey(t => t.GeneralGroupCode)
+                .HasPrincipalKey(g => g.Code);
 
             modelBuilder.Entity<CustomerType>()
                 .HasOne(t => t.VatGroup)
                 .WithMany()
-                .HasForeignKey(t => t.vat_group_code)
-                .HasPrincipalKey(v => v.code);
+                .HasForeignKey(t => t.VatGroupCode)
+                .HasPrincipalKey(v => v.Code);
 
             modelBuilder.Entity<Customer>()
                 .HasOne(c => c.GeneralGroup)
                 .WithMany()
                 .HasForeignKey(c => c.GeneralGroupCode)
-                .HasPrincipalKey(g => g.code);
+                .HasPrincipalKey(g => g.Code);
 
             modelBuilder.Entity<Customer>()
                 .HasOne(c => c.VatGroup)
                 .WithMany()
                 .HasForeignKey(c => c.VATGroupCode)
-                .HasPrincipalKey(v => v.code);
+                .HasPrincipalKey(v => v.Code);
 
             modelBuilder.Entity<AddressLink>()
-                .HasKey(al => new { al.address_id, al.link_type_code, al.entity_id });
+                .HasKey(al => new { al.AddressID, al.LinkTypeCode, al.EntityID });
 
             modelBuilder.Entity<AddressLink>()
                 .HasOne(al => al.Address)
                 .WithMany()
-                .HasForeignKey(al => al.address_id)
+                .HasForeignKey(al => al.AddressID)
                 .HasPrincipalKey(a => a.ID);
 
             modelBuilder.Entity<AddressLink>()
                 .HasOne(al => al.AddressLinkType)
                 .WithMany()
-                .HasForeignKey(al => al.link_type_code)
-                .HasPrincipalKey(t => t.code);
+                .HasForeignKey(al => al.LinkTypeCode)
+                .HasPrincipalKey(t => t.Code);
 
             modelBuilder.Entity<AddressLink>()
                 .HasOne(al => al.AddressType)
@@ -158,7 +158,7 @@ namespace CARDIS.Data
                 .HasOne(v => v.Make)
                 .WithMany()
                 .HasForeignKey(v => v.Make_Code)
-                .HasPrincipalKey(m => m.code);
+                .HasPrincipalKey(m => m.Code);
 
             modelBuilder.Entity<Vehicle>()
                 .HasOne(v => v.Model)
@@ -170,7 +170,7 @@ namespace CARDIS.Data
                 .HasOne(v => v.Vendor)
                 .WithMany()
                 .HasForeignKey(v => v.Vendor_No)
-                .HasPrincipalKey(vn => vn.No);
+                .HasPrincipalKey(vn => vn.No_);
 
             modelBuilder.Entity<Vehicle>()
                 .HasOne(v => v.Location)
@@ -186,7 +186,7 @@ namespace CARDIS.Data
                 .HasOne(pg => pg.VatGroup)
                 .WithMany()
                 .HasForeignKey(pg => pg.VAT_Group)
-                .HasPrincipalKey(v => v.code);
+                .HasPrincipalKey(v => v.Code);
 
             modelBuilder.Entity<VehicleModel>()
                 .HasOne(m => m.ProductGroup)
@@ -198,13 +198,13 @@ namespace CARDIS.Data
                 .HasOne(m => m.VatGroup)
                 .WithMany()
                 .HasForeignKey(m => m.VAT_Group)
-                .HasPrincipalKey(v => v.code);
+                .HasPrincipalKey(v => v.Code);
 
             modelBuilder.Entity<VehicleModel>()
                 .HasOne(m => m.MakeLookup)
                 .WithMany()
                 .HasForeignKey(m => m.Make)
-                .HasPrincipalKey(mk => mk.code);
+                .HasPrincipalKey(mk => mk.Code);
 
             modelBuilder.Entity<Item>()
                 .HasOne(i => i.ProductGroup)
@@ -216,13 +216,13 @@ namespace CARDIS.Data
                 .HasOne(i => i.VatGroup)
                 .WithMany()
                 .HasForeignKey(i => i.VAT_Group)
-                .HasPrincipalKey(v => v.code);
+                .HasPrincipalKey(v => v.Code);
 
             modelBuilder.Entity<WorldManufacturerCode>()
                 .HasOne(w => w.MakeLookup)
                 .WithMany()
                 .HasForeignKey(w => w.Make)
-                .HasPrincipalKey(m => m.code);
+                .HasPrincipalKey(m => m.Code);
 
             modelBuilder.Entity<WorldManufacturerCode>()
                 .HasOne(w => w.DefaultModel)
@@ -234,37 +234,37 @@ namespace CARDIS.Data
                 .HasOne(v => v.PaymentTerm)
                 .WithMany()
                 .HasForeignKey(v => v.PaymentTermsCode)
-                .HasPrincipalKey(p => p.code);
+                .HasPrincipalKey(p => p.Code);
 
             modelBuilder.Entity<Vendor>()
                 .HasOne(v => v.PaymentMethod)
                 .WithMany()
                 .HasForeignKey(v => v.PaymentMethodCode)
-                .HasPrincipalKey(p => p.code);
+                .HasPrincipalKey(p => p.Code);
 
             modelBuilder.Entity<Vendor>()
                 .HasOne(v => v.Language)
                 .WithMany()
                 .HasForeignKey(v => v.LanguageCode)
-                .HasPrincipalKey(l => l.code);
+                .HasPrincipalKey(l => l.Code);
 
             modelBuilder.Entity<Vendor>()
                 .HasOne(v => v.VatGroup)
                 .WithMany()
                 .HasForeignKey(v => v.VATGroupCode)
-                .HasPrincipalKey(vg => vg.code);
+                .HasPrincipalKey(vg => vg.Code);
 
             modelBuilder.Entity<Vendor>()
                 .HasOne(v => v.Address)
                 .WithMany()
-                .HasForeignKey(v => v.address_id)
+                .HasForeignKey(v => v.AddressID)
                 .HasPrincipalKey(a => a.ID);
 
             modelBuilder.Entity<Vendor>()
                 .HasOne(v => v.GeneralGroup)
                 .WithMany()
                 .HasForeignKey(v => v.GeneralGroupCode)
-                .HasPrincipalKey(g => g.code);
+                .HasPrincipalKey(g => g.Code);
 
             modelBuilder.Entity<PurchaseLine>()
                 .HasKey(pl => new { pl.Document_Type, pl.Document_No, pl.Line_No });
@@ -276,25 +276,25 @@ namespace CARDIS.Data
                 .HasOne(ph => ph.BuyFromVendor)
                 .WithMany()
                 .HasForeignKey(ph => ph.Buy_from_Vendor_No)
-                .HasPrincipalKey(v => v.No);
+                .HasPrincipalKey(v => v.No_);
 
             modelBuilder.Entity<PurchaseHeader>()
                 .HasOne(ph => ph.PayToVendor)
                 .WithMany()
                 .HasForeignKey(ph => ph.Pay_to_Vendor_No)
-                .HasPrincipalKey(v => v.No);
+                .HasPrincipalKey(v => v.No_);
 
             modelBuilder.Entity<PurchaseHeader>()
                 .HasOne(ph => ph.PaymentTerm)
                 .WithMany()
                 .HasForeignKey(ph => ph.Payment_Terms_Code)
-                .HasPrincipalKey(p => p.code);
+                .HasPrincipalKey(p => p.Code);
 
             modelBuilder.Entity<PurchaseHeader>()
                 .HasOne(ph => ph.PaymentMethod)
                 .WithMany()
                 .HasForeignKey(ph => ph.Payment_Method_Code)
-                .HasPrincipalKey(p => p.code);
+                .HasPrincipalKey(p => p.Code);
 
             modelBuilder.Entity<PurchaseHeader>()
                 .HasOne(ph => ph.Location)

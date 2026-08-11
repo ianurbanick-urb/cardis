@@ -19,7 +19,7 @@ namespace CARDIS.Controllers
         public async Task<IActionResult> Index()
         {
             var vendors = await _context.Vendors
-                .OrderBy(v => v.No)
+                .OrderBy(v => v.No_)
                 .ToListAsync();
 
             return View(vendors);
@@ -44,7 +44,7 @@ namespace CARDIS.Controllers
         {
             var vendor = await _context.Vendors
                 .Include(v => v.Address)
-                .FirstOrDefaultAsync(v => v.No == id);
+                .FirstOrDefaultAsync(v => v.No_ == id);
 
             if (vendor == null)
             {
@@ -53,9 +53,9 @@ namespace CARDIS.Controllers
 
             var vm = new VendorCardViewModel
             {
-                OriginalNo = vendor.No,
-                address_id = vendor.address_id,
-                No = vendor.No,
+                OriginalNo = vendor.No_,
+                AddressID = vendor.AddressID,
+                No_ = vendor.No_,
                 Name = vendor.Name,
                 RegisteredName = vendor.RegisteredName,
                 RegistrationNo = vendor.RegistrationNo,
@@ -69,16 +69,16 @@ namespace CARDIS.Controllers
                 GeneralGroupCode = vendor.GeneralGroupCode,
                 Blocked = (vendor.Blocked ?? 0) != 0,
 
-                address_line_1 = vendor.Address?.address_line_1,
-                address_line_2 = vendor.Address?.address_line_2,
-                post_code = vendor.Address?.post_code,
-                city = vendor.Address?.city,
-                country_code = vendor.Address?.country_code,
+                AddressLine1 = vendor.Address?.AddressLine1,
+                AddressLine2 = vendor.Address?.AddressLine2,
+                PostCodeCode = vendor.Address?.PostCodeCode,
+                City = vendor.Address?.City,
+                CountryCode = vendor.Address?.CountryCode,
 
-                phone_no = vendor.Address?.phone_no,
-                mobile_phone_no = vendor.Address?.mobile_phone_no,
-                email = vendor.Address?.email,
-                invoicing_email = vendor.Address?.invoicing_email
+                PhoneNo = vendor.Address?.PhoneNo,
+                MobilePhoneNo = vendor.Address?.MobilePhoneNo,
+                Email = vendor.Address?.Email,
+                InvoicingEmail = vendor.Address?.InvoicingEmail
             };
 
             await PopulatePaymentTermListAsync(vendor.PaymentTermsCode);
@@ -86,8 +86,8 @@ namespace CARDIS.Controllers
             await PopulateLanguageListAsync(vendor.LanguageCode);
             await PopulateVatGroupListAsync(vendor.VATGroupCode);
             await PopulateGeneralGroupListAsync(vendor.GeneralGroupCode);
-            await PopulateCountryListAsync(vendor.Address?.country_code);
-            await PopulatePostCodeListAsync(vendor.Address?.post_code);
+            await PopulateCountryListAsync(vendor.Address?.CountryCode);
+            await PopulatePostCodeListAsync(vendor.Address?.PostCodeCode);
 
             return View(vm);
         }
@@ -98,9 +98,9 @@ namespace CARDIS.Controllers
         {
             var isNew = string.IsNullOrEmpty(vm.OriginalNo);
 
-            if (isNew && await _context.Vendors.AnyAsync(v => v.No == vm.No))
+            if (isNew && await _context.Vendors.AnyAsync(v => v.No_ == vm.No_))
             {
-                ModelState.AddModelError(nameof(vm.No), "Dodavatel s tímto číslem již existuje.");
+                ModelState.AddModelError(nameof(vm.No_), "Dodavatel s tímto číslem již existuje.");
             }
 
             if (!ModelState.IsValid)
@@ -110,8 +110,8 @@ namespace CARDIS.Controllers
                 await PopulateLanguageListAsync(vm.LanguageCode);
                 await PopulateVatGroupListAsync(vm.VATGroupCode);
                 await PopulateGeneralGroupListAsync(vm.GeneralGroupCode);
-                await PopulateCountryListAsync(vm.country_code);
-                await PopulatePostCodeListAsync(vm.post_code);
+                await PopulateCountryListAsync(vm.CountryCode);
+                await PopulatePostCodeListAsync(vm.PostCodeCode);
 
                 return View(vm);
             }
@@ -122,12 +122,12 @@ namespace CARDIS.Controllers
             {
                 vendor = new Vendor
                 {
-                    No = vm.No,
+                    No_ = vm.No_,
                     VendorID = Guid.NewGuid(),
                     TenantID = Guid.NewGuid()
                 };
 
-                var address = new Address { TenantId = vendor.TenantID };
+                var address = new Address { TenantID = vendor.TenantID };
                 _context.Addresses.Add(address);
                 vendor.Address = address;
 
@@ -136,15 +136,15 @@ namespace CARDIS.Controllers
                 _context.AddressLinks.Add(new AddressLink
                 {
                     Address = address,
-                    link_type_code = "VENDOR",
-                    entity_id = vendor.VendorID
+                    LinkTypeCode = "VENDOR",
+                    EntityID = vendor.VendorID
                 });
             }
             else
             {
                 var existing = await _context.Vendors
                     .Include(v => v.Address)
-                    .FirstOrDefaultAsync(v => v.No == vm.OriginalNo);
+                    .FirstOrDefaultAsync(v => v.No_ == vm.OriginalNo);
 
                 if (existing == null)
                 {
@@ -169,25 +169,25 @@ namespace CARDIS.Controllers
 
             if (vendor.Address != null)
             {
-                var postCode = vm.post_code?.Trim();
+                var postCode = vm.PostCodeCode?.Trim();
 
-                vendor.Address.address_line_1 = vm.address_line_1;
-                vendor.Address.address_line_2 = vm.address_line_2;
-                vendor.Address.post_code = postCode;
-                vendor.Address.city = vm.city;
-                vendor.Address.country_code = vm.country_code;
+                vendor.Address.AddressLine1 = vm.AddressLine1;
+                vendor.Address.AddressLine2 = vm.AddressLine2;
+                vendor.Address.PostCodeCode = postCode;
+                vendor.Address.City = vm.City;
+                vendor.Address.CountryCode = vm.CountryCode;
 
-                vendor.Address.phone_no = vm.phone_no;
-                vendor.Address.mobile_phone_no = vm.mobile_phone_no;
-                vendor.Address.email = vm.email;
-                vendor.Address.invoicing_email = vm.invoicing_email;
+                vendor.Address.PhoneNo = vm.PhoneNo;
+                vendor.Address.MobilePhoneNo = vm.MobilePhoneNo;
+                vendor.Address.Email = vm.Email;
+                vendor.Address.InvoicingEmail = vm.InvoicingEmail;
 
-                await EnsurePostCodeExistsAsync(postCode, vm.city, vm.country_code);
+                await EnsurePostCodeExistsAsync(postCode, vm.City, vm.CountryCode);
             }
 
             await _context.SaveChangesAsync();
 
-            return RedirectToAction("Card", new { id = vendor.No });
+            return RedirectToAction("Card", new { id = vendor.No_ });
         }
 
         private async Task EnsurePostCodeExistsAsync(string? code, string? city, string? countryCode)
@@ -197,15 +197,15 @@ namespace CARDIS.Controllers
                 return;
             }
 
-            var exists = await _context.PostCodes.AnyAsync(p => p.code == code);
+            var exists = await _context.PostCodes.AnyAsync(p => p.Code == code);
 
             if (!exists)
             {
                 _context.PostCodes.Add(new PostCode
                 {
-                    code = code,
-                    city = city,
-                    country_code = countryCode ?? "CZ"
+                    Code = code,
+                    City = city,
+                    CountryCode = countryCode ?? "CZ"
                 });
             }
         }
@@ -213,68 +213,68 @@ namespace CARDIS.Controllers
         private async Task PopulatePaymentTermListAsync(string? selectedCode)
         {
             var terms = await _context.PaymentTerms
-                .OrderBy(t => t.code)
-                .Select(t => new { t.code, Display = t.code + " - " + t.description })
+                .OrderBy(t => t.Code)
+                .Select(t => new { t.Code, Display = t.Code + " - " + t.Description })
                 .ToListAsync();
 
-            ViewBag.PaymentTermList = new SelectList(terms, "code", "Display", selectedCode);
+            ViewBag.PaymentTermList = new SelectList(terms, "Code", "Display", selectedCode);
         }
 
         private async Task PopulatePaymentMethodListAsync(string? selectedCode)
         {
             var methods = await _context.PaymentMethods
-                .OrderBy(m => m.code)
-                .Select(m => new { m.code, Display = m.code + " - " + m.description })
+                .OrderBy(m => m.Code)
+                .Select(m => new { m.Code, Display = m.Code + " - " + m.Description })
                 .ToListAsync();
 
-            ViewBag.PaymentMethodList = new SelectList(methods, "code", "Display", selectedCode);
+            ViewBag.PaymentMethodList = new SelectList(methods, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateLanguageListAsync(string? selectedCode)
         {
             var languages = await _context.Languages
-                .OrderBy(l => l.code)
-                .Select(l => new { l.code, Display = l.code + " - " + l.description })
+                .OrderBy(l => l.Code)
+                .Select(l => new { l.Code, Display = l.Code + " - " + l.Description })
                 .ToListAsync();
 
-            ViewBag.LanguageList = new SelectList(languages, "code", "Display", selectedCode);
+            ViewBag.LanguageList = new SelectList(languages, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateVatGroupListAsync(string? selectedCode)
         {
             var groups = await _context.VatGroups
-                .OrderBy(g => g.code)
-                .Select(g => new { g.code, Display = g.code + " - " + g.description })
+                .OrderBy(g => g.Code)
+                .Select(g => new { g.Code, Display = g.Code + " - " + g.Description })
                 .ToListAsync();
 
-            ViewBag.VatGroupList = new SelectList(groups, "code", "Display", selectedCode);
+            ViewBag.VatGroupList = new SelectList(groups, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateGeneralGroupListAsync(string? selectedCode)
         {
             var groups = await _context.GeneralGroups
-                .OrderBy(g => g.code)
-                .Select(g => new { g.code, Display = g.code + " - " + g.description })
+                .OrderBy(g => g.Code)
+                .Select(g => new { g.Code, Display = g.Code + " - " + g.Description })
                 .ToListAsync();
 
-            ViewBag.GeneralGroupList = new SelectList(groups, "code", "Display", selectedCode);
+            ViewBag.GeneralGroupList = new SelectList(groups, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateCountryListAsync(string? selectedCode)
         {
             var countries = await _context.Countries
-                .OrderBy(c => c.code)
-                .Select(c => new { c.code, Display = c.code + " - " + c.description })
+                .OrderBy(c => c.Code)
+                .Select(c => new { c.Code, Display = c.Code + " - " + c.Description })
                 .ToListAsync();
 
-            ViewBag.CountryList = new SelectList(countries, "code", "Display", selectedCode);
+            ViewBag.CountryList = new SelectList(countries, "Code", "Display", selectedCode);
         }
 
         private async Task PopulatePostCodeListAsync(string? selectedCode)
         {
             var postCodes = await _context.PostCodes
-                .OrderBy(p => p.code)
-                .Select(p => new { p.code, p.city })
+                .OrderBy(p => p.Code)
+                .Select(p => new { p.Code, p.City })
                 .ToListAsync();
 
             ViewBag.PostCodeList = postCodes;
