@@ -40,6 +40,9 @@ namespace CARDIS.Data
         public DbSet<PurchaseLine> PurchaseLines { get; set; }
         public DbSet<PurchaseHeader> PurchaseHeaders { get; set; }
         public DbSet<NoSeriesSetup> NoSeriesSetups { get; set; }
+        public DbSet<GeneralPostingSetup> GeneralPostingSetups { get; set; }
+        public DbSet<VATPostingSetup> VATPostingSetups { get; set; }
+        public DbSet<ChartOfAccounts> ChartOfAccounts { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -310,6 +313,84 @@ namespace CARDIS.Data
 
             modelBuilder.Entity<NoSeriesSetup>()
                 .HasKey(s => new { s.Branch_ID, s.Location, s.Document_Type });
+
+            modelBuilder.Entity<GeneralPostingSetup>()
+                .HasKey(g => new { g.General_Group_Code, g.Product_Group_Code });
+
+            modelBuilder.Entity<GeneralPostingSetup>()
+                .HasOne(g => g.GeneralGroup)
+                .WithMany()
+                .HasForeignKey(g => g.General_Group_Code)
+                .HasPrincipalKey(gg => gg.Code);
+
+            modelBuilder.Entity<GeneralPostingSetup>()
+                .HasOne(g => g.ProductGroup)
+                .WithMany()
+                .HasForeignKey(g => g.Product_Group_Code)
+                .HasPrincipalKey(pg => pg.Code);
+
+            modelBuilder.Entity<GeneralPostingSetup>()
+                .HasOne(g => g.SalesAccount)
+                .WithMany()
+                .HasForeignKey(g => g.Sales_Account)
+                .HasPrincipalKey(a => a.Account_No);
+
+            modelBuilder.Entity<GeneralPostingSetup>()
+                .HasOne(g => g.SalesCreditMemoAccount)
+                .WithMany()
+                .HasForeignKey(g => g.Sales_Credit_Memo_Account)
+                .HasPrincipalKey(a => a.Account_No);
+
+            modelBuilder.Entity<GeneralPostingSetup>()
+                .HasOne(g => g.COGSAccount)
+                .WithMany()
+                .HasForeignKey(g => g.COGS_Account)
+                .HasPrincipalKey(a => a.Account_No);
+
+            modelBuilder.Entity<GeneralPostingSetup>()
+                .HasOne(g => g.InventoryAccount)
+                .WithMany()
+                .HasForeignKey(g => g.Inventory_Account)
+                .HasPrincipalKey(a => a.Account_No);
+
+            modelBuilder.Entity<GeneralPostingSetup>()
+                .HasOne(g => g.PurchaseAccount)
+                .WithMany()
+                .HasForeignKey(g => g.Purchase_Account)
+                .HasPrincipalKey(a => a.Account_No);
+
+            modelBuilder.Entity<VATPostingSetup>()
+                .HasKey(v => new { v.Tax_Territory_Code, v.Product_VAT_Group_Code });
+
+            modelBuilder.Entity<VATPostingSetup>()
+                .HasOne(v => v.GeneralGroup)
+                .WithMany()
+                .HasForeignKey(v => v.Tax_Territory_Code)
+                .HasPrincipalKey(gg => gg.Code);
+
+            modelBuilder.Entity<VATPostingSetup>()
+                .HasOne(v => v.ProductVatGroup)
+                .WithMany()
+                .HasForeignKey(v => v.Product_VAT_Group_Code)
+                .HasPrincipalKey(vg => vg.Code);
+
+            modelBuilder.Entity<VATPostingSetup>()
+                .HasOne(v => v.SalesVATAccount)
+                .WithMany()
+                .HasForeignKey(v => v.Sales_VAT_Account)
+                .HasPrincipalKey(a => a.Account_No);
+
+            modelBuilder.Entity<VATPostingSetup>()
+                .HasOne(v => v.PurchaseVATAccount)
+                .WithMany()
+                .HasForeignKey(v => v.Purchase_VAT_Account)
+                .HasPrincipalKey(a => a.Account_No);
+
+            modelBuilder.Entity<CustomerPostingGroup>()
+                .HasOne(g => g.ReceivablesAccount)
+                .WithMany()
+                .HasForeignKey(g => g.Receivables_Account)
+                .HasPrincipalKey(a => a.Account_No);
         }
     }
 }
