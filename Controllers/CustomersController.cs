@@ -31,7 +31,7 @@ namespace CARDIS.Controllers
         }
         public async Task<IActionResult> New()
         {
-            var customerNo = await _numberSeriesService.GetNextCustomerNoAsync();
+            var customerNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.Customer) ?? "";
 
             var tenantId = Guid.NewGuid();
 

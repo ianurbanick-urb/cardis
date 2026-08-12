@@ -10,8 +10,7 @@ namespace CARDIS.ViewModels
         [Required]
         public string Document_Type { get; set; } = "";
 
-        [Required]
-        public string No_ { get; set; } = "";
+        public string? No_ { get; set; }
 
         public string? Buy_from_Vendor_No { get; set; }
         public string? Buy_from_Vendor_Name { get; set; }

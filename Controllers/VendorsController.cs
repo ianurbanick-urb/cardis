@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using CARDIS.Models;
+using CARDIS.Services;
 using CARDIS.ViewModels;
 
 namespace CARDIS.Controllers
@@ -10,10 +11,12 @@ namespace CARDIS.Controllers
     public class VendorsController : Controller
     {
         private readonly CardisDbContext _context;
+        private readonly NumberSeriesService _numberSeriesService;
 
-        public VendorsController(CardisDbContext context)
+        public VendorsController(CardisDbContext context, NumberSeriesService numberSeriesService)
         {
             _context = context;
+            _numberSeriesService = numberSeriesService;
         }
 
         public async Task<IActionResult> Index()
@@ -27,17 +30,46 @@ namespace CARDIS.Controllers
 
         public async Task<IActionResult> New()
         {
-            var vm = new VendorCardViewModel();
+            var vendorNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.Vendor);
 
-            await PopulatePaymentTermListAsync(null);
-            await PopulatePaymentMethodListAsync(null);
-            await PopulateLanguageListAsync(null);
-            await PopulateVatGroupListAsync(null);
-            await PopulateGeneralGroupListAsync(null);
-            await PopulateCountryListAsync(null);
-            await PopulatePostCodeListAsync(null);
+            if (string.IsNullOrEmpty(vendorNo))
+            {
+                var vm = new VendorCardViewModel();
 
-            return View("Card", vm);
+                await PopulatePaymentTermListAsync(null);
+                await PopulatePaymentMethodListAsync(null);
+                await PopulateLanguageListAsync(null);
+                await PopulateVatGroupListAsync(null);
+                await PopulateGeneralGroupListAsync(null);
+                await PopulateCountryListAsync(null);
+                await PopulatePostCodeListAsync(null);
+
+                return View("Card", vm);
+            }
+
+            var vendor = new Vendor
+            {
+                No_ = vendorNo,
+                VendorID = Guid.NewGuid(),
+                TenantID = Guid.NewGuid()
+            };
+
+            var address = new Address { TenantID = vendor.TenantID };
+            _context.Addresses.Add(address);
+            vendor.Address = address;
+
+            _context.Vendors.Add(vendor);
+
+            _context.AddressLinks.Add(new AddressLink
+            {
+                Address = address,
+                LinkTypeCode = "VENDOR",
+                EntityID = vendor.VendorID
+            });
+
+            await _context.SaveChangesAsync();
+
+            return RedirectToAction("Card", new { id = vendor.No_ });
         }
 
         public async Task<IActionResult> Card(string id)

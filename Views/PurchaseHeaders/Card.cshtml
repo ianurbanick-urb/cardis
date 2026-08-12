@@ -36,7 +36,7 @@
                     <label class="form-label">No.</label>
                     @if (isNew)
                     {
-                        <input asp-for="No_" class="form-control" />
+                        <input asp-for="No_" class="form-control" placeholder="Auto for Orders" />
                     }
                     else
                     {
@@ -217,8 +217,26 @@
                                 <input type="hidden" name="documentType" value="@Model.Document_Type" />
                                 <input type="hidden" name="no" value="@Model.No_" />
 
-                                <input name="type" placeholder="Type" class="form-control form-control-sm" style="max-width:100px" />
-                                <input name="itemNo" placeholder="No." class="form-control form-control-sm" style="max-width:100px" />
+                                <select id="lineType" name="type" class="form-control form-control-sm" style="max-width:120px">
+                                    <option value="">-- type --</option>
+                                    <option value="Item">Item</option>
+                                    <option value="Model">Model</option>
+                                    <option value="Account">Account</option>
+                                </select>
+
+                                <input id="lineNoPlaceholder" placeholder="No." class="form-control form-control-sm" style="max-width:160px" disabled />
+
+                                <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Item" asp-items="ViewBag.ItemList" style="max-width:160px" hidden disabled>
+                                    <option value="">-- item --</option>
+                                </select>
+
+                                <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Model" asp-items="ViewBag.ModelList" style="max-width:160px" hidden disabled>
+                                    <option value="">-- model --</option>
+                                </select>
+
+                                <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Account" asp-items="ViewBag.AccountList" style="max-width:160px" hidden disabled>
+                                    <option value="">-- account --</option>
+                                </select>
                                 <input name="description" placeholder="Description" class="form-control form-control-sm" style="max-width:200px" />
                                 <select name="locationCode" class="form-control form-control-sm" style="max-width:120px" asp-items="ViewBag.LocationList">
                                     <option value="">-- location --</option>
@@ -234,4 +252,39 @@
             </table>
         </div>
     </div>
+}
+
+@section Scripts {
+    <script>
+        (function () {
+            var typeSelect = document.getElementById('lineType');
+            var placeholder = document.getElementById('lineNoPlaceholder');
+
+            if (!typeSelect) {
+                return;
+            }
+
+            var noSelects = document.querySelectorAll('.line-no-select');
+
+            function updateNoField() {
+                var selectedType = typeSelect.value;
+                var anyMatch = false;
+
+                noSelects.forEach(function (select) {
+                    var matches = select.dataset.type === selectedType;
+                    select.hidden = !matches;
+                    select.disabled = !matches;
+
+                    if (matches) {
+                        anyMatch = true;
+                    }
+                });
+
+                placeholder.hidden = anyMatch;
+            }
+
+            typeSelect.addEventListener('change', updateNoField);
+            updateNoField();
+        })();
+    </script>
 }

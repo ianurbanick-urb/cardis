@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using CARDIS.Models;
+using CARDIS.Services;
 using CARDIS.ViewModels;
 
 namespace CARDIS.Controllers
@@ -12,11 +13,19 @@ namespace CARDIS.Controllers
         private static readonly string[] DocumentTypes = { "Quote", "Order", "Invoice", "Credit Memo", "Return Order" };
 
         private readonly CardisDbContext _context;
+        private readonly NumberSeriesService _numberSeriesService;
 
-        public PurchaseHeadersController(CardisDbContext context)
+        public PurchaseHeadersController(CardisDbContext context, NumberSeriesService numberSeriesService)
         {
             _context = context;
+            _numberSeriesService = numberSeriesService;
         }
+
+        private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
+        {
+            "Order" => NoSeriesRegisters.PurchaseOrder,
+            _ => null
+        };
 
         public async Task<IActionResult> Index()
         {
@@ -37,6 +46,9 @@ namespace CARDIS.Controllers
             await PopulatePaymentTermListAsync(null);
             await PopulatePaymentMethodListAsync(null);
             await PopulateLocationListAsync(null);
+            await PopulateItemListAsync();
+            await PopulateModelListAsync();
+            await PopulateAccountListAsync();
             PopulateDocumentTypeList(null);
 
             return View("Card", vm);
@@ -95,6 +107,9 @@ namespace CARDIS.Controllers
             await PopulatePaymentTermListAsync(header.Payment_Terms_Code);
             await PopulatePaymentMethodListAsync(header.Payment_Method_Code);
             await PopulateLocationListAsync(header.Location_Code);
+            await PopulateItemListAsync();
+            await PopulateModelListAsync();
+            await PopulateAccountListAsync();
             PopulateDocumentTypeList(header.Document_Type);
 
             return View(vm);
@@ -106,7 +121,21 @@ namespace CARDIS.Controllers
         {
             var isNew = string.IsNullOrEmpty(vm.OriginalDocumentType) || string.IsNullOrEmpty(vm.OriginalNo);
 
-            if (isNew && await _context.PurchaseHeaders.AnyAsync(h => h.Document_Type == vm.Document_Type && h.No_ == vm.No_))
+            if (isNew && string.IsNullOrWhiteSpace(vm.No_))
+            {
+                var registerCode = GetNoSeriesRegisterFor(vm.Document_Type);
+
+                if (registerCode != null)
+                {
+                    vm.No_ = await _numberSeriesService.GetNextNoAsync(registerCode) ?? vm.No_;
+                }
+            }
+
+            if (isNew && string.IsNullOrWhiteSpace(vm.No_))
+            {
+                ModelState.AddModelError(nameof(vm.No_), "Zadejte číslo dokladu.");
+            }
+            else if (isNew && await _context.PurchaseHeaders.AnyAsync(h => h.Document_Type == vm.Document_Type && h.No_ == vm.No_))
             {
                 ModelState.AddModelError(nameof(vm.No_), "Doklad s tímto typem a číslem již existuje.");
             }
@@ -118,6 +147,9 @@ namespace CARDIS.Controllers
                 await PopulatePaymentTermListAsync(vm.Payment_Terms_Code);
                 await PopulatePaymentMethodListAsync(vm.Payment_Method_Code);
                 await PopulateLocationListAsync(vm.Location_Code);
+                await PopulateItemListAsync();
+                await PopulateModelListAsync();
+                await PopulateAccountListAsync();
                 PopulateDocumentTypeList(vm.Document_Type);
 
                 return View(vm);
@@ -127,7 +159,7 @@ namespace CARDIS.Controllers
 
             if (isNew)
             {
-                header = new PurchaseHeader { Document_Type = vm.Document_Type, No_ = vm.No_ };
+                header = new PurchaseHeader { Document_Type = vm.Document_Type, No_ = vm.No_ ?? "" };
                 _context.PurchaseHeaders.Add(header);
             }
             else
@@ -258,6 +290,36 @@ namespace CARDIS.Controllers
                 .ToListAsync();
 
             ViewBag.LocationList = new SelectList(locations, "Code", "Display", selectedCode);
+        }
+
+        private async Task PopulateItemListAsync()
+        {
+            var items = await _context.Items
+                .OrderBy(i => i.Code)
+                .Select(i => new { i.Code, Display = i.Code + " - " + i.Description })
+                .ToListAsync();
+
+            ViewBag.ItemList = new SelectList(items, "Code", "Display");
+        }
+
+        private async Task PopulateModelListAsync()
+        {
+            var models = await _context.VehicleModels
+                .OrderBy(m => m.Code)
+                .Select(m => new { m.Code, Display = m.Code + " - " + m.Description })
+                .ToListAsync();
+
+            ViewBag.ModelList = new SelectList(models, "Code", "Display");
+        }
+
+        private async Task PopulateAccountListAsync()
+        {
+            var accounts = await _context.ChartOfAccounts
+                .OrderBy(a => a.Account_No)
+                .Select(a => new { a.Account_No, Display = a.Account_No + " - " + a.Description })
+                .ToListAsync();
+
+            ViewBag.AccountList = new SelectList(accounts, "Account_No", "Display");
         }
     }
 }
