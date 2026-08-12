@@ -1,0 +1,73 @@
+@model IEnumerable<CARDIS.Models.NumberSeriesLine>
+
+@{
+    var series = (CARDIS.Models.NumberSeries)ViewBag.Series;
+    ViewData["Title"] = $"No. Series Lines - {series.Code}";
+}
+
+<h1>No. Series Lines</h1>
+<p><strong>@series.Code</strong> - @series.Description</p>
+
+<table class="table table-striped align-middle">
+    <thead>
+        <tr>
+            <th>Starting Date</th>
+            <th>Starting No.</th>
+            <th>Ending No.</th>
+            <th>Last No. Used</th>
+            <th>Last Date Used</th>
+            <th>Increment-by No.</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var line in Model)
+        {
+            <tr>
+                <td colspan="7">
+                    <form asp-controller="NumberSeriesLines" asp-action="Update" method="post" class="d-flex gap-2 flex-wrap align-items-center">
+                        <input type="hidden" name="id" value="@line.ID" />
+                        <input type="hidden" name="seriesCode" value="@series.Code" />
+
+                        <input name="startingDate" type="date" value="@line.StartingDate?.ToString("yyyy-MM-dd")" class="form-control form-control-sm" style="max-width:150px" />
+                        <input name="startingNo" value="@line.StartingNo" class="form-control form-control-sm" style="max-width:120px" />
+                        <input name="endingNo" value="@line.EndingNo" class="form-control form-control-sm" style="max-width:120px" />
+                        <input name="lastNoUsed" value="@line.LastNoUsed" class="form-control form-control-sm" style="max-width:120px" />
+                        <span class="form-control-sm text-muted" style="min-width:110px">@line.LastDateUsed</span>
+                        <input name="incrementByNo" type="number" value="@line.IncrementByNo" class="form-control form-control-sm" style="max-width:100px" />
+
+                        <button type="submit" class="btn btn-sm btn-primary">Save</button>
+                    </form>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="7" class="pt-0">
+                    <form asp-controller="NumberSeriesLines" asp-action="Delete" method="post">
+                        <input type="hidden" name="id" value="@line.ID" />
+                        <input type="hidden" name="seriesCode" value="@series.Code" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                    </form>
+                </td>
+            </tr>
+        }
+
+        <tr>
+            <td colspan="7">
+                <form asp-controller="NumberSeriesLines" asp-action="Create" method="post" class="d-flex gap-2 flex-wrap align-items-center">
+                    <input type="hidden" name="seriesCode" value="@series.Code" />
+
+                    <input name="startingDate" type="date" placeholder="Starting Date" class="form-control form-control-sm" style="max-width:150px" />
+                    <input name="startingNo" placeholder="Starting No." class="form-control form-control-sm" style="max-width:120px" />
+                    <input name="endingNo" placeholder="Ending No." class="form-control form-control-sm" style="max-width:120px" />
+                    <input name="incrementByNo" type="number" value="1" class="form-control form-control-sm" style="max-width:100px" />
+
+                    <button type="submit" class="btn btn-sm btn-success text-nowrap">Add Line</button>
+                </form>
+            </td>
+        </tr>
+    </tbody>
+</table>
+
+<a class="btn btn-secondary" asp-controller="NoSeriesSetup" asp-action="Index">
+    Back to No. Series Setup
+</a>

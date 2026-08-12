@@ -3,19 +3,16 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace CARDIS.Models
 {
-    [Table("No_Series_Setup")]
+    [Table("NoSeriesSetup")]
     public class NoSeriesSetup
     {
-        [StringLength(10)]
-        public string Branch_ID { get; set; } = "";
-
-        [StringLength(10)]
-        public string Location { get; set; } = "";
+        [Key]
+        [StringLength(30)]
+        public string RegisterCode { get; set; } = "";
 
         [StringLength(20)]
-        public string Document_Type { get; set; } = "";
+        public string? NoSeriesCode { get; set; }
 
-        [StringLength(20)]
-        public string? No_Series { get; set; }
+        public NumberSeries? NumberSeries { get; set; }
     }
 }

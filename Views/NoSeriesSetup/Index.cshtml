@@ -1,4 +1,4 @@
-@model IEnumerable<CARDIS.Models.NoSeriesSetup>
+@model IEnumerable<CARDIS.ViewModels.NoSeriesSectionViewModel>
 
 @{
     ViewData["Title"] = "No. Series Setup";
@@ -7,79 +7,70 @@
 
 <h1>No. Series Setup</h1>
 
-<table class="table table-striped align-middle">
-    <thead>
-        <tr>
-            <th>Branch ID</th>
-            <th>Location</th>
-            <th>Document Type</th>
-            <th>No. Series</th>
-            <th></th>
-        </tr>
-    </thead>
-    <tbody>
-        @foreach (var row in Model)
-        {
+<p>
+    <a class="btn btn-sm btn-outline-primary" asp-controller="NumberSeries" asp-action="Index">
+        Manage No. Series
+    </a>
+</p>
+
+@foreach (var group in Model)
+{
+    <h4 class="mt-4">@group.Section</h4>
+    <table class="table table-striped align-middle">
+        <thead>
             <tr>
-                <td>@row.Branch_ID</td>
-                <td>@row.Location</td>
-                <td>@row.Document_Type</td>
-                <td>
-                    <form asp-controller="NoSeriesSetup" asp-action="Update" method="post" class="d-flex gap-2">
-                        <input type="hidden" name="branchId" value="@row.Branch_ID" />
-                        <input type="hidden" name="location" value="@row.Location" />
-                        <input type="hidden" name="documentType" value="@row.Document_Type" />
-
-                        <select name="noSeries" class="form-control form-control-sm">
-                            <option value="">-- none --</option>
-                            @foreach (var ns in noSeriesList)
-                            {
-                                @if (ns.Code == row.No_Series)
-                                {
-                                    <option value="@ns.Code" selected>@ns.Code - @ns.Description</option>
-                                }
-                                else
-                                {
-                                    <option value="@ns.Code">@ns.Code - @ns.Description</option>
-                                }
-                            }
-                        </select>
-
-                        <button type="submit" class="btn btn-sm btn-primary">Save</button>
-                    </form>
-                </td>
-                <td>
-                    <form asp-controller="NoSeriesSetup" asp-action="Delete" method="post">
-                        <input type="hidden" name="branchId" value="@row.Branch_ID" />
-                        <input type="hidden" name="location" value="@row.Location" />
-                        <input type="hidden" name="documentType" value="@row.Document_Type" />
-                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                    </form>
-                </td>
+                <th>Register</th>
+                <th>No. Series</th>
+                <th></th>
             </tr>
-        }
+        </thead>
+        <tbody>
+            @foreach (var row in group.Rows)
+            {
+                <tr>
+                    <td>@row.Name</td>
+                    <td>
+                        <form asp-controller="NoSeriesSetup" asp-action="Update" method="post" class="d-flex gap-2">
+                            <input type="hidden" name="registerCode" value="@row.RegisterCode" />
 
-        <tr>
-            <td colspan="5">
-                <form asp-controller="NoSeriesSetup" asp-action="Create" method="post" class="d-flex gap-2 align-items-center">
-                    <input name="branchId" placeholder="Branch ID" class="form-control form-control-sm" />
-                    <input name="location" placeholder="Location" class="form-control form-control-sm" />
-                    <input name="documentType" placeholder="Document Type" class="form-control form-control-sm" />
+                            <select name="noSeriesCode" class="form-control form-control-sm">
+                                <option value="">-- none --</option>
+                                @foreach (var ns in noSeriesList)
+                                {
+                                    @if (ns.Code == row.NoSeriesCode)
+                                    {
+                                        <option value="@ns.Code" selected>@ns.Code - @ns.Description</option>
+                                    }
+                                    else
+                                    {
+                                        <option value="@ns.Code">@ns.Code - @ns.Description</option>
+                                    }
+                                }
+                            </select>
 
-                    <select name="noSeries" class="form-control form-control-sm">
-                        <option value="">-- none --</option>
-                        @foreach (var ns in noSeriesList)
+                            <button type="submit" class="btn btn-sm btn-primary">Save</button>
+                        </form>
+                    </td>
+                    <td>
+                        @if (!string.IsNullOrEmpty(row.NoSeriesCode))
                         {
-                            <option value="@ns.Code">@ns.Code - @ns.Description</option>
+                            <a class="btn btn-sm btn-outline-secondary"
+                               asp-controller="NumberSeriesLines"
+                               asp-action="Index"
+                               asp-route-seriesCode="@row.NoSeriesCode">
+                                Edit
+                            </a>
                         }
-                    </select>
-
-                    <button type="submit" class="btn btn-sm btn-success text-nowrap">Add</button>
-                </form>
-            </td>
-        </tr>
-    </tbody>
-</table>
+                        else
+                        {
+                            <button class="btn btn-sm btn-outline-secondary" disabled>Edit</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
 
 <a class="btn btn-secondary" asp-controller="Setup" asp-action="Index">
     Back to Setup

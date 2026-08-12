@@ -10,9 +10,6 @@ namespace CARDIS.Models
         public int ID { get; set; }
 
         [StringLength(20)]
-        public string? CustomerNos { get; set; }
-
-        [StringLength(20)]
         public string? DefaultCustomerPostingGroup { get; set; }
 
         [StringLength(20)]

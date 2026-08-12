@@ -312,7 +312,16 @@ namespace CARDIS.Data
                 .HasPrincipalKey(ph => new { ph.Document_Type, ph.No_ });
 
             modelBuilder.Entity<NoSeriesSetup>()
-                .HasKey(s => new { s.Branch_ID, s.Location, s.Document_Type });
+                .HasOne(s => s.NumberSeries)
+                .WithMany()
+                .HasForeignKey(s => s.NoSeriesCode)
+                .HasPrincipalKey(n => n.Code);
+
+            modelBuilder.Entity<NumberSeriesLine>()
+                .HasOne(l => l.NumberSeries)
+                .WithMany()
+                .HasForeignKey(l => l.SeriesCode)
+                .HasPrincipalKey(n => n.Code);
 
             modelBuilder.Entity<GeneralPostingSetup>()
                 .HasKey(g => new { g.General_Group_Code, g.Product_Group_Code });

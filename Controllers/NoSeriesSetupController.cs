@@ -2,6 +2,7 @@ using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using CARDIS.Models;
+using CARDIS.ViewModels;
 
 namespace CARDIS.Controllers
 {
@@ -16,71 +17,44 @@ namespace CARDIS.Controllers
 
         public async Task<IActionResult> Index()
         {
-            var rows = await _context.NoSeriesSetups
-                .OrderBy(s => s.Branch_ID)
-                .ThenBy(s => s.Location)
-                .ThenBy(s => s.Document_Type)
-                .ToListAsync();
+            var assignments = await _context.NoSeriesSetups
+                .ToDictionaryAsync(s => s.RegisterCode, s => s.NoSeriesCode);
+
+            var sections = NoSeriesRegisters.All
+                .GroupBy(r => r.Section)
+                .Select(g => new NoSeriesSectionViewModel
+                {
+                    Section = g.Key,
+                    Rows = g.Select(r => new NoSeriesRowViewModel
+                    {
+                        RegisterCode = r.Code,
+                        Name = r.Name,
+                        NoSeriesCode = assignments.TryGetValue(r.Code, out var code) ? code : null
+                    }).ToList()
+                })
+                .ToList();
 
             await PopulateNoSeriesListAsync();
 
-            return View(rows);
+            return View(sections);
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create(string branchId, string location, string documentType, string? noSeries)
+        public async Task<IActionResult> Update(string registerCode, string? noSeriesCode)
         {
-            if (!string.IsNullOrWhiteSpace(branchId) && !string.IsNullOrWhiteSpace(location) && !string.IsNullOrWhiteSpace(documentType))
+            var row = await _context.NoSeriesSetups
+                .FirstOrDefaultAsync(s => s.RegisterCode == registerCode);
+
+            if (row == null)
             {
-                var exists = await _context.NoSeriesSetups.AnyAsync(s =>
-                    s.Branch_ID == branchId && s.Location == location && s.Document_Type == documentType);
-
-                if (!exists)
-                {
-                    _context.NoSeriesSetups.Add(new NoSeriesSetup
-                    {
-                        Branch_ID = branchId,
-                        Location = location,
-                        Document_Type = documentType,
-                        No_Series = noSeries
-                    });
-
-                    await _context.SaveChangesAsync();
-                }
+                row = new NoSeriesSetup { RegisterCode = registerCode };
+                _context.NoSeriesSetups.Add(row);
             }
 
-            return RedirectToAction(nameof(Index));
-        }
+            row.NoSeriesCode = string.IsNullOrWhiteSpace(noSeriesCode) ? null : noSeriesCode;
 
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Update(string branchId, string location, string documentType, string? noSeries)
-        {
-            var row = await _context.NoSeriesSetups.FirstOrDefaultAsync(s =>
-                s.Branch_ID == branchId && s.Location == location && s.Document_Type == documentType);
-
-            if (row != null)
-            {
-                row.No_Series = noSeries;
-                await _context.SaveChangesAsync();
-            }
-
-            return RedirectToAction(nameof(Index));
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Delete(string branchId, string location, string documentType)
-        {
-            var row = await _context.NoSeriesSetups.FirstOrDefaultAsync(s =>
-                s.Branch_ID == branchId && s.Location == location && s.Document_Type == documentType);
-
-            if (row != null)
-            {
-                _context.NoSeriesSetups.Remove(row);
-                await _context.SaveChangesAsync();
-            }
+            await _context.SaveChangesAsync();
 
             return RedirectToAction(nameof(Index));
         }

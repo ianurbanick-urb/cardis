@@ -1,4 +1,5 @@
 ﻿using CARDIS.Data;
+using CARDIS.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace CARDIS.Services
@@ -14,10 +15,11 @@ namespace CARDIS.Services
 
         public async Task<string> GetNextCustomerNoAsync()
         {
-            var setup = await _context.CustomerSetups.FirstAsync();
+            var assignment = await _context.NoSeriesSetups
+                .FirstAsync(x => x.RegisterCode == NoSeriesRegisters.Customer);
 
             var line = await _context.NumberSeriesLines
-                .FirstAsync(x => x.SeriesCode == setup.CustomerNos);
+                .FirstAsync(x => x.SeriesCode == assignment.NoSeriesCode);
 
             var lastNo = line.LastNoUsed ?? line.StartingNo;
 

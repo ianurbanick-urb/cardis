@@ -26,5 +26,7 @@ namespace CARDIS.Models
         public DateOnly? LastDateUsed { get; set; }
 
         public int IncrementByNo { get; set; }
+
+        public NumberSeries? NumberSeries { get; set; }
     }
 }
