@@ -351,7 +351,8 @@ namespace CARDIS.Controllers
                         VAT_Percent = line.VAT_Percent,
                         Amount = line.Amount,
                         Amount_Including_VAT = line.Amount_Including_VAT,
-                        Product_Group_Code = line.Product_Group_Code
+                        Product_Group_Code = line.Product_Group_Code,
+                        VAT_Prod_Posting_Group = line.VAT_Prod_Posting_Group
                     });
                 }
 
