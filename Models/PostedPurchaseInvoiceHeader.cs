@@ -30,12 +30,12 @@ namespace CARDIS.Models
         [StringLength(10)]
         public string? Currency_Code { get; set; }
 
-        [StringLength(20)]
+        [StringLength(10)]
         public string? General_Group_Code { get; set; }
 
         public GeneralGroup? GeneralGroup { get; set; }
 
-        [StringLength(20)]
+        [StringLength(10)]
         public string? VAT_Group_Code { get; set; }
 
         public VatGroup? VatGroup { get; set; }

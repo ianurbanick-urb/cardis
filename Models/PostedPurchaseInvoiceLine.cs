@@ -30,7 +30,7 @@ namespace CARDIS.Models
 
         public ProductGroup? ProductGroup { get; set; }
 
-        [StringLength(20)]
+        [StringLength(10)]
         public string? VAT_Prod_Posting_Group { get; set; }
 
         public VatGroup? VatProdPostingGroup { get; set; }
