@@ -24,5 +24,13 @@ namespace CARDIS.Models
         public VatGroup? VatGroup { get; set; }
 
         public decimal? Unit_Cost { get; set; }
+
+        [StringLength(10)]
+        public string? Base_Unit_of_Measure { get; set; }
+
+        [StringLength(20)]
+        public string? Item_Type { get; set; }
+
+        public bool? Blocked { get; set; }
     }
 }

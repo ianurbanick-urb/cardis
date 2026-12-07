@@ -132,6 +132,7 @@ namespace CARDIS.Controllers
                     Quantity = pl.Quantity,
                     Direct_Unit_Cost = pl.Direct_Unit_Cost,
                     Product_Group_Code = pl.Product_Group_Code,
+                    Unit_of_Measure = pl.Unit_of_Measure,
                     VAT_Percent = pl.VAT_Percent,
                     Amount = pl.Amount,
                     Amount_Including_VAT = pl.Amount_Including_VAT
@@ -388,12 +389,29 @@ namespace CARDIS.Controllers
                 return RedirectToAction("Card", new { documentType, no });
             }
 
+            if (type == "Item" && !string.IsNullOrWhiteSpace(itemNo))
+            {
+                var selectedItem = await _context.Items.FirstOrDefaultAsync(i => i.Code == itemNo);
+
+                if (selectedItem?.Blocked == true)
+                {
+                    TempData["PostError"] = $"Položka '{itemNo}' je blokovaná a nelze ji použít.";
+                    return RedirectToAction("Card", new { documentType, no });
+                }
+
+                if (selectedItem?.Item_Type == "Inventory" && string.IsNullOrWhiteSpace(locationCode))
+                {
+                    TempData["PostError"] = $"Položka '{itemNo}' je typu Inventory - je nutné zadat Location.";
+                    return RedirectToAction("Card", new { documentType, no });
+                }
+            }
+
             var lastLineNo = await _context.PurchaseLines
                 .Where(pl => pl.Document_Type == documentType && pl.Document_No == no)
                 .Select(pl => (int?)pl.Line_No)
                 .MaxAsync() ?? 0;
 
-            var (resolvedDescription, resolvedProductGroupCode, vatGroupCode) = await ResolvePurchaseLineMasterDataAsync(type, itemNo);
+            var (resolvedDescription, resolvedProductGroupCode, vatGroupCode, resolvedUnitOfMeasure, _) = await ResolvePurchaseLineMasterDataAsync(type, itemNo);
 
             var vatPercent = await ResolveVatPercentAsync(header.General_Group_Code, vatGroupCode);
 
@@ -409,6 +427,8 @@ namespace CARDIS.Controllers
                 Description = string.IsNullOrWhiteSpace(description) ? resolvedDescription : description,
                 Location_Code = locationCode,
                 Product_Group_Code = string.IsNullOrWhiteSpace(productGroupCode) ? resolvedProductGroupCode : productGroupCode,
+                VAT_Prod_Posting_Group = vatGroupCode,
+                Unit_of_Measure = resolvedUnitOfMeasure,
                 Quantity = quantity,
                 Direct_Unit_Cost = directUnitCost,
                 Amount = amount,
@@ -448,29 +468,29 @@ namespace CARDIS.Controllers
             return RedirectToAction("Card", new { documentType, no });
         }
 
-        private async Task<(string? Description, string? ProductGroupCode, string? VatGroupCode)> ResolvePurchaseLineMasterDataAsync(string? type, string? itemNo)
+        private async Task<(string? Description, string? ProductGroupCode, string? VatGroupCode, string? UnitOfMeasure, string? ItemType)> ResolvePurchaseLineMasterDataAsync(string? type, string? itemNo)
         {
             if (string.IsNullOrWhiteSpace(itemNo))
             {
-                return (null, null, null);
+                return (null, null, null, null, null);
             }
 
             switch (type)
             {
                 case "Item":
                     var item = await _context.Items.FirstOrDefaultAsync(i => i.Code == itemNo);
-                    return (item?.Description, item?.Product_Group, item?.VAT_Group);
+                    return (item?.Description, item?.Product_Group, item?.VAT_Group, item?.Base_Unit_of_Measure, item?.Item_Type);
 
                 case "Model":
                     var model = await _context.VehicleModels.FirstOrDefaultAsync(m => m.Code == itemNo);
-                    return (model?.Description, model?.Product_Group, model?.VAT_Group);
+                    return (model?.Description, model?.Product_Group, model?.VAT_Group, null, null);
 
                 case "Account":
                     var account = await _context.ChartOfAccounts.FirstOrDefaultAsync(a => a.Account_No == itemNo);
-                    return (account?.Description, null, account?.VAT_Group_Code);
+                    return (account?.Description, null, account?.VAT_Group_Code, null, null);
 
                 default:
-                    return (null, null, null);
+                    return (null, null, null, null, null);
             }
         }
 
@@ -556,6 +576,7 @@ namespace CARDIS.Controllers
         private async Task PopulateItemListAsync()
         {
             var items = await _context.Items
+                .Where(i => i.Blocked != true)
                 .OrderBy(i => i.Code)
                 .Select(i => new { i.Code, Display = i.Code + " - " + i.Description })
                 .ToListAsync();

@@ -251,6 +251,7 @@
                         <th>Description</th>
                         <th>Location</th>
                         <th>Product Group</th>
+                        <th>Unit of Measure</th>
                         <th>Quantity</th>
                         <th>Direct Unit Cost</th>
                         <th>VAT %</th>
@@ -269,6 +270,7 @@
                             <td>@line.Description</td>
                             <td>@line.Location_Code</td>
                             <td>@line.Product_Group_Code</td>
+                            <td>@line.Unit_of_Measure</td>
                             <td>@line.Quantity</td>
                             <td>@line.Direct_Unit_Cost</td>
                             <td>@line.VAT_Percent</td>
@@ -291,7 +293,7 @@
                     @if (Model.Status != "Converted")
                     {
                     <tr>
-                        <td colspan="11">
+                        <td colspan="12">
                             <form asp-controller="PurchaseHeaders" asp-action="AddLine" method="post" class="d-flex gap-2 flex-wrap align-items-center">
                                 <input type="hidden" name="documentType" value="@Model.Document_Type" />
                                 <input type="hidden" name="no" value="@Model.No_" />
