@@ -46,6 +46,7 @@ namespace CARDIS.Controllers
                 await PopulateVehicleListAsync();
                 await PopulateLaborListAsync();
                 await PopulateAccountListAsync();
+                await PopulateLocationListAsync(null);
 
                 return View("Card", vm);
             }
@@ -94,6 +95,7 @@ namespace CARDIS.Controllers
                     Line_No = l.Line_No,
                     Type = l.Type,
                     No_ = l.No_,
+                    Location_Code = l.Location_Code,
                     Description = l.Description,
                     Quantity = l.Quantity,
                     Unit_Price = l.Unit_Price,
@@ -111,6 +113,7 @@ namespace CARDIS.Controllers
             await PopulateVehicleListAsync();
             await PopulateLaborListAsync();
             await PopulateAccountListAsync();
+            await PopulateLocationListAsync(null);
 
             return View(vm);
         }
@@ -137,6 +140,7 @@ namespace CARDIS.Controllers
                 await PopulateVehicleListAsync();
                 await PopulateLaborListAsync();
                 await PopulateAccountListAsync();
+                await PopulateLocationListAsync(null);
 
                 return View(vm);
             }
@@ -171,7 +175,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> AddLine(string no, string? type, string? itemNo, string? description, string? productGroupCode, decimal? quantity, decimal? unitPrice)
+        public async Task<IActionResult> AddLine(string no, string? type, string? itemNo, string? description, string? locationCode, string? productGroupCode, decimal? quantity, decimal? unitPrice)
         {
             var header = await _context.SalesInvoiceHeaders.FirstOrDefaultAsync(h => h.Document_No == no);
 
@@ -195,6 +199,7 @@ namespace CARDIS.Controllers
                 Line_No = lastLineNo + 10000,
                 Type = type,
                 No_ = itemNo,
+                Location_Code = locationCode,
                 Description = string.IsNullOrWhiteSpace(description) ? resolvedDescription : description,
                 Product_Group_Code = string.IsNullOrWhiteSpace(productGroupCode) ? resolvedProductGroupCode : productGroupCode,
                 Quantity = quantity,
@@ -372,6 +377,16 @@ namespace CARDIS.Controllers
                 .ToListAsync();
 
             ViewBag.AccountList = new SelectList(accounts, "Account_No", "Display");
+        }
+
+        private async Task PopulateLocationListAsync(string? selectedCode)
+        {
+            var locations = await _context.Locations
+                .OrderBy(l => l.Code)
+                .Select(l => new { l.Code, Display = l.Code + " - " + l.Description })
+                .ToListAsync();
+
+            ViewBag.LocationList = new SelectList(locations, "Code", "Display", selectedCode);
         }
     }
 }

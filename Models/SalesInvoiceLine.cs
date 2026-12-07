@@ -19,6 +19,9 @@ namespace CARDIS.Models
         [StringLength(20)]
         public string? No_ { get; set; }
 
+        [StringLength(20)]
+        public string? Location_Code { get; set; }
+
         [StringLength(100)]
         public string? Description { get; set; }
 

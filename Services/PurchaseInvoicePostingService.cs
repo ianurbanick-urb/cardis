@@ -91,7 +91,10 @@ namespace CARDIS.Services
                     $"Vendor Posting Group '{vendor.VendorPostingGroup}' nemá vyplněný Payables Account.");
             }
 
+            var postingDate = header.Posting_Date ?? DateOnly.FromDateTime(DateTime.Today);
+
             var entries = new List<GLEntry>();
+            var itemLedgerEntries = new List<ItemLedgerEntry>();
 
             foreach (var line in lines)
             {
@@ -155,6 +158,42 @@ namespace CARDIS.Services
 
                 var lineAmount = line.Amount ?? 0m;
 
+                if (line.Type == "Item")
+                {
+                    var item = await _context.Items.FirstOrDefaultAsync(i => i.Code == line.No_);
+
+                    if (item?.Item_Type == "Inventory")
+                    {
+                        if (string.IsNullOrWhiteSpace(line.Location_Code))
+                        {
+                            return new PostingResult(false,
+                                $"Řádek {line.Line_No} (Item '{line.No_}'): položka je typu Inventory, Location Code musí být vyplněný.");
+                        }
+
+                        var quantity = line.Quantity ?? 0m;
+
+                        if (quantity <= 0m)
+                        {
+                            return new PostingResult(false,
+                                $"Řádek {line.Line_No} (Item '{line.No_}'): Quantity musí být kladné číslo.");
+                        }
+
+                        itemLedgerEntries.Add(new ItemLedgerEntry
+                        {
+                            Entry_Type = "Purchase",
+                            Item_No = line.No_!,
+                            Location_Code = line.Location_Code!,
+                            Document_No = no,
+                            Posting_Date = postingDate,
+                            Quantity = quantity,
+                            Cost_Amount = lineAmount,
+                            Unit_Cost = Math.Round(lineAmount / quantity, 2),
+                            Remaining_Quantity = quantity,
+                            Is_Open = true
+                        });
+                    }
+                }
+
                 if (lineAmount != 0m)
                 {
                     entries.Add(new GLEntry
@@ -210,8 +249,6 @@ namespace CARDIS.Services
                     ? new GLEntry { Account_No = roundingSetup.Rounding_Account, Credit_Amount = diff, Description = "Zaokrouhlení" }
                     : new GLEntry { Account_No = roundingSetup.Rounding_Account, Debit_Amount = -diff, Description = "Zaokrouhlení" });
             }
-
-            var postingDate = header.Posting_Date ?? DateOnly.FromDateTime(DateTime.Today);
 
             await using var transaction = await _context.Database.BeginTransactionAsync();
 
@@ -279,6 +316,8 @@ namespace CARDIS.Services
                     entry.Posting_Date = postingDate;
                     _context.GLEntries.Add(entry);
                 }
+
+                _context.ItemLedgerEntries.AddRange(itemLedgerEntries);
 
                 _context.PurchaseLines.RemoveRange(lines);
                 _context.PurchaseHeaders.Remove(header);

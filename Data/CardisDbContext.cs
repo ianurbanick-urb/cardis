@@ -52,6 +52,8 @@ namespace CARDIS.Data
         public DbSet<VendorPostingGroup> VendorPostingGroups { get; set; }
         public DbSet<PostedPurchaseInvoiceHeader> PostedPurchaseInvoiceHeaders { get; set; }
         public DbSet<PostedPurchaseInvoiceLine> PostedPurchaseInvoiceLines { get; set; }
+        public DbSet<ItemLedgerEntry> ItemLedgerEntries { get; set; }
+        public DbSet<ItemApplicationEntry> ItemApplicationEntries { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -562,6 +564,30 @@ namespace CARDIS.Data
                 .WithMany()
                 .HasForeignKey(l => l.VAT_Group_Code)
                 .HasPrincipalKey(v => v.Code);
+
+            modelBuilder.Entity<ItemLedgerEntry>()
+                .HasOne(e => e.Item)
+                .WithMany()
+                .HasForeignKey(e => e.Item_No)
+                .HasPrincipalKey(i => i.Code);
+
+            modelBuilder.Entity<ItemLedgerEntry>()
+                .HasOne(e => e.Location)
+                .WithMany()
+                .HasForeignKey(e => e.Location_Code)
+                .HasPrincipalKey(l => l.Code);
+
+            modelBuilder.Entity<ItemApplicationEntry>()
+                .HasOne(e => e.OutboundItemLedgerEntry)
+                .WithMany()
+                .HasForeignKey(e => e.Outbound_Entry_No)
+                .HasPrincipalKey(e => e.Entry_No);
+
+            modelBuilder.Entity<ItemApplicationEntry>()
+                .HasOne(e => e.InboundItemLedgerEntry)
+                .WithMany()
+                .HasForeignKey(e => e.Inbound_Entry_No)
+                .HasPrincipalKey(e => e.Entry_No);
         }
     }
 }

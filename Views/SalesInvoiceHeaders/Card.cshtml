@@ -119,6 +119,7 @@
                         <th>Line No.</th>
                         <th>Type</th>
                         <th>No.</th>
+                        <th>Location</th>
                         <th>Description</th>
                         <th>Product Group</th>
                         <th>Quantity</th>
@@ -135,6 +136,7 @@
                             <td>@line.Line_No</td>
                             <td>@line.Type</td>
                             <td>@line.No_</td>
+                            <td>@line.Location_Code</td>
                             <td>@line.Description</td>
                             <td>@line.Product_Group_Code</td>
                             <td>@line.Quantity</td>
@@ -152,7 +154,7 @@
                     }
 
                     <tr>
-                        <td colspan="10">
+                        <td colspan="11">
                             <form asp-controller="SalesInvoiceHeaders" asp-action="AddLine" method="post" class="d-flex gap-2 flex-wrap align-items-center">
                                 <input type="hidden" name="no" value="@Model.Document_No" />
 
@@ -184,6 +186,10 @@
                                 </select>
 
                                 <input name="description" placeholder="Description" class="form-control form-control-sm" style="max-width:200px" />
+
+                                <select name="locationCode" class="form-control form-control-sm" style="max-width:120px" asp-items="ViewBag.LocationList">
+                                    <option value="">-- location --</option>
+                                </select>
 
                                 <select name="productGroupCode" class="form-control form-control-sm" style="max-width:140px" asp-items="ViewBag.ProductGroupList">
                                     <option value="">-- product group (optional) --</option>
