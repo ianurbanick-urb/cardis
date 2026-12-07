@@ -40,5 +40,10 @@ namespace CARDIS.Models
         public string? Purchase_Account { get; set; }
 
         public ChartOfAccounts? PurchaseAccount { get; set; }
+
+        [StringLength(20)]
+        public string? Rounding_Account { get; set; }
+
+        public ChartOfAccounts? RoundingAccount { get; set; }
     }
 }

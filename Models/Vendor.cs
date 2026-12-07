@@ -58,6 +58,11 @@ namespace CARDIS.Models
 
         public GeneralGroup? GeneralGroup { get; set; }
 
+        [StringLength(20)]
+        public string? VendorPostingGroup { get; set; }
+
+        public VendorPostingGroup? VendorPostingGroupLookup { get; set; }
+
         public int? AddressID { get; set; }
 
         public Address? Address { get; set; }

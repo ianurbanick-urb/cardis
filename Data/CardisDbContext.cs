@@ -43,6 +43,15 @@ namespace CARDIS.Data
         public DbSet<GeneralPostingSetup> GeneralPostingSetups { get; set; }
         public DbSet<VATPostingSetup> VATPostingSetups { get; set; }
         public DbSet<ChartOfAccounts> ChartOfAccounts { get; set; }
+        public DbSet<SalesInvoiceHeader> SalesInvoiceHeaders { get; set; }
+        public DbSet<SalesInvoiceLine> SalesInvoiceLines { get; set; }
+        public DbSet<PostedSalesInvoiceHeader> PostedSalesInvoiceHeaders { get; set; }
+        public DbSet<PostedSalesInvoiceLine> PostedSalesInvoiceLines { get; set; }
+        public DbSet<Labor> Labors { get; set; }
+        public DbSet<GLEntry> GLEntries { get; set; }
+        public DbSet<VendorPostingGroup> VendorPostingGroups { get; set; }
+        public DbSet<PostedPurchaseInvoiceHeader> PostedPurchaseInvoiceHeaders { get; set; }
+        public DbSet<PostedPurchaseInvoiceLine> PostedPurchaseInvoiceLines { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -269,6 +278,12 @@ namespace CARDIS.Data
                 .HasForeignKey(v => v.GeneralGroupCode)
                 .HasPrincipalKey(g => g.Code);
 
+            modelBuilder.Entity<Vendor>()
+                .HasOne(v => v.VendorPostingGroupLookup)
+                .WithMany()
+                .HasForeignKey(v => v.VendorPostingGroup)
+                .HasPrincipalKey(g => g.Code);
+
             modelBuilder.Entity<PurchaseLine>()
                 .HasKey(pl => new { pl.Document_Type, pl.Document_No, pl.Line_No });
 
@@ -304,6 +319,24 @@ namespace CARDIS.Data
                 .WithMany()
                 .HasForeignKey(ph => ph.Location_Code)
                 .HasPrincipalKey(l => l.Code);
+
+            modelBuilder.Entity<PurchaseHeader>()
+                .HasOne(ph => ph.GeneralGroup)
+                .WithMany()
+                .HasForeignKey(ph => ph.General_Group_Code)
+                .HasPrincipalKey(g => g.Code);
+
+            modelBuilder.Entity<PurchaseHeader>()
+                .HasOne(ph => ph.VatGroup)
+                .WithMany()
+                .HasForeignKey(ph => ph.VAT_Group_Code)
+                .HasPrincipalKey(v => v.Code);
+
+            modelBuilder.Entity<PurchaseLine>()
+                .HasOne(pl => pl.ProductGroup)
+                .WithMany()
+                .HasForeignKey(pl => pl.Product_Group_Code)
+                .HasPrincipalKey(pg => pg.Code);
 
             modelBuilder.Entity<PurchaseLine>()
                 .HasOne(pl => pl.PurchaseHeader)
@@ -368,6 +401,69 @@ namespace CARDIS.Data
                 .HasForeignKey(g => g.Purchase_Account)
                 .HasPrincipalKey(a => a.Account_No);
 
+            modelBuilder.Entity<GeneralPostingSetup>()
+                .HasOne(g => g.RoundingAccount)
+                .WithMany()
+                .HasForeignKey(g => g.Rounding_Account)
+                .HasPrincipalKey(a => a.Account_No);
+
+            modelBuilder.Entity<GLEntry>()
+                .HasOne(g => g.Account)
+                .WithMany()
+                .HasForeignKey(g => g.Account_No)
+                .HasPrincipalKey(a => a.Account_No);
+
+            modelBuilder.Entity<VendorPostingGroup>()
+                .HasOne(g => g.PayablesAccount)
+                .WithMany()
+                .HasForeignKey(g => g.Payables_Account)
+                .HasPrincipalKey(a => a.Account_No);
+
+            modelBuilder.Entity<PostedPurchaseInvoiceHeader>()
+                .HasOne(h => h.BuyFromVendor)
+                .WithMany()
+                .HasForeignKey(h => h.Buy_from_Vendor_No)
+                .HasPrincipalKey(v => v.No_);
+
+            modelBuilder.Entity<PostedPurchaseInvoiceHeader>()
+                .HasOne(h => h.PayToVendor)
+                .WithMany()
+                .HasForeignKey(h => h.Pay_to_Vendor_No)
+                .HasPrincipalKey(v => v.No_);
+
+            modelBuilder.Entity<PostedPurchaseInvoiceHeader>()
+                .HasOne(h => h.GeneralGroup)
+                .WithMany()
+                .HasForeignKey(h => h.General_Group_Code)
+                .HasPrincipalKey(g => g.Code);
+
+            modelBuilder.Entity<PostedPurchaseInvoiceHeader>()
+                .HasOne(h => h.VatGroup)
+                .WithMany()
+                .HasForeignKey(h => h.VAT_Group_Code)
+                .HasPrincipalKey(v => v.Code);
+
+            modelBuilder.Entity<PostedPurchaseInvoiceLine>()
+                .HasKey(l => new { l.Document_No, l.Line_No });
+
+            modelBuilder.Entity<PostedPurchaseInvoiceLine>()
+                .HasOne(l => l.PostedPurchaseInvoiceHeader)
+                .WithMany()
+                .HasForeignKey(l => l.Document_No)
+                .HasPrincipalKey(h => h.Document_No);
+
+            modelBuilder.Entity<PostedPurchaseInvoiceLine>()
+                .HasOne(l => l.ProductGroup)
+                .WithMany()
+                .HasForeignKey(l => l.Product_Group_Code)
+                .HasPrincipalKey(pg => pg.Code);
+
+            modelBuilder.Entity<PostedPurchaseInvoiceLine>()
+                .HasOne(l => l.VatProdPostingGroup)
+                .WithMany()
+                .HasForeignKey(l => l.VAT_Prod_Posting_Group)
+                .HasPrincipalKey(v => v.Code);
+
             modelBuilder.Entity<VATPostingSetup>()
                 .HasKey(v => new { v.Tax_Territory_Code, v.Product_VAT_Group_Code });
 
@@ -400,6 +496,72 @@ namespace CARDIS.Data
                 .WithMany()
                 .HasForeignKey(g => g.Receivables_Account)
                 .HasPrincipalKey(a => a.Account_No);
+
+            modelBuilder.Entity<SalesInvoiceHeader>()
+                .HasOne(s => s.GeneralGroup)
+                .WithMany()
+                .HasForeignKey(s => s.General_Group_Code)
+                .HasPrincipalKey(g => g.Code);
+
+            modelBuilder.Entity<SalesInvoiceHeader>()
+                .HasOne(s => s.VatGroup)
+                .WithMany()
+                .HasForeignKey(s => s.VAT_Group_Code)
+                .HasPrincipalKey(v => v.Code);
+
+            modelBuilder.Entity<SalesInvoiceLine>()
+                .HasKey(l => new { l.Document_No, l.Line_No });
+
+            modelBuilder.Entity<SalesInvoiceLine>()
+                .HasOne(l => l.SalesInvoiceHeader)
+                .WithMany()
+                .HasForeignKey(l => l.Document_No)
+                .HasPrincipalKey(h => h.Document_No);
+
+            modelBuilder.Entity<SalesInvoiceLine>()
+                .HasOne(l => l.ProductGroup)
+                .WithMany()
+                .HasForeignKey(l => l.Product_Group_Code)
+                .HasPrincipalKey(pg => pg.Code);
+
+            modelBuilder.Entity<PostedSalesInvoiceHeader>()
+                .HasOne(s => s.GeneralGroup)
+                .WithMany()
+                .HasForeignKey(s => s.General_Group_Code)
+                .HasPrincipalKey(g => g.Code);
+
+            modelBuilder.Entity<PostedSalesInvoiceHeader>()
+                .HasOne(s => s.VatGroup)
+                .WithMany()
+                .HasForeignKey(s => s.VAT_Group_Code)
+                .HasPrincipalKey(v => v.Code);
+
+            modelBuilder.Entity<PostedSalesInvoiceLine>()
+                .HasKey(l => new { l.Document_No, l.Line_No });
+
+            modelBuilder.Entity<PostedSalesInvoiceLine>()
+                .HasOne(l => l.PostedSalesInvoiceHeader)
+                .WithMany()
+                .HasForeignKey(l => l.Document_No)
+                .HasPrincipalKey(h => h.Document_No);
+
+            modelBuilder.Entity<PostedSalesInvoiceLine>()
+                .HasOne(l => l.ProductGroup)
+                .WithMany()
+                .HasForeignKey(l => l.Product_Group_Code)
+                .HasPrincipalKey(pg => pg.Code);
+
+            modelBuilder.Entity<ChartOfAccounts>()
+                .HasOne(a => a.VatGroup)
+                .WithMany()
+                .HasForeignKey(a => a.VAT_Group_Code)
+                .HasPrincipalKey(v => v.Code);
+
+            modelBuilder.Entity<Labor>()
+                .HasOne(l => l.VatGroup)
+                .WithMany()
+                .HasForeignKey(l => l.VAT_Group_Code)
+                .HasPrincipalKey(v => v.Code);
         }
     }
 }

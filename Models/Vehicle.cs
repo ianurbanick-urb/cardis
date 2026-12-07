@@ -74,5 +74,7 @@ namespace CARDIS.Models
         public DateOnly? Prod_Year { get; set; }
 
         public DateOnly? Initial_Registration { get; set; }
+
+        public decimal? Purchase_Price { get; set; }
     }
 }

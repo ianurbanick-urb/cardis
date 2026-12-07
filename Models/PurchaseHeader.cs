@@ -55,5 +55,18 @@ namespace CARDIS.Models
 
         [StringLength(50)]
         public string? Status { get; set; }
+
+        [StringLength(20)]
+        public string? Order_No { get; set; }
+
+        [StringLength(20)]
+        public string? General_Group_Code { get; set; }
+
+        public GeneralGroup? GeneralGroup { get; set; }
+
+        [StringLength(20)]
+        public string? VAT_Group_Code { get; set; }
+
+        public VatGroup? VatGroup { get; set; }
     }
 }

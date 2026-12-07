@@ -1,6 +1,10 @@
+using System.Globalization;
 using CARDIS.Data;
 using CARDIS.Services;
 using Microsoft.EntityFrameworkCore;
+
+CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
+CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -10,6 +14,8 @@ builder.Services.AddDbContext<CardisDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("CardisDb")));
 builder.Services.AddHttpClient<AresService>();
 builder.Services.AddScoped<NumberSeriesService>();
+builder.Services.AddScoped<SalesInvoicePostingService>();
+builder.Services.AddScoped<PurchaseInvoicePostingService>();
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.

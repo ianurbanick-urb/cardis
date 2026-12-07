@@ -1,0 +1,128 @@
+using CARDIS.Data;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.EntityFrameworkCore;
+using CARDIS.Models;
+using CARDIS.Services;
+using CARDIS.ViewModels;
+
+namespace CARDIS.Controllers
+{
+    public class VehiclePurchaseController : Controller
+    {
+        private readonly CardisDbContext _context;
+        private readonly NumberSeriesService _numberSeriesService;
+
+        public VehiclePurchaseController(CardisDbContext context, NumberSeriesService numberSeriesService)
+        {
+            _context = context;
+            _numberSeriesService = numberSeriesService;
+        }
+
+        public async Task<IActionResult> New()
+        {
+            var vm = new VehiclePurchaseViewModel();
+
+            await PopulateVendorListAsync(null);
+            await PopulateModelListAsync();
+
+            return View(vm);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> New(VehiclePurchaseViewModel vm)
+        {
+            if (!ModelState.IsValid)
+            {
+                await PopulateVendorListAsync(vm.Vendor_No);
+                await PopulateModelListAsync();
+
+                return View(vm);
+            }
+
+            var no = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.PurchaseOrder);
+
+            if (string.IsNullOrEmpty(no))
+            {
+                ModelState.AddModelError(string.Empty, "Nepodařilo se přidělit číslo dokladu (No. Series pro Purchase Order není nastavena).");
+                await PopulateVendorListAsync(vm.Vendor_No);
+                await PopulateModelListAsync();
+
+                return View(vm);
+            }
+
+            var vendor = await _context.Vendors.FirstOrDefaultAsync(v => v.No_ == vm.Vendor_No);
+            var model = await _context.VehicleModels.FirstOrDefaultAsync(m => m.Code == vm.Model_Code);
+
+            var vatPercent = 0m;
+
+            if (!string.IsNullOrWhiteSpace(vendor?.GeneralGroupCode) && !string.IsNullOrWhiteSpace(model?.VAT_Group))
+            {
+                var vatSetup = await _context.VATPostingSetups.FirstOrDefaultAsync(v =>
+                    v.Tax_Territory_Code == vendor.GeneralGroupCode && v.Product_VAT_Group_Code == model.VAT_Group);
+
+                vatPercent = vatSetup?.VAT_Percent ?? 0m;
+            }
+
+            var amount = vm.Direct_Unit_Cost;
+            var amountIncludingVat = amount.HasValue ? amount * (1 + vatPercent / 100m) : null;
+
+            var header = new PurchaseHeader
+            {
+                Document_Type = "Order",
+                No_ = no,
+                Buy_from_Vendor_No = vm.Vendor_No,
+                Pay_to_Vendor_No = vm.Vendor_No,
+                Posting_Date = vm.Posting_Date,
+                General_Group_Code = vendor?.GeneralGroupCode,
+                Status = "Draft",
+                Amount = amount,
+                Amount_Including_VAT = amountIncludingVat
+            };
+
+            _context.PurchaseHeaders.Add(header);
+
+            _context.PurchaseLines.Add(new PurchaseLine
+            {
+                Document_Type = "Order",
+                Document_No = no,
+                Line_No = 10000,
+                Type = "Model",
+                No_ = vm.Model_Code,
+                VIN = vm.VIN,
+                Description = model?.Description,
+                Product_Group_Code = model?.Product_Group,
+                Quantity = 1,
+                Direct_Unit_Cost = vm.Direct_Unit_Cost,
+                VAT_Percent = vatPercent,
+                Amount = amount,
+                Amount_Including_VAT = amountIncludingVat
+            });
+
+            await _context.SaveChangesAsync();
+
+            return RedirectToAction("Card", "PurchaseHeaders", new { documentType = "Order", no });
+        }
+
+        private async Task PopulateVendorListAsync(string? selectedNo)
+        {
+            var vendors = await _context.Vendors
+                .OrderBy(v => v.No_)
+                .Select(v => new { v.No_, Display = v.No_ + " - " + v.Name })
+                .ToListAsync();
+
+            ViewBag.VendorList = new SelectList(vendors, "No_", "Display", selectedNo);
+        }
+
+        private async Task PopulateModelListAsync()
+        {
+            var models = await _context.VehicleModels
+                .OrderBy(m => m.Code)
+                .Select(m => new { m.Code, Display = m.Code + " - " + m.Description })
+                .ToListAsync();
+
+            ViewBag.ModelList = new SelectList(models, "Code", "Display");
+        }
+    }
+}

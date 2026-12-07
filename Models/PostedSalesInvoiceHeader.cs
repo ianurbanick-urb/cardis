@@ -1,0 +1,39 @@
+using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
+
+namespace CARDIS.Models
+{
+    [Table("Posted_Sales_Invoice_Header")]
+    public class PostedSalesInvoiceHeader
+    {
+        [Key]
+        [StringLength(20)]
+        public string Document_No { get; set; } = "";
+
+        public DateOnly? Posting_Date { get; set; }
+
+        [StringLength(20)]
+        public string? Customer_No { get; set; }
+
+        [StringLength(20)]
+        public string? General_Group_Code { get; set; }
+
+        public GeneralGroup? GeneralGroup { get; set; }
+
+        [StringLength(20)]
+        public string? VAT_Group_Code { get; set; }
+
+        public VatGroup? VatGroup { get; set; }
+
+        [StringLength(10)]
+        public string? Currency_Code { get; set; }
+
+        public decimal? Amount { get; set; }
+        public decimal? Amount_Including_VAT { get; set; }
+
+        public DateTime Posted_At { get; set; } = DateTime.Now;
+
+        [StringLength(50)]
+        public string? Posted_By { get; set; }
+    }
+}

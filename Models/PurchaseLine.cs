@@ -166,5 +166,10 @@ namespace CARDIS.Models
 
         [StringLength(11)]
         public string? License_No { get; set; }
+
+        [StringLength(20)]
+        public string? Product_Group_Code { get; set; }
+
+        public ProductGroup? ProductGroup { get; set; }
     }
 }

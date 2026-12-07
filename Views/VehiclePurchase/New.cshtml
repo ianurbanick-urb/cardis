@@ -1,0 +1,62 @@
+@model CARDIS.ViewModels.VehiclePurchaseViewModel
+
+@{
+    ViewData["Title"] = "Vehicle Purchase";
+}
+
+<h1>Vehicle Purchase</h1>
+<p class="text-muted">Quick entry for buying a single vehicle — creates a Purchase Order with one line.</p>
+
+<div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+<form asp-controller="VehiclePurchase" asp-action="New" method="post">
+
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Vendor</label>
+                    <select asp-for="Vendor_No" asp-items="ViewBag.VendorList" class="form-control">
+                        <option value="">-- select vendor --</option>
+                    </select>
+                    <span asp-validation-for="Vendor_No" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Model</label>
+                    <select asp-for="Model_Code" asp-items="ViewBag.ModelList" class="form-control">
+                        <option value="">-- select model --</option>
+                    </select>
+                    <span asp-validation-for="Model_Code" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">VIN</label>
+                    <input asp-for="VIN" class="form-control" />
+                    <span asp-validation-for="VIN" class="text-danger"></span>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Purchase Price</label>
+                    <input asp-for="Direct_Unit_Cost" class="form-control" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Posting Date</label>
+                    <input asp-for="Posting_Date" type="date" class="form-control" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <a class="btn btn-secondary" asp-controller="PurchaseHeaders" asp-action="Index" asp-route-documentType="Order">
+        Back to list
+    </a>
+
+    <button type="submit" class="btn btn-primary">
+        Buy Vehicle
+    </button>
+
+</form>

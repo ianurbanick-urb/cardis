@@ -1,0 +1,41 @@
+@model IEnumerable<CARDIS.Models.SalesInvoiceHeader>
+
+@{
+    ViewData["Title"] = "Sales Invoices";
+}
+
+<h1>Sales Invoices</h1>
+<p>
+    <a class="btn btn-primary" asp-controller="SalesInvoiceHeaders" asp-action="New">
+        New Sales Invoice
+    </a>
+</p>
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>No.</th>
+            <th>Customer</th>
+            <th>Posting Date</th>
+            <th>Status</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var header in Model)
+        {
+            <tr>
+                <td>@header.Document_No</td>
+                <td>@header.Customer_No</td>
+                <td>@header.Posting_Date</td>
+                <td>@header.Status</td>
+                <td>
+                    <a asp-controller="SalesInvoiceHeaders"
+                       asp-action="Card"
+                       asp-route-no="@header.Document_No">
+                        Open
+                    </a>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

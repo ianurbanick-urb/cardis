@@ -1,12 +1,18 @@
 @model IEnumerable<CARDIS.Models.PurchaseHeader>
 
 @{
-    ViewData["Title"] = "Purchase Documents";
+    var documentTypeFilter = ViewBag.DocumentTypeFilter as string;
+    ViewData["Title"] = documentTypeFilter switch
+    {
+        "Order" => "Purchase Orders",
+        "Invoice" => "Purchase Invoices",
+        _ => "Purchase Documents"
+    };
 }
 
-<h1>Purchase Documents</h1>
+<h1>@ViewData["Title"]</h1>
 <p>
-    <a class="btn btn-primary" asp-controller="PurchaseHeaders" asp-action="New">
+    <a class="btn btn-primary" asp-controller="PurchaseHeaders" asp-action="New" asp-route-documentType="@documentTypeFilter">
         New Purchase Document
     </a>
 </p>

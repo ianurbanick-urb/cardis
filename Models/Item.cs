@@ -22,5 +22,7 @@ namespace CARDIS.Models
         public string? VAT_Group { get; set; }
 
         public VatGroup? VatGroup { get; set; }
+
+        public decimal? Unit_Cost { get; set; }
     }
 }

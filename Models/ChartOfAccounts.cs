@@ -16,5 +16,10 @@ namespace CARDIS.Models
 
         [StringLength(10)]
         public string? Account_Class { get; set; }
+
+        [StringLength(10)]
+        public string? VAT_Group_Code { get; set; }
+
+        public VatGroup? VatGroup { get; set; }
     }
 }

@@ -1,0 +1,56 @@
+@model CARDIS.ViewModels.VehicleSaleViewModel
+
+@{
+    ViewData["Title"] = "Vehicle Sales";
+}
+
+<h1>Vehicle Sales</h1>
+<p class="text-muted">Quick entry for selling a single vehicle from inventory — creates a Sales Invoice with one line.</p>
+
+<div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+<form asp-controller="VehicleSales" asp-action="New" method="post">
+
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Customer</label>
+                    <select asp-for="Customer_No" asp-items="ViewBag.CustomerList" class="form-control">
+                        <option value="">-- select customer --</option>
+                    </select>
+                    <span asp-validation-for="Customer_No" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Vehicle (VIN)</label>
+                    <select asp-for="VIN" asp-items="ViewBag.VehicleList" class="form-control">
+                        <option value="">-- select vehicle --</option>
+                    </select>
+                    <span asp-validation-for="VIN" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Sale Price</label>
+                    <input asp-for="Unit_Price" class="form-control" />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Posting Date</label>
+                    <input asp-for="Posting_Date" type="date" class="form-control" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <a class="btn btn-secondary" asp-controller="SalesInvoiceHeaders" asp-action="Index">
+        Back to list
+    </a>
+
+    <button type="submit" class="btn btn-primary">
+        Sell Vehicle
+    </button>
+
+</form>

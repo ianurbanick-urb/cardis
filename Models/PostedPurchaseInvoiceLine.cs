@@ -1,0 +1,42 @@
+using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
+
+namespace CARDIS.Models
+{
+    [Table("Posted_Purchase_Invoice_Line")]
+    public class PostedPurchaseInvoiceLine
+    {
+        [StringLength(20)]
+        public string Document_No { get; set; } = "";
+
+        public int Line_No { get; set; }
+
+        public PostedPurchaseInvoiceHeader? PostedPurchaseInvoiceHeader { get; set; }
+
+        [StringLength(20)]
+        public string? Type { get; set; }
+
+        [StringLength(20)]
+        public string? No_ { get; set; }
+
+        [StringLength(100)]
+        public string? Description { get; set; }
+
+        public decimal? Quantity { get; set; }
+        public decimal? Direct_Unit_Cost { get; set; }
+
+        [StringLength(20)]
+        public string? Product_Group_Code { get; set; }
+
+        public ProductGroup? ProductGroup { get; set; }
+
+        [StringLength(20)]
+        public string? VAT_Prod_Posting_Group { get; set; }
+
+        public VatGroup? VatProdPostingGroup { get; set; }
+
+        public decimal? Amount { get; set; }
+        public decimal? Amount_Including_VAT { get; set; }
+        public decimal? VAT_Percent { get; set; }
+    }
+}

@@ -1,0 +1,127 @@
+using CARDIS.Data;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.EntityFrameworkCore;
+using CARDIS.Models;
+using CARDIS.Services;
+using CARDIS.ViewModels;
+
+namespace CARDIS.Controllers
+{
+    public class VehicleSalesController : Controller
+    {
+        private readonly CardisDbContext _context;
+        private readonly NumberSeriesService _numberSeriesService;
+
+        public VehicleSalesController(CardisDbContext context, NumberSeriesService numberSeriesService)
+        {
+            _context = context;
+            _numberSeriesService = numberSeriesService;
+        }
+
+        public async Task<IActionResult> New()
+        {
+            var vm = new VehicleSaleViewModel();
+
+            await PopulateCustomerListAsync(null);
+            await PopulateVehicleListAsync();
+
+            return View(vm);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> New(VehicleSaleViewModel vm)
+        {
+            if (!ModelState.IsValid)
+            {
+                await PopulateCustomerListAsync(vm.Customer_No);
+                await PopulateVehicleListAsync();
+
+                return View(vm);
+            }
+
+            var documentNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.SalesInvoice);
+
+            if (string.IsNullOrEmpty(documentNo))
+            {
+                ModelState.AddModelError(string.Empty, "Nepodařilo se přidělit číslo dokladu (No. Series pro Sales Invoice není nastavena).");
+                await PopulateCustomerListAsync(vm.Customer_No);
+                await PopulateVehicleListAsync();
+
+                return View(vm);
+            }
+
+            var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerNo == vm.Customer_No);
+            var vehicle = await _context.Vehicles.FirstOrDefaultAsync(v => v.VIN == vm.VIN);
+            var model = vehicle?.Model_No == null
+                ? null
+                : await _context.VehicleModels.FirstOrDefaultAsync(m => m.Code == vehicle.Model_No);
+
+            var vatPercent = 0m;
+
+            if (!string.IsNullOrWhiteSpace(customer?.GeneralGroupCode) && !string.IsNullOrWhiteSpace(model?.VAT_Group))
+            {
+                var vatSetup = await _context.VATPostingSetups.FirstOrDefaultAsync(v =>
+                    v.Tax_Territory_Code == customer.GeneralGroupCode && v.Product_VAT_Group_Code == model.VAT_Group);
+
+                vatPercent = vatSetup?.VAT_Percent ?? 0m;
+            }
+
+            var amount = vm.Unit_Price;
+            var amountIncludingVat = amount.HasValue ? amount * (1 + vatPercent / 100m) : null;
+
+            var header = new SalesInvoiceHeader
+            {
+                Document_No = documentNo,
+                Posting_Date = vm.Posting_Date,
+                Customer_No = vm.Customer_No,
+                General_Group_Code = customer?.GeneralGroupCode,
+                Status = "Draft",
+                Amount = amount,
+                Amount_Including_VAT = amountIncludingVat
+            };
+
+            _context.SalesInvoiceHeaders.Add(header);
+
+            _context.SalesInvoiceLines.Add(new SalesInvoiceLine
+            {
+                Document_No = documentNo,
+                Line_No = 10000,
+                Type = "Vehicle",
+                No_ = vm.VIN,
+                Description = vehicle?.Search_Description,
+                Product_Group_Code = model?.Product_Group,
+                Quantity = 1,
+                Unit_Price = vm.Unit_Price,
+                VAT_Percent = vatPercent,
+                Line_Amount = amount
+            });
+
+            await _context.SaveChangesAsync();
+
+            return RedirectToAction("Card", "SalesInvoiceHeaders", new { no = documentNo });
+        }
+
+        private async Task PopulateCustomerListAsync(string? selectedNo)
+        {
+            var customers = await _context.Customers
+                .OrderBy(c => c.CustomerNo)
+                .Select(c => new { c.CustomerNo, Display = c.CustomerNo + " - " + c.Name })
+                .ToListAsync();
+
+            ViewBag.CustomerList = new SelectList(customers, "CustomerNo", "Display", selectedNo);
+        }
+
+        private async Task PopulateVehicleListAsync()
+        {
+            var vehicles = await _context.Vehicles
+                .Where(v => v.Blocked != true)
+                .OrderBy(v => v.VIN)
+                .Select(v => new { v.VIN, Display = v.VIN + " - " + v.Model_No + " - " + v.Search_Description })
+                .ToListAsync();
+
+            ViewBag.VehicleList = new SelectList(vehicles, "VIN", "Display");
+        }
+    }
+}
