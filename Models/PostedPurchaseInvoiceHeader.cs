@@ -10,6 +10,9 @@ namespace CARDIS.Models
         [StringLength(20)]
         public string Document_No { get; set; } = "";
 
+        [StringLength(50)]
+        public string Document_Type { get; set; } = "Invoice";
+
         [StringLength(20)]
         public string? Buy_from_Vendor_No { get; set; }
 

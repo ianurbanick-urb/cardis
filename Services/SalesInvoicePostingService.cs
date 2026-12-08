@@ -61,10 +61,12 @@ namespace CARDIS.Services
                 return new PostingResult(false, $"Doklad '{documentType} {documentNo}' nebyl nalezen.");
             }
 
-            if (header.Document_Type != "Invoice")
+            if (header.Document_Type != "Invoice" && header.Document_Type != "Credit Memo")
             {
-                return new PostingResult(false, "Lze zaúčtovat pouze doklady typu Invoice.");
+                return new PostingResult(false, "Lze zaúčtovat pouze doklady typu Invoice nebo Credit Memo.");
             }
+
+            var isCreditMemo = header.Document_Type == "Credit Memo";
 
             var lines = await _context.SalesInvoiceLines
                 .Where(l => l.Document_Type == documentType && l.Document_No == documentNo)
@@ -224,15 +226,41 @@ namespace CARDIS.Services
                                         $"Řádek {line.Line_No} (Item '{line.No_}'): Quantity musí být kladné číslo.");
                                 }
 
-                                var (success, errorMessage, totalCost) = await ConsumeInventoryFifoAsync(
-                                    line.No_!, line.Location_Code!, quantity, documentNo, postingDate);
-
-                                if (!success)
+                                if (isCreditMemo)
                                 {
-                                    return new PostingResult(false, errorMessage);
-                                }
+                                    // Customer returned the goods - put it back into stock as a
+                                    // fresh open layer. There is no link back to the original
+                                    // sale here, so the only cost basis available is the Item's
+                                    // static Unit_Cost (same fallback the non-Inventory branch
+                                    // below already uses).
+                                    costAmount = (item.Unit_Cost ?? 0m) * quantity;
 
-                                costAmount = totalCost;
+                                    _context.ItemLedgerEntries.Add(new ItemLedgerEntry
+                                    {
+                                        Entry_Type = "Sales Return",
+                                        Item_No = line.No_!,
+                                        Location_Code = line.Location_Code!,
+                                        Document_No = documentNo,
+                                        Posting_Date = postingDate,
+                                        Quantity = quantity,
+                                        Cost_Amount = costAmount,
+                                        Unit_Cost = item.Unit_Cost ?? 0m,
+                                        Remaining_Quantity = quantity,
+                                        Is_Open = true
+                                    });
+                                }
+                                else
+                                {
+                                    var (success, errorMessage, totalCost) = await InventoryFifoConsumer.ConsumeAsync(
+                                        _context, "Sale", line.No_!, line.Location_Code!, quantity, documentNo, postingDate);
+
+                                    if (!success)
+                                    {
+                                        return new PostingResult(false, errorMessage);
+                                    }
+
+                                    costAmount = totalCost;
+                                }
                             }
                             else
                             {
@@ -296,9 +324,21 @@ namespace CARDIS.Services
                         : new GLEntry { Account_No = roundingSetup.Rounding_Account, Debit_Amount = -diff, Description = "Zaokrouhlení" });
                 }
 
+                if (isCreditMemo)
+                {
+                    // A Credit Memo reverses everything a same-shaped Invoice would post - built
+                    // the exact same debit/credit entries above, then flip them here instead of
+                    // re-deriving the whole accounts/amounts logic a second time.
+                    foreach (var entry in entries)
+                    {
+                        (entry.Debit_Amount, entry.Credit_Amount) = (entry.Credit_Amount, entry.Debit_Amount);
+                    }
+                }
+
                 _context.PostedSalesInvoiceHeaders.Add(new PostedSalesInvoiceHeader
                 {
                     Document_No = header.Document_No,
+                    Document_Type = header.Document_Type,
                     Posting_Date = header.Posting_Date,
                     Customer_No = header.Customer_No,
                     General_Group_Code = header.General_Group_Code,
@@ -326,7 +366,7 @@ namespace CARDIS.Services
                         VAT_Percent = line.VAT_Percent
                     });
 
-                    if (line.Type == "Vehicle" && !string.IsNullOrWhiteSpace(line.No_))
+                    if (!isCreditMemo && line.Type == "Vehicle" && !string.IsNullOrWhiteSpace(line.No_))
                     {
                         var vehicle = await _context.Vehicles.FirstOrDefaultAsync(v => v.VIN == line.No_);
 
@@ -343,7 +383,7 @@ namespace CARDIS.Services
                 foreach (var entry in entries)
                 {
                     entry.Document_No = documentNo;
-                    entry.Document_Type = "Sales Invoice";
+                    entry.Document_Type = isCreditMemo ? "Sales Credit Memo" : "Sales Invoice";
                     entry.Posting_Date = postingDate;
                     _context.GLEntries.Add(entry);
                 }
@@ -361,98 +401,6 @@ namespace CARDIS.Services
                 await transaction.RollbackAsync();
                 return new PostingResult(false, $"Zaúčtování selhalo, transakce byla vrácena zpět: {ex.Message}");
             }
-        }
-
-        /// <summary>
-        /// Consumes <paramref name="quantityToConsume"/> units of <paramref name="itemNo"/> at
-        /// <paramref name="locationCode"/> FIFO-wise from open Item_Ledger_Entry layers (oldest
-        /// Posting_Date/Entry_No first), locking the candidate rows with UPDLOCK so two
-        /// concurrent postings cannot both consume the same stock. Must be called inside an
-        /// already-open transaction.
-        /// </summary>
-        private async Task<(bool Success, string? ErrorMessage, decimal TotalCost)> ConsumeInventoryFifoAsync(
-            string itemNo, string locationCode, decimal quantityToConsume, string documentNo, DateOnly postingDate)
-        {
-            var layers = await _context.ItemLedgerEntries
-                .FromSqlInterpolated($@"
-                    SELECT * FROM Item_Ledger_Entry WITH (UPDLOCK, ROWLOCK)
-                    WHERE Item_No = {itemNo} AND Location_Code = {locationCode} AND Is_Open = 1
-                    ORDER BY Posting_Date, Entry_No")
-                .ToListAsync();
-
-            var availableQuantity = layers.Sum(l => l.Remaining_Quantity);
-
-            if (availableQuantity < quantityToConsume)
-            {
-                return (false,
-                    $"Nedostatek skladu pro položku '{itemNo}' na lokaci '{locationCode}': k dispozici {availableQuantity}, požadováno {quantityToConsume}.",
-                    0m);
-            }
-
-            var remainingToConsume = quantityToConsume;
-            var totalCost = 0m;
-            var consumptions = new List<(ItemLedgerEntry Layer, decimal Quantity, decimal Cost)>();
-
-            foreach (var layer in layers)
-            {
-                if (remainingToConsume <= 0m)
-                {
-                    break;
-                }
-
-                var consumeQty = Math.Min(layer.Remaining_Quantity, remainingToConsume);
-
-                if (consumeQty <= 0m)
-                {
-                    continue;
-                }
-
-                var consumeCost = Math.Round(layer.Unit_Cost * consumeQty, 2);
-                totalCost += consumeCost;
-                layer.Remaining_Quantity -= consumeQty;
-
-                if (layer.Remaining_Quantity <= 0m)
-                {
-                    layer.Remaining_Quantity = 0m;
-                    layer.Is_Open = false;
-                }
-
-                consumptions.Add((layer, consumeQty, consumeCost));
-                remainingToConsume -= consumeQty;
-            }
-
-            var outboundEntry = new ItemLedgerEntry
-            {
-                Entry_Type = "Sale",
-                Item_No = itemNo,
-                Location_Code = locationCode,
-                Document_No = documentNo,
-                Posting_Date = postingDate,
-                Quantity = -quantityToConsume,
-                Cost_Amount = -totalCost,
-                Unit_Cost = quantityToConsume == 0m ? 0m : Math.Round(totalCost / quantityToConsume, 2),
-                Remaining_Quantity = 0m,
-                Is_Open = false
-            };
-
-            _context.ItemLedgerEntries.Add(outboundEntry);
-
-            // Flushed immediately so the identity Entry_No is generated - Item_Application_Entry
-            // rows below need the real value, not the default 0 of an unsaved entity.
-            await _context.SaveChangesAsync();
-
-            foreach (var (layer, quantity, cost) in consumptions)
-            {
-                _context.ItemApplicationEntries.Add(new ItemApplicationEntry
-                {
-                    Outbound_Entry_No = outboundEntry.Entry_No,
-                    Inbound_Entry_No = layer.Entry_No,
-                    Quantity = quantity,
-                    Cost_Amount = cost
-                });
-            }
-
-            return (true, null, totalCost);
         }
     }
 }

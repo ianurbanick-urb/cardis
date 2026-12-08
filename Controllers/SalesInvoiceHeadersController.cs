@@ -28,6 +28,7 @@ namespace CARDIS.Controllers
             "Quote" => NoSeriesRegisters.SalesQuote,
             "Order" => NoSeriesRegisters.SalesOrder,
             "Invoice" => NoSeriesRegisters.SalesInvoice,
+            "Credit Memo" => NoSeriesRegisters.SalesCreditMemo,
             _ => null
         };
 

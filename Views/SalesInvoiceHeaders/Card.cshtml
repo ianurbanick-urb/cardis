@@ -179,7 +179,7 @@
     }
 }
 
-@if (!isNew && Model.Document_Type == "Invoice")
+@if (!isNew && (Model.Document_Type == "Invoice" || Model.Document_Type == "Credit Memo"))
 {
     <form asp-controller="SalesInvoiceHeaders" asp-action="Post" method="post" class="d-inline"
           onsubmit="return confirm('Zaúčtovat doklad @Model.Document_No? Draft bude po zaúčtování smazán a nahrazen trvalým záznamem.');">
