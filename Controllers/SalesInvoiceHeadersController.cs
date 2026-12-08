@@ -189,6 +189,8 @@ namespace CARDIS.Controllers
                 return NotFound();
             }
 
+            await ValidateLookupFieldsAsync(vm);
+
             if (!ModelState.IsValid)
             {
                 await PopulateCustomerListAsync(vm.Customer_No);
@@ -474,12 +476,45 @@ namespace CARDIS.Controllers
                 return RedirectToAction("Card", new { documentType, no });
             }
 
+            // No. is typed into a type-ahead field, so what arrives here is whatever the user
+            // wrote - it has to be checked against the lookup table and normalised to the
+            // code as that table spells it.
+            var (isKnownNo, resolvedNo) = await ResolveLineNoAsync(type, itemNo);
+
+            if (!isKnownNo)
+            {
+                TempData["PostError"] = $"'{itemNo}' není v číselníku {type} - vyberte hodnotu z nabídky.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            var (isKnownLocation, resolvedLocationCode) = await LookupFields.ResolveAsync(locationCode,
+                t => _context.Locations.Where(l => l.Code == t).Select(l => l.Code).FirstOrDefaultAsync());
+
+            if (!isKnownLocation)
+            {
+                TempData["PostError"] = $"'{locationCode}' není v číselníku Location - vyberte hodnotu z nabídky.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            locationCode = resolvedLocationCode;
+
+            var (isKnownProductGroup, resolvedPostedProductGroupCode) = await LookupFields.ResolveAsync(productGroupCode,
+                t => _context.ProductGroups.Where(g => g.Code == t).Select(g => g.Code).FirstOrDefaultAsync());
+
+            if (!isKnownProductGroup)
+            {
+                TempData["PostError"] = $"'{productGroupCode}' není v číselníku Product Group - vyberte hodnotu z nabídky.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            productGroupCode = resolvedPostedProductGroupCode;
+
             var lastLineNo = await _context.SalesInvoiceLines
                 .Where(l => l.Document_Type == documentType && l.Document_No == no)
                 .Select(l => (int?)l.Line_No)
                 .MaxAsync() ?? 0;
 
-            var (resolvedDescription, resolvedProductGroupCode, vatGroupCode, resolvedUnitOfMeasure) = await ResolveLineMasterDataAsync(type, itemNo);
+            var (resolvedDescription, resolvedProductGroupCode, vatGroupCode, resolvedUnitOfMeasure) = await ResolveLineMasterDataAsync(type, resolvedNo);
 
             var vatPercent = await ResolveVatPercentAsync(header.General_Group_Code, vatGroupCode);
 
@@ -491,7 +526,7 @@ namespace CARDIS.Controllers
                 Document_No = no,
                 Line_No = lastLineNo + 10000,
                 Type = type,
-                No_ = itemNo,
+                No_ = resolvedNo,
                 Location_Code = locationCode,
                 Description = string.IsNullOrWhiteSpace(description) ? resolvedDescription : description,
                 Product_Group_Code = string.IsNullOrWhiteSpace(productGroupCode) ? resolvedProductGroupCode : productGroupCode,
@@ -533,6 +568,77 @@ namespace CARDIS.Controllers
             }
 
             return RedirectToAction("Card", new { documentType, no });
+        }
+
+        // Each of these header fields is a type-ahead over a lookup table, so the posted
+        // value is checked and normalised to the code as that table spells it; an unknown one
+        // lands in ModelState and the card comes back with the error next to the field.
+        private async Task ValidateLookupFieldsAsync(SalesInvoiceHeaderCardViewModel vm)
+        {
+            vm.Customer_No = await this.ResolveOrInvalidAsync(vm.Customer_No, nameof(vm.Customer_No),
+                t => _context.Customers.Where(c => c.CustomerNo == t).Select(c => c.CustomerNo).FirstOrDefaultAsync());
+
+            vm.Payment_Terms_Code = await this.ResolveOrInvalidAsync(vm.Payment_Terms_Code, nameof(vm.Payment_Terms_Code),
+                t => _context.PaymentTerms.Where(p => p.Code == t).Select(p => p.Code).FirstOrDefaultAsync());
+
+            vm.Payment_Method_Code = await this.ResolveOrInvalidAsync(vm.Payment_Method_Code, nameof(vm.Payment_Method_Code),
+                t => _context.PaymentMethods.Where(p => p.Code == t).Select(p => p.Code).FirstOrDefaultAsync());
+
+            vm.Location_Code = await this.ResolveOrInvalidAsync(vm.Location_Code, nameof(vm.Location_Code),
+                t => _context.Locations.Where(l => l.Code == t).Select(l => l.Code).FirstOrDefaultAsync());
+
+            vm.General_Group_Code = await this.ResolveOrInvalidAsync(vm.General_Group_Code, nameof(vm.General_Group_Code),
+                t => _context.GeneralGroups.Where(g => g.Code == t).Select(g => g.Code).FirstOrDefaultAsync());
+
+            vm.VAT_Group_Code = await this.ResolveOrInvalidAsync(vm.VAT_Group_Code, nameof(vm.VAT_Group_Code),
+                t => _context.VatGroups.Where(g => g.Code == t).Select(g => g.Code).FirstOrDefaultAsync());
+        }
+
+        // Looks the typed No. up in the lookup table that belongs to the line's Type and
+        // gives back the code as that table spells it, so a lowercase or differently cased
+        // entry still ends up stored canonically. IsKnown is false only when something was
+        // typed and no such record exists; an empty No. stays empty, and a Type without a
+        // lookup (Comment) keeps whatever was typed.
+        private async Task<(bool IsKnown, string? Code)> ResolveLineNoAsync(string? type, string? typedNo)
+        {
+            if (string.IsNullOrWhiteSpace(typedNo))
+            {
+                return (true, null);
+            }
+
+            switch (type)
+            {
+                case "Item":
+                    var itemCode = await _context.Items
+                        .Where(i => i.Code == typedNo)
+                        .Select(i => i.Code)
+                        .FirstOrDefaultAsync();
+                    return (itemCode != null, itemCode);
+
+                case "Vehicle":
+                    var vin = await _context.Vehicles
+                        .Where(v => v.VIN == typedNo)
+                        .Select(v => v.VIN)
+                        .FirstOrDefaultAsync();
+                    return (vin != null, vin);
+
+                case "Account":
+                    var accountNo = await _context.ChartOfAccounts
+                        .Where(a => a.Account_No == typedNo)
+                        .Select(a => a.Account_No)
+                        .FirstOrDefaultAsync();
+                    return (accountNo != null, accountNo);
+
+                case "Labor":
+                    var laborCode = await _context.Labors
+                        .Where(l => l.Code == typedNo)
+                        .Select(l => l.Code)
+                        .FirstOrDefaultAsync();
+                    return (laborCode != null, laborCode);
+
+                default:
+                    return (true, typedNo);
+            }
         }
 
         private async Task<(string? Description, string? ProductGroupCode, string? VatGroupCode, string? UnitOfMeasure)> ResolveLineMasterDataAsync(string? type, string? itemNo)
@@ -612,60 +718,60 @@ namespace CARDIS.Controllers
         {
             var terms = await _context.PaymentTerms
                 .OrderBy(t => t.Code)
-                .Select(t => new { t.Code, Display = t.Code + " - " + t.Description })
+                .Select(t => new { t.Code, t.Description })
                 .ToListAsync();
 
-            ViewBag.PaymentTermList = new SelectList(terms, "Code", "Display", selectedCode);
+            ViewBag.PaymentTermList = new SelectList(terms, "Code", "Description", selectedCode);
         }
 
         private async Task PopulatePaymentMethodListAsync(string? selectedCode)
         {
             var methods = await _context.PaymentMethods
                 .OrderBy(m => m.Code)
-                .Select(m => new { m.Code, Display = m.Code + " - " + m.Description })
+                .Select(m => new { m.Code, m.Description })
                 .ToListAsync();
 
-            ViewBag.PaymentMethodList = new SelectList(methods, "Code", "Display", selectedCode);
+            ViewBag.PaymentMethodList = new SelectList(methods, "Code", "Description", selectedCode);
         }
 
         private async Task PopulateCustomerListAsync(string? selectedNo)
         {
             var customers = await _context.Customers
                 .OrderBy(c => c.CustomerNo)
-                .Select(c => new { c.CustomerNo, Display = c.CustomerNo + " - " + c.Name })
+                .Select(c => new { c.CustomerNo, c.Name })
                 .ToListAsync();
 
-            ViewBag.CustomerList = new SelectList(customers, "CustomerNo", "Display", selectedNo);
+            ViewBag.CustomerList = new SelectList(customers, "CustomerNo", "Name", selectedNo);
         }
 
         private async Task PopulateGeneralGroupListAsync(string? selectedCode)
         {
             var groups = await _context.GeneralGroups
                 .OrderBy(g => g.Code)
-                .Select(g => new { g.Code, Display = g.Code + " - " + g.Description })
+                .Select(g => new { g.Code, g.Description })
                 .ToListAsync();
 
-            ViewBag.GeneralGroupList = new SelectList(groups, "Code", "Display", selectedCode);
+            ViewBag.GeneralGroupList = new SelectList(groups, "Code", "Description", selectedCode);
         }
 
         private async Task PopulateVatGroupListAsync(string? selectedCode)
         {
             var groups = await _context.VatGroups
                 .OrderBy(g => g.Code)
-                .Select(g => new { g.Code, Display = g.Code + " - " + g.Description })
+                .Select(g => new { g.Code, g.Description })
                 .ToListAsync();
 
-            ViewBag.VatGroupList = new SelectList(groups, "Code", "Display", selectedCode);
+            ViewBag.VatGroupList = new SelectList(groups, "Code", "Description", selectedCode);
         }
 
         private async Task PopulateProductGroupListAsync()
         {
             var groups = await _context.ProductGroups
                 .OrderBy(g => g.Code)
-                .Select(g => new { g.Code, Display = g.Code + " - " + g.Description })
+                .Select(g => new { g.Code, g.Description })
                 .ToListAsync();
 
-            ViewBag.ProductGroupList = new SelectList(groups, "Code", "Display");
+            ViewBag.ProductGroupList = new SelectList(groups, "Code", "Description");
         }
 
         private async Task PopulateItemListAsync()
@@ -673,50 +779,50 @@ namespace CARDIS.Controllers
             var items = await _context.Items
                 .Where(i => i.Blocked != true)
                 .OrderBy(i => i.Code)
-                .Select(i => new { i.Code, Display = i.Code + " - " + i.Description })
+                .Select(i => new { i.Code, i.Description })
                 .ToListAsync();
 
-            ViewBag.ItemList = new SelectList(items, "Code", "Display");
+            ViewBag.ItemList = new SelectList(items, "Code", "Description");
         }
 
         private async Task PopulateVehicleListAsync()
         {
             var vehicles = await _context.Vehicles
                 .OrderBy(v => v.VIN)
-                .Select(v => new { v.VIN, Display = v.VIN + " - " + v.Search_Description })
+                .Select(v => new { v.VIN, v.Search_Description })
                 .ToListAsync();
 
-            ViewBag.VehicleList = new SelectList(vehicles, "VIN", "Display");
+            ViewBag.VehicleList = new SelectList(vehicles, "VIN", "Search_Description");
         }
 
         private async Task PopulateLaborListAsync()
         {
             var labor = await _context.Labors
                 .OrderBy(l => l.Code)
-                .Select(l => new { l.Code, Display = l.Code + " - " + l.Description })
+                .Select(l => new { l.Code, l.Description })
                 .ToListAsync();
 
-            ViewBag.LaborList = new SelectList(labor, "Code", "Display");
+            ViewBag.LaborList = new SelectList(labor, "Code", "Description");
         }
 
         private async Task PopulateAccountListAsync()
         {
             var accounts = await _context.ChartOfAccounts
                 .OrderBy(a => a.Account_No)
-                .Select(a => new { a.Account_No, Display = a.Account_No + " - " + a.Description })
+                .Select(a => new { a.Account_No, a.Description })
                 .ToListAsync();
 
-            ViewBag.AccountList = new SelectList(accounts, "Account_No", "Display");
+            ViewBag.AccountList = new SelectList(accounts, "Account_No", "Description");
         }
 
         private async Task PopulateLocationListAsync(string? selectedCode)
         {
             var locations = await _context.Locations
                 .OrderBy(l => l.Code)
-                .Select(l => new { l.Code, Display = l.Code + " - " + l.Description })
+                .Select(l => new { l.Code, l.Description })
                 .ToListAsync();
 
-            ViewBag.LocationList = new SelectList(locations, "Code", "Display", selectedCode);
+            ViewBag.LocationList = new SelectList(locations, "Code", "Description", selectedCode);
         }
     }
 }

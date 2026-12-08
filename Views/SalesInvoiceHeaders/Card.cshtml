@@ -65,9 +65,8 @@
 
                 <div class="col-md-3">
                     <label class="form-label">Location</label>
-                    <select asp-for="Location_Code" asp-items="ViewBag.LocationList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="Location_Code" class="form-control" list="locationOptions" autocomplete="off" />
+                    <span asp-validation-for="Location_Code" class="text-danger"></span>
                 </div>
             </div>
 
@@ -99,9 +98,8 @@
             <div class="row mb-3">
                 <div class="col-md-4">
                     <label class="form-label">Sell-to Customer</label>
-                    <select asp-for="Customer_No" asp-items="ViewBag.CustomerList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="Customer_No" class="form-control" list="customerOptions" autocomplete="off" />
+                    <span asp-validation-for="Customer_No" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-4">
@@ -121,16 +119,14 @@
             <div class="row mb-3">
                 <div class="col-md-3">
                     <label class="form-label">Payment Terms</label>
-                    <select asp-for="Payment_Terms_Code" asp-items="ViewBag.PaymentTermList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="Payment_Terms_Code" class="form-control" list="paymentTermOptions" autocomplete="off" />
+                    <span asp-validation-for="Payment_Terms_Code" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
                     <label class="form-label">Payment Method</label>
-                    <select asp-for="Payment_Method_Code" asp-items="ViewBag.PaymentMethodList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="Payment_Method_Code" class="form-control" list="paymentMethodOptions" autocomplete="off" />
+                    <span asp-validation-for="Payment_Method_Code" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
@@ -142,16 +138,14 @@
             <div class="row mb-3">
                 <div class="col-md-3">
                     <label class="form-label">General Group</label>
-                    <select asp-for="General_Group_Code" asp-items="ViewBag.GeneralGroupList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="General_Group_Code" class="form-control" list="generalGroupOptions" autocomplete="off" />
+                    <span asp-validation-for="General_Group_Code" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
                     <label class="form-label">VAT Group</label>
-                    <select asp-for="VAT_Group_Code" asp-items="ViewBag.VatGroupList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="VAT_Group_Code" class="form-control" list="vatGroupOptions" autocomplete="off" />
+                    <span asp-validation-for="VAT_Group_Code" class="text-danger"></span>
                 </div>
             </div>
 
@@ -325,38 +319,36 @@
 
                             <input id="lineNoPlaceholder" placeholder="No." class="form-control form-control-sm" style="max-width:160px" disabled />
 
-                            <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Item" asp-items="ViewBag.ItemList" style="max-width:180px" hidden disabled>
-                                <option value="">-- item --</option>
-                            </select>
+                            <input name="itemNo" class="form-control form-control-sm line-no-input" data-type="Item"
+                                   list="itemOptions" placeholder="Item No." autocomplete="off" style="max-width:180px" hidden disabled />
 
-                            <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Vehicle" asp-items="ViewBag.VehicleList" style="max-width:180px" hidden disabled>
-                                <option value="">-- vehicle --</option>
-                            </select>
+                            <input name="itemNo" class="form-control form-control-sm line-no-input" data-type="Vehicle"
+                                   list="vehicleOptions" placeholder="VIN" autocomplete="off" style="max-width:180px" hidden disabled />
 
-                            <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Account" asp-items="ViewBag.AccountList" style="max-width:180px" hidden disabled>
-                                <option value="">-- account --</option>
-                            </select>
+                            <input name="itemNo" class="form-control form-control-sm line-no-input" data-type="Account"
+                                   list="accountOptions" placeholder="Account No." autocomplete="off" style="max-width:180px" hidden disabled />
 
-                            <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Labor" asp-items="ViewBag.LaborList" style="max-width:180px" hidden disabled>
-                                <option value="">-- labor --</option>
-                            </select>
+                            <input name="itemNo" class="form-control form-control-sm line-no-input" data-type="Labor"
+                                   list="laborOptions" placeholder="Labor No." autocomplete="off" style="max-width:180px" hidden disabled />
 
-                            <input name="description" placeholder="Description" class="form-control form-control-sm" style="max-width:200px" />
+                            <input id="lineDescription" name="description" placeholder="Description" class="form-control form-control-sm" style="max-width:200px" />
 
-                            <select name="locationCode" class="form-control form-control-sm" style="max-width:120px" asp-items="ViewBag.LocationList">
-                                <option value="">-- location --</option>
-                            </select>
+                            <input name="locationCode" class="form-control form-control-sm" list="locationOptions"
+                                   placeholder="Location" autocomplete="off" style="max-width:120px" />
 
-                            <select name="productGroupCode" class="form-control form-control-sm" style="max-width:140px" asp-items="ViewBag.ProductGroupList">
-                                <option value="">-- product group (optional) --</option>
-                            </select>
+                            <input name="productGroupCode" class="form-control form-control-sm" list="productGroupOptions"
+                                   placeholder="Product group (optional)" autocomplete="off" style="max-width:180px" />
 
                             <input name="quantity" type="number" step="any" placeholder="Quantity" class="form-control form-control-sm" style="max-width:100px" />
                             <input name="unitPrice" type="number" step="any" placeholder="Unit Price" class="form-control form-control-sm" style="max-width:130px" />
 
                             <button type="submit" class="btn btn-sm btn-success text-nowrap">Add Line</button>
                         </form>
-                        <small class="text-muted">VAT % is looked up automatically from the item/vehicle model/labor/account's VAT group and the document's General Group.</small>
+                        <small class="text-muted">
+                            No., Location and Product group suggest from their lookup tables as you type.
+                            Description is filled in from the picked record when you leave it empty.
+                            VAT % is looked up automatically from the item/vehicle model/labor/account's VAT group and the document's General Group.
+                        </small>
                     </td>
                 </tr>
                 }
@@ -364,6 +356,36 @@
         </table>
     </div>
 </div>
+
+@{
+    // One <datalist> per lookup table, rendered once and shared by every field that reads
+    // from it (the header's and the line's Location). Value is the code that lands in the
+    // field, label is the description shown beside it.
+    var cardLookups = new (string Id, object? List)[]
+    {
+        ("customerOptions", ViewBag.CustomerList),
+        ("locationOptions", ViewBag.LocationList),
+        ("paymentTermOptions", ViewBag.PaymentTermList),
+        ("paymentMethodOptions", ViewBag.PaymentMethodList),
+        ("generalGroupOptions", ViewBag.GeneralGroupList),
+        ("vatGroupOptions", ViewBag.VatGroupList),
+        ("productGroupOptions", ViewBag.ProductGroupList),
+        ("itemOptions", ViewBag.ItemList),
+        ("vehicleOptions", ViewBag.VehicleList),
+        ("accountOptions", ViewBag.AccountList),
+        ("laborOptions", ViewBag.LaborList)
+    };
+}
+
+@foreach (var lookup in cardLookups)
+{
+    <datalist id="@lookup.Id">
+        @foreach (var option in lookup.List as IEnumerable<SelectListItem> ?? Enumerable.Empty<SelectListItem>())
+        {
+            <option value="@option.Value" label="@option.Text"></option>
+        }
+    </datalist>
+}
 
 @section Scripts {
     <script>
@@ -375,16 +397,17 @@
                 return;
             }
 
-            var noSelects = document.querySelectorAll('.line-no-select');
+            var noInputs = document.querySelectorAll('.line-no-input');
+            var description = document.getElementById('lineDescription');
 
             function updateNoField() {
                 var selectedType = typeSelect.value;
                 var anyMatch = false;
 
-                noSelects.forEach(function (select) {
-                    var matches = select.dataset.type === selectedType;
-                    select.hidden = !matches;
-                    select.disabled = !matches;
+                noInputs.forEach(function (input) {
+                    var matches = input.dataset.type === selectedType;
+                    input.hidden = !matches;
+                    input.disabled = !matches;
 
                     if (matches) {
                         anyMatch = true;
@@ -393,6 +416,36 @@
 
                 placeholder.hidden = anyMatch;
             }
+
+            // The suggestion's label is the record's description, so once a code is picked
+            // the description can be offered straight away. Only when the user has not
+            // written one - the server does the same fallback for an empty Description.
+            function fillDescriptionFrom(input) {
+                if (!description || description.value.trim() !== '') {
+                    return;
+                }
+
+                var list = input.list;
+
+                if (!list) {
+                    return;
+                }
+
+                var typed = input.value.trim().toLowerCase();
+
+                for (var i = 0; i < list.options.length; i++) {
+                    if (list.options[i].value.toLowerCase() === typed) {
+                        description.value = list.options[i].label || '';
+                        return;
+                    }
+                }
+            }
+
+            noInputs.forEach(function (input) {
+                input.addEventListener('change', function () {
+                    fillDescriptionFrom(input);
+                });
+            });
 
             typeSelect.addEventListener('change', updateNoField);
             updateNoField();
