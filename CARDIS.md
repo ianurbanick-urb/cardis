@@ -70,6 +70,11 @@ prodejní) jdou podle jedné předlohy – Purchase Order, viz
   tlačítko „New <typ>“, nefiltrovaný jedno na každý typ.
 - Karta má sekce General / (Vendor|Customer) / Posting / Lines ve 
   stejném pořadí a se stejnými labely v obou modulech.
+- Mřížka řádků má v obou modulech stejné sloupce včetně Unit of 
+  Measure (dotahuje se z Base Unit of Measure položky) a Amount 
+  Incl. VAT, která se na řádek ukládá, ne počítá ve view. Řádky 
+  založené před migrací 010 ji mají NULL, takže view i součty 
+  hlavičky mají fallback na výpočet z VAT %.
 
 ## Práce s DB
 - Migrace přes `dotnet ef migrations add <Nazev>`

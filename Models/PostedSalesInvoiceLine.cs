@@ -32,5 +32,6 @@ namespace CARDIS.Models
 
         public decimal? Line_Amount { get; set; }
         public decimal? VAT_Percent { get; set; }
+        public decimal? Amount_Including_VAT { get; set; }
     }
 }

@@ -152,11 +152,13 @@ namespace CARDIS.Controllers
                     No_ = l.No_,
                     Location_Code = l.Location_Code,
                     Description = l.Description,
+                    Unit_of_Measure = l.Unit_of_Measure,
                     Quantity = l.Quantity,
                     Unit_Price = l.Unit_Price,
                     Product_Group_Code = l.Product_Group_Code,
                     Line_Amount = l.Line_Amount,
-                    VAT_Percent = l.VAT_Percent
+                    VAT_Percent = l.VAT_Percent,
+                    Amount_Including_VAT = l.Amount_Including_VAT
                 })
                 .ToListAsync();
 
@@ -323,11 +325,13 @@ namespace CARDIS.Controllers
                         No_ = line.No_,
                         Location_Code = line.Location_Code,
                         Description = line.Description,
+                        Unit_of_Measure = line.Unit_of_Measure,
                         Quantity = line.Quantity,
                         Unit_Price = line.Unit_Price,
                         Product_Group_Code = line.Product_Group_Code,
                         Line_Amount = line.Line_Amount,
-                        VAT_Percent = line.VAT_Percent
+                        VAT_Percent = line.VAT_Percent,
+                        Amount_Including_VAT = line.Amount_Including_VAT
                     });
                 }
 
@@ -426,11 +430,13 @@ namespace CARDIS.Controllers
                         No_ = line.No_,
                         Location_Code = line.Location_Code,
                         Description = line.Description,
+                        Unit_of_Measure = line.Unit_of_Measure,
                         Quantity = line.Quantity,
                         Unit_Price = line.Unit_Price,
                         Product_Group_Code = line.Product_Group_Code,
                         Line_Amount = line.Line_Amount,
-                        VAT_Percent = line.VAT_Percent
+                        VAT_Percent = line.VAT_Percent,
+                        Amount_Including_VAT = line.Amount_Including_VAT
                     });
                 }
 
@@ -473,9 +479,11 @@ namespace CARDIS.Controllers
                 .Select(l => (int?)l.Line_No)
                 .MaxAsync() ?? 0;
 
-            var (resolvedDescription, resolvedProductGroupCode, vatGroupCode) = await ResolveLineMasterDataAsync(type, itemNo);
+            var (resolvedDescription, resolvedProductGroupCode, vatGroupCode, resolvedUnitOfMeasure) = await ResolveLineMasterDataAsync(type, itemNo);
 
             var vatPercent = await ResolveVatPercentAsync(header.General_Group_Code, vatGroupCode);
+
+            var lineAmount = quantity.HasValue && unitPrice.HasValue ? quantity * unitPrice : null;
 
             _context.SalesInvoiceLines.Add(new SalesInvoiceLine
             {
@@ -487,10 +495,12 @@ namespace CARDIS.Controllers
                 Location_Code = locationCode,
                 Description = string.IsNullOrWhiteSpace(description) ? resolvedDescription : description,
                 Product_Group_Code = string.IsNullOrWhiteSpace(productGroupCode) ? resolvedProductGroupCode : productGroupCode,
+                Unit_of_Measure = resolvedUnitOfMeasure,
                 Quantity = quantity,
                 Unit_Price = unitPrice,
-                Line_Amount = quantity.HasValue && unitPrice.HasValue ? quantity * unitPrice : null,
-                VAT_Percent = vatPercent
+                Line_Amount = lineAmount,
+                VAT_Percent = vatPercent,
+                Amount_Including_VAT = lineAmount.HasValue ? lineAmount * (1 + vatPercent / 100m) : null
             });
 
             await _context.SaveChangesAsync();
@@ -525,11 +535,11 @@ namespace CARDIS.Controllers
             return RedirectToAction("Card", new { documentType, no });
         }
 
-        private async Task<(string? Description, string? ProductGroupCode, string? VatGroupCode)> ResolveLineMasterDataAsync(string? type, string? itemNo)
+        private async Task<(string? Description, string? ProductGroupCode, string? VatGroupCode, string? UnitOfMeasure)> ResolveLineMasterDataAsync(string? type, string? itemNo)
         {
             if (string.IsNullOrWhiteSpace(itemNo))
             {
-                return (null, null, null);
+                return (null, null, null, null);
             }
 
             var vatGroupCode = await _postingService.ResolveVatGroupCodeAsync(type, itemNo);
@@ -538,25 +548,25 @@ namespace CARDIS.Controllers
             {
                 case "Item":
                     var item = await _context.Items.FirstOrDefaultAsync(i => i.Code == itemNo);
-                    return (item?.Description, item?.Product_Group, vatGroupCode);
+                    return (item?.Description, item?.Product_Group, vatGroupCode, item?.Base_Unit_of_Measure);
 
                 case "Vehicle":
                     var vehicle = await _context.Vehicles.FirstOrDefaultAsync(v => v.VIN == itemNo);
                     var model = vehicle?.Model_No == null
                         ? null
                         : await _context.VehicleModels.FirstOrDefaultAsync(m => m.Code == vehicle.Model_No);
-                    return (vehicle?.Search_Description, model?.Product_Group, vatGroupCode);
+                    return (vehicle?.Search_Description, model?.Product_Group, vatGroupCode, null);
 
                 case "Account":
                     var account = await _context.ChartOfAccounts.FirstOrDefaultAsync(a => a.Account_No == itemNo);
-                    return (account?.Description, null, vatGroupCode);
+                    return (account?.Description, null, vatGroupCode, null);
 
                 case "Labor":
                     var labor = await _context.Labors.FirstOrDefaultAsync(l => l.Code == itemNo);
-                    return (labor?.Description, null, vatGroupCode);
+                    return (labor?.Description, null, vatGroupCode, null);
 
                 default:
-                    return (null, null, vatGroupCode);
+                    return (null, null, vatGroupCode, null);
             }
         }
 
@@ -585,11 +595,15 @@ namespace CARDIS.Controllers
 
             var lines = await _context.SalesInvoiceLines
                 .Where(l => l.Document_Type == documentType && l.Document_No == documentNo)
-                .Select(l => new { l.Line_Amount, l.VAT_Percent })
+                .Select(l => new { l.Line_Amount, l.VAT_Percent, l.Amount_Including_VAT })
                 .ToListAsync();
 
             header.Amount = lines.Sum(l => l.Line_Amount ?? 0m);
-            header.Amount_Including_VAT = lines.Sum(l => (l.Line_Amount ?? 0m) * (1 + (l.VAT_Percent ?? 0m) / 100m));
+
+            // Lines written before migration 010 have no stored incl.-VAT amount - derive it
+            // from the line's VAT % for those, so old documents keep totalling up correctly.
+            header.Amount_Including_VAT = lines.Sum(l =>
+                l.Amount_Including_VAT ?? (l.Line_Amount ?? 0m) * (1 + (l.VAT_Percent ?? 0m) / 100m));
 
             await _context.SaveChangesAsync();
         }

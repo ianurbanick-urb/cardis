@@ -365,7 +365,11 @@ namespace CARDIS.Services
                         Unit_Price = line.Unit_Price,
                         Product_Group_Code = line.Product_Group_Code,
                         Line_Amount = line.Line_Amount,
-                        VAT_Percent = line.VAT_Percent
+                        VAT_Percent = line.VAT_Percent,
+                        Amount_Including_VAT = line.Amount_Including_VAT
+                            ?? (line.Line_Amount.HasValue
+                                ? line.Line_Amount * (1 + (line.VAT_Percent ?? 0m) / 100m)
+                                : null)
                     });
 
                     if (!isCreditMemo && line.Type == "Vehicle" && !string.IsNullOrWhiteSpace(line.No_))

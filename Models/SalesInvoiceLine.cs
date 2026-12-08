@@ -28,6 +28,9 @@ namespace CARDIS.Models
         [StringLength(100)]
         public string? Description { get; set; }
 
+        [StringLength(10)]
+        public string? Unit_of_Measure { get; set; }
+
         public decimal? Quantity { get; set; }
         public decimal? Unit_Price { get; set; }
 
@@ -38,5 +41,6 @@ namespace CARDIS.Models
 
         public decimal? Line_Amount { get; set; }
         public decimal? VAT_Percent { get; set; }
+        public decimal? Amount_Including_VAT { get; set; }
     }
 }

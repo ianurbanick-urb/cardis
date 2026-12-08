@@ -260,6 +260,7 @@
                     <th>Description</th>
                     <th>Location</th>
                     <th>Product Group</th>
+                    <th>Unit of Measure</th>
                     <th>Quantity</th>
                     <th>Unit Price</th>
                     <th>VAT %</th>
@@ -271,11 +272,12 @@
             <tbody>
                 @foreach (var line in Model.Lines)
                 {
-                    // Sales lines store only Line_Amount; the incl.-VAT figure the purchase
-                    // grid shows is derived here from the line's VAT %.
-                    var lineAmountInclVat = line.Line_Amount.HasValue
-                        ? line.Line_Amount * (1 + (line.VAT_Percent ?? 0m) / 100m)
-                        : null;
+                    // Lines written before migration 010 have no stored incl.-VAT amount -
+                    // derive it from the line's VAT % for those.
+                    var lineAmountInclVat = line.Amount_Including_VAT
+                        ?? (line.Line_Amount.HasValue
+                            ? line.Line_Amount * (1 + (line.VAT_Percent ?? 0m) / 100m)
+                            : null);
 
                     <tr>
                         <td>@line.Line_No</td>
@@ -284,6 +286,7 @@
                         <td>@line.Description</td>
                         <td>@line.Location_Code</td>
                         <td>@line.Product_Group_Code</td>
+                        <td>@line.Unit_of_Measure</td>
                         <td>@line.Quantity</td>
                         <td>@line.Unit_Price</td>
                         <td>@line.VAT_Percent</td>
@@ -306,7 +309,7 @@
                 @if (Model.Status != "Converted")
                 {
                 <tr>
-                    <td colspan="12">
+                    <td colspan="13">
                         <form asp-controller="SalesInvoiceHeaders" asp-action="AddLine" method="post" class="d-flex gap-2 flex-wrap align-items-center">
                             <input type="hidden" name="documentType" value="@Model.Document_Type" />
                             <input type="hidden" name="no" value="@Model.Document_No" />
