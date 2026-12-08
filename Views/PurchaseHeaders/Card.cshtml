@@ -63,6 +63,14 @@
                     </div>
                 }
 
+                @if (Model.Document_Type == "Order" && !string.IsNullOrEmpty(Model.Quote_No))
+                {
+                    <div class="col-md-3">
+                        <label class="form-label">Quote No.</label>
+                        <input asp-for="Quote_No" class="form-control" readonly />
+                    </div>
+                }
+
                 <div class="col-md-3">
                     <label class="form-label">Location</label>
                     <select asp-for="Location_Code" asp-items="ViewBag.LocationList" class="form-control">
@@ -199,6 +207,30 @@
     }
 
 </form>
+
+@if (!isNew && Model.Document_Type == "Quote")
+{
+    if (Model.Status == "Converted")
+    {
+        <div class="alert alert-info">
+            Tento Quote byl zkonvertován na Order
+            @if (ViewBag.ConvertedToOrderNo is string convertedOrderNo)
+            {
+                <a asp-controller="PurchaseHeaders" asp-action="Card" asp-route-documentType="Order" asp-route-no="@convertedOrderNo">@convertedOrderNo</a>
+            }
+            a nelze dále upravovat ani znovu konvertovat.
+        </div>
+    }
+    else
+    {
+        <form asp-controller="PurchaseHeaders" asp-action="ConvertToOrder" method="post" class="d-inline"
+              onsubmit="return confirm('Zkonvertovat Quote @Model.No_ na Order? Quote zůstane zachován se stavem Converted a nebude dále editovatelný.');">
+            <input type="hidden" name="documentType" value="@Model.Document_Type" />
+            <input type="hidden" name="no" value="@Model.No_" />
+            <button type="submit" class="btn btn-success mb-3">Convert to Order</button>
+        </form>
+    }
+}
 
 @if (!isNew && Model.Document_Type == "Order")
 {

@@ -4,6 +4,7 @@
     var documentTypeFilter = ViewBag.DocumentTypeFilter as string;
     ViewData["Title"] = documentTypeFilter switch
     {
+        "Quote" => "Purchase Quotes",
         "Order" => "Purchase Orders",
         "Invoice" => "Purchase Invoices",
         _ => "Purchase Documents"

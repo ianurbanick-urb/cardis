@@ -8,6 +8,7 @@ namespace CARDIS.Models
         public const string Vendor = "VENDOR";
         public const string PurchaseOrder = "PURCH_ORDER";
         public const string PurchaseInvoice = "PURCH_INVOICE";
+        public const string PurchaseQuote = "PURCH_QUOTE";
         public const string SalesInvoice = "SALES_INVOICE";
         public const string SalesOrder = "SALES_ORDER";
         public const string SalesQuote = "SALES_QUOTE";
@@ -15,6 +16,7 @@ namespace CARDIS.Models
         public static readonly IReadOnlyList<NoSeriesRegister> All = new[]
         {
             new NoSeriesRegister(Vendor, "Purchase", "Vendor"),
+            new NoSeriesRegister(PurchaseQuote, "Purchase", "Purchase Quote"),
             new NoSeriesRegister(PurchaseOrder, "Purchase", "Purchase Order"),
             new NoSeriesRegister(PurchaseInvoice, "Purchase", "Purchase Invoice"),
             new NoSeriesRegister(Customer, "Sales", "Customer"),

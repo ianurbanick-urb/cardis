@@ -30,6 +30,7 @@ namespace CARDIS.ViewModels
         public decimal? Amount_Including_VAT { get; set; }
         public string? Status { get; set; }
         public string? Order_No { get; set; }
+        public string? Quote_No { get; set; }
 
         public string? General_Group_Code { get; set; }
         public string? VAT_Group_Code { get; set; }
