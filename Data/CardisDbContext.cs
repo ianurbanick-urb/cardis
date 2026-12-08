@@ -500,6 +500,9 @@ namespace CARDIS.Data
                 .HasPrincipalKey(a => a.Account_No);
 
             modelBuilder.Entity<SalesInvoiceHeader>()
+                .HasKey(s => new { s.Document_Type, s.Document_No });
+
+            modelBuilder.Entity<SalesInvoiceHeader>()
                 .HasOne(s => s.GeneralGroup)
                 .WithMany()
                 .HasForeignKey(s => s.General_Group_Code)
@@ -512,13 +515,13 @@ namespace CARDIS.Data
                 .HasPrincipalKey(v => v.Code);
 
             modelBuilder.Entity<SalesInvoiceLine>()
-                .HasKey(l => new { l.Document_No, l.Line_No });
+                .HasKey(l => new { l.Document_Type, l.Document_No, l.Line_No });
 
             modelBuilder.Entity<SalesInvoiceLine>()
                 .HasOne(l => l.SalesInvoiceHeader)
                 .WithMany()
-                .HasForeignKey(l => l.Document_No)
-                .HasPrincipalKey(h => h.Document_No);
+                .HasForeignKey(l => new { l.Document_Type, l.Document_No })
+                .HasPrincipalKey(h => new { h.Document_Type, h.Document_No });
 
             modelBuilder.Entity<SalesInvoiceLine>()
                 .HasOne(l => l.ProductGroup)

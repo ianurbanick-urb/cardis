@@ -1,18 +1,25 @@
 @model IEnumerable<CARDIS.Models.SalesInvoiceHeader>
 
 @{
-    ViewData["Title"] = "Sales Invoices";
+    var documentTypeFilter = ViewBag.DocumentTypeFilter as string;
+    ViewData["Title"] = documentTypeFilter switch
+    {
+        "Order" => "Sales Orders",
+        "Invoice" => "Sales Invoices",
+        _ => "Sales Documents"
+    };
 }
 
-<h1>Sales Invoices</h1>
+<h1>@ViewData["Title"]</h1>
 <p>
-    <a class="btn btn-primary" asp-controller="SalesInvoiceHeaders" asp-action="New">
-        New Sales Invoice
+    <a class="btn btn-primary" asp-controller="SalesInvoiceHeaders" asp-action="New" asp-route-documentType="@documentTypeFilter">
+        New Sales Document
     </a>
 </p>
 <table class="table table-striped">
     <thead>
         <tr>
+            <th>Type</th>
             <th>No.</th>
             <th>Customer</th>
             <th>Posting Date</th>
@@ -24,6 +31,7 @@
         @foreach (var header in Model)
         {
             <tr>
+                <td>@header.Document_Type</td>
                 <td>@header.Document_No</td>
                 <td>@header.Customer_No</td>
                 <td>@header.Posting_Date</td>
@@ -31,6 +39,7 @@
                 <td>
                     <a asp-controller="SalesInvoiceHeaders"
                        asp-action="Card"
+                       asp-route-documentType="@header.Document_Type"
                        asp-route-no="@header.Document_No">
                         Open
                     </a>

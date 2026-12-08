@@ -1,11 +1,11 @@
 @model CARDIS.ViewModels.SalesInvoiceHeaderCardViewModel
 
 @{
-    ViewData["Title"] = "Sales Invoice Card";
+    ViewData["Title"] = "Sales Document Card";
     var isNew = string.IsNullOrEmpty(Model.OriginalNo);
 }
 
-<h1>Sales Invoice Card</h1>
+<h1>Sales Document Card</h1>
 
 @if (TempData["PostError"] is string postError)
 {
@@ -14,6 +14,7 @@
 
 <form asp-controller="SalesInvoiceHeaders" asp-action="Card" method="post">
 
+    <input type="hidden" asp-for="OriginalDocumentType" />
     <input type="hidden" asp-for="OriginalNo" />
 
     <div class="card mb-3">
@@ -24,6 +25,19 @@
         <div class="card-body">
             <div class="row mb-3">
                 <div class="col-md-3">
+                    <label class="form-label">Document Type</label>
+                    @if (isNew)
+                    {
+                        <select asp-for="Document_Type" asp-items="ViewBag.DocumentTypeList" class="form-control"></select>
+                    }
+                    else
+                    {
+                        <input asp-for="Document_Type" class="form-control" readonly />
+                    }
+                    <span asp-validation-for="Document_Type" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-3">
                     <label class="form-label">No.</label>
                     <input asp-for="Document_No" class="form-control" readonly />
                     <span asp-validation-for="Document_No" class="text-danger"></span>
@@ -31,9 +45,19 @@
 
                 <div class="col-md-3">
                     <label class="form-label">Status</label>
-                    <input asp-for="Status" class="form-control" />
+                    <input asp-for="Status" class="form-control" readonly="@(Model.Status == "Converted")" />
                 </div>
 
+                @if (Model.Document_Type == "Invoice" && !string.IsNullOrEmpty(Model.Order_No))
+                {
+                    <div class="col-md-3">
+                        <label class="form-label">Order No.</label>
+                        <input asp-for="Order_No" class="form-control" readonly />
+                    </div>
+                }
+            </div>
+
+            <div class="row mb-3">
                 <div class="col-md-3">
                     <label class="form-label">Posting Date</label>
                     <input asp-for="Posting_Date" type="date" class="form-control" />
@@ -90,16 +114,44 @@
         Back to list
     </a>
 
-    <button type="submit" class="btn btn-primary">
-        Save
-    </button>
+    @if (Model.Status != "Converted")
+    {
+        <button type="submit" class="btn btn-primary">
+            Save
+        </button>
+    }
 
 </form>
 
-@if (!isNew)
+@if (!isNew && Model.Document_Type == "Order")
+{
+    if (Model.Status == "Converted")
+    {
+        <div class="alert alert-info">
+            Tento Order byl zkonvertován na Invoice
+            @if (ViewBag.ConvertedToInvoiceNo is string convertedNo)
+            {
+                <a asp-controller="SalesInvoiceHeaders" asp-action="Card" asp-route-documentType="Invoice" asp-route-no="@convertedNo">@convertedNo</a>
+            }
+            a nelze dále upravovat ani znovu konvertovat.
+        </div>
+    }
+    else
+    {
+        <form asp-controller="SalesInvoiceHeaders" asp-action="ConvertToInvoice" method="post" class="d-inline"
+              onsubmit="return confirm('Zkonvertovat Order @Model.Document_No na Invoice? Order zůstane zachován se stavem Converted a nebude dále editovatelný.');">
+            <input type="hidden" name="documentType" value="@Model.Document_Type" />
+            <input type="hidden" name="no" value="@Model.Document_No" />
+            <button type="submit" class="btn btn-success mb-3">Convert to Invoice</button>
+        </form>
+    }
+}
+
+@if (!isNew && Model.Document_Type == "Invoice")
 {
     <form asp-controller="SalesInvoiceHeaders" asp-action="Post" method="post" class="d-inline"
           onsubmit="return confirm('Zaúčtovat doklad @Model.Document_No? Draft bude po zaúčtování smazán a nahrazen trvalým záznamem.');">
+        <input type="hidden" name="documentType" value="@Model.Document_Type" />
         <input type="hidden" name="no" value="@Model.Document_No" />
         <button type="submit" class="btn btn-success mb-3">Post</button>
     </form>
@@ -144,18 +196,25 @@
                             <td>@line.VAT_Percent</td>
                             <td>@line.Line_Amount</td>
                             <td>
-                                <form asp-controller="SalesInvoiceHeaders" asp-action="DeleteLine" method="post">
-                                    <input type="hidden" name="no" value="@Model.Document_No" />
-                                    <input type="hidden" name="lineNo" value="@line.Line_No" />
-                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                                </form>
+                                @if (Model.Status != "Converted")
+                                {
+                                    <form asp-controller="SalesInvoiceHeaders" asp-action="DeleteLine" method="post">
+                                        <input type="hidden" name="documentType" value="@Model.Document_Type" />
+                                        <input type="hidden" name="no" value="@Model.Document_No" />
+                                        <input type="hidden" name="lineNo" value="@line.Line_No" />
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                    </form>
+                                }
                             </td>
                         </tr>
                     }
 
+                    @if (Model.Status != "Converted")
+                    {
                     <tr>
                         <td colspan="11">
                             <form asp-controller="SalesInvoiceHeaders" asp-action="AddLine" method="post" class="d-flex gap-2 flex-wrap align-items-center">
+                                <input type="hidden" name="documentType" value="@Model.Document_Type" />
                                 <input type="hidden" name="no" value="@Model.Document_No" />
 
                                 <select id="lineType" name="type" class="form-control form-control-sm" style="max-width:120px">
@@ -203,6 +262,7 @@
                             <small class="text-muted">VAT % is looked up automatically from the item/vehicle model/labor/account's VAT group and the document's General Group.</small>
                         </td>
                     </tr>
+                    }
                 </tbody>
             </table>
         </div>

@@ -100,7 +100,7 @@ namespace CARDIS.Controllers
 
             await _context.SaveChangesAsync();
 
-            return RedirectToAction("Card", "SalesInvoiceHeaders", new { no = documentNo });
+            return RedirectToAction("Card", "SalesInvoiceHeaders", new { documentType = "Invoice", no = documentNo });
         }
 
         private async Task PopulateCustomerListAsync(string? selectedNo)

@@ -4,10 +4,16 @@ namespace CARDIS.ViewModels
 {
     public class SalesInvoiceHeaderCardViewModel
     {
+        public string? OriginalDocumentType { get; set; }
         public string? OriginalNo { get; set; }
 
         [Required]
+        public string Document_Type { get; set; } = "";
+
+        [Required]
         public string Document_No { get; set; } = "";
+
+        public string? Order_No { get; set; }
 
         public DateOnly? Posting_Date { get; set; }
         public string? Customer_No { get; set; }

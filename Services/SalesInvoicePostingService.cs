@@ -51,17 +51,23 @@ namespace CARDIS.Services
             }
         }
 
-        public async Task<PostingResult> PostAsync(string documentNo)
+        public async Task<PostingResult> PostAsync(string documentType, string documentNo)
         {
-            var header = await _context.SalesInvoiceHeaders.FirstOrDefaultAsync(h => h.Document_No == documentNo);
+            var header = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == documentNo);
 
             if (header == null)
             {
-                return new PostingResult(false, $"Doklad '{documentNo}' nebyl nalezen.");
+                return new PostingResult(false, $"Doklad '{documentType} {documentNo}' nebyl nalezen.");
+            }
+
+            if (header.Document_Type != "Invoice")
+            {
+                return new PostingResult(false, "Lze zaúčtovat pouze doklady typu Invoice.");
             }
 
             var lines = await _context.SalesInvoiceLines
-                .Where(l => l.Document_No == documentNo)
+                .Where(l => l.Document_Type == documentType && l.Document_No == documentNo)
                 .OrderBy(l => l.Line_No)
                 .ToListAsync();
 

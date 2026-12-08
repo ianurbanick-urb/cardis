@@ -45,7 +45,10 @@
                             <a class="nav-link text-dark" asp-area="" asp-controller="VehiclePurchase" asp-action="New">Vehicle Purchase</a>
                         </li>
                         <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="SalesInvoiceHeaders" asp-action="Index">Sales Invoices</a>
+                            <a class="nav-link text-dark" asp-area="" asp-controller="SalesInvoiceHeaders" asp-action="Index" asp-route-documentType="Order">Sales Orders</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link text-dark" asp-area="" asp-controller="SalesInvoiceHeaders" asp-action="Index" asp-route-documentType="Invoice">Sales Invoices</a>
                         </li>
                         <li class="nav-item">
                             <a class="nav-link text-dark" asp-area="" asp-controller="VehicleSales" asp-action="New">Vehicle Sales</a>

@@ -10,6 +10,8 @@ namespace CARDIS.Controllers
 {
     public class SalesInvoiceHeadersController : Controller
     {
+        private static readonly string[] DocumentTypes = { "Quote", "Order", "Invoice", "Credit Memo", "Return Order" };
+
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
         private readonly SalesInvoicePostingService _postingService;
@@ -21,22 +23,40 @@ namespace CARDIS.Controllers
             _postingService = postingService;
         }
 
-        public async Task<IActionResult> Index()
+        private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
         {
-            var headers = await _context.SalesInvoiceHeaders
-                .OrderBy(h => h.Document_No)
+            "Order" => NoSeriesRegisters.SalesOrder,
+            "Invoice" => NoSeriesRegisters.SalesInvoice,
+            _ => null
+        };
+
+        public async Task<IActionResult> Index(string? documentType = null)
+        {
+            var query = _context.SalesInvoiceHeaders.AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(documentType))
+            {
+                query = query.Where(h => h.Document_Type == documentType);
+            }
+
+            var headers = await query
+                .OrderBy(h => h.Document_Type)
+                .ThenBy(h => h.Document_No)
                 .ToListAsync();
+
+            ViewBag.DocumentTypeFilter = documentType;
 
             return View(headers);
         }
 
-        public async Task<IActionResult> New()
+        public async Task<IActionResult> New(string documentType = "Invoice")
         {
-            var documentNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.SalesInvoice);
+            var registerCode = GetNoSeriesRegisterFor(documentType);
+            var documentNo = registerCode == null ? null : await _numberSeriesService.GetNextNoAsync(registerCode);
 
             if (string.IsNullOrEmpty(documentNo))
             {
-                var vm = new SalesInvoiceHeaderCardViewModel();
+                var vm = new SalesInvoiceHeaderCardViewModel { Document_Type = documentType };
 
                 await PopulateCustomerListAsync(null);
                 await PopulateGeneralGroupListAsync(null);
@@ -47,12 +67,14 @@ namespace CARDIS.Controllers
                 await PopulateLaborListAsync();
                 await PopulateAccountListAsync();
                 await PopulateLocationListAsync(null);
+                PopulateDocumentTypeList(documentType);
 
                 return View("Card", vm);
             }
 
             var header = new SalesInvoiceHeader
             {
+                Document_Type = documentType,
                 Document_No = documentNo,
                 Status = "Draft"
             };
@@ -60,13 +82,13 @@ namespace CARDIS.Controllers
             _context.SalesInvoiceHeaders.Add(header);
             await _context.SaveChangesAsync();
 
-            return RedirectToAction("Card", new { no = header.Document_No });
+            return RedirectToAction("Card", new { documentType = header.Document_Type, no = header.Document_No });
         }
 
-        public async Task<IActionResult> Card(string no)
+        public async Task<IActionResult> Card(string documentType, string no)
         {
             var header = await _context.SalesInvoiceHeaders
-                .FirstOrDefaultAsync(h => h.Document_No == no);
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
 
             if (header == null)
             {
@@ -75,8 +97,11 @@ namespace CARDIS.Controllers
 
             var vm = new SalesInvoiceHeaderCardViewModel
             {
+                OriginalDocumentType = header.Document_Type,
                 OriginalNo = header.Document_No,
+                Document_Type = header.Document_Type,
                 Document_No = header.Document_No,
+                Order_No = header.Order_No,
                 Posting_Date = header.Posting_Date,
                 Customer_No = header.Customer_No,
                 General_Group_Code = header.General_Group_Code,
@@ -87,8 +112,18 @@ namespace CARDIS.Controllers
                 Status = header.Status
             };
 
+            if (header.Document_Type == "Order" && header.Status == "Converted")
+            {
+                var convertedInvoice = await _context.SalesInvoiceHeaders
+                    .Where(h => h.Document_Type == "Invoice" && h.Order_No == header.Document_No)
+                    .Select(h => h.Document_No)
+                    .FirstOrDefaultAsync();
+
+                ViewBag.ConvertedToInvoiceNo = convertedInvoice;
+            }
+
             vm.Lines = await _context.SalesInvoiceLines
-                .Where(l => l.Document_No == no)
+                .Where(l => l.Document_Type == documentType && l.Document_No == no)
                 .OrderBy(l => l.Line_No)
                 .Select(l => new SalesInvoiceLineRowViewModel
                 {
@@ -114,6 +149,7 @@ namespace CARDIS.Controllers
             await PopulateLaborListAsync();
             await PopulateAccountListAsync();
             await PopulateLocationListAsync(null);
+            PopulateDocumentTypeList(header.Document_Type);
 
             return View(vm);
         }
@@ -123,7 +159,7 @@ namespace CARDIS.Controllers
         public async Task<IActionResult> Card(SalesInvoiceHeaderCardViewModel vm)
         {
             var existing = await _context.SalesInvoiceHeaders
-                .FirstOrDefaultAsync(h => h.Document_No == vm.OriginalNo);
+                .FirstOrDefaultAsync(h => h.Document_Type == vm.OriginalDocumentType && h.Document_No == vm.OriginalNo);
 
             if (existing == null)
             {
@@ -141,8 +177,15 @@ namespace CARDIS.Controllers
                 await PopulateLaborListAsync();
                 await PopulateAccountListAsync();
                 await PopulateLocationListAsync(null);
+                PopulateDocumentTypeList(vm.Document_Type);
 
                 return View(vm);
+            }
+
+            if (existing.Status == "Converted")
+            {
+                TempData["PostError"] = "Order byl již zkonvertován na Invoice a nelze dále upravovat.";
+                return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.Document_No });
             }
 
             existing.Posting_Date = vm.Posting_Date;
@@ -154,19 +197,19 @@ namespace CARDIS.Controllers
 
             await _context.SaveChangesAsync();
 
-            return RedirectToAction("Card", new { no = existing.Document_No });
+            return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.Document_No });
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Post(string no)
+        public async Task<IActionResult> Post(string documentType, string no)
         {
-            var result = await _postingService.PostAsync(no);
+            var result = await _postingService.PostAsync(documentType, no);
 
             if (!result.Success)
             {
                 TempData["PostError"] = result.ErrorMessage;
-                return RedirectToAction("Card", new { no });
+                return RedirectToAction("Card", new { documentType, no });
             }
 
             TempData["PostSuccess"] = $"Doklad {no} byl zaúčtován.";
@@ -175,17 +218,121 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> AddLine(string no, string? type, string? itemNo, string? description, string? locationCode, string? productGroupCode, decimal? quantity, decimal? unitPrice)
+        public async Task<IActionResult> ConvertToInvoice(string documentType, string no)
         {
-            var header = await _context.SalesInvoiceHeaders.FirstOrDefaultAsync(h => h.Document_No == no);
+            var order = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
+
+            if (order == null)
+            {
+                return NotFound();
+            }
+
+            if (order.Document_Type != "Order")
+            {
+                TempData["PostError"] = "Na Invoice lze konvertovat jen doklad typu Order.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            if (order.Status == "Converted")
+            {
+                TempData["PostError"] = $"Order {no} byl již zkonvertován na Invoice.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            var lines = await _context.SalesInvoiceLines
+                .Where(l => l.Document_Type == documentType && l.Document_No == no)
+                .OrderBy(l => l.Line_No)
+                .ToListAsync();
+
+            if (lines.Count == 0)
+            {
+                TempData["PostError"] = "Order nemá žádné řádky.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            var invoiceNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.SalesInvoice);
+
+            if (string.IsNullOrEmpty(invoiceNo))
+            {
+                TempData["PostError"] = "Nepodařilo se přidělit číslo dokladu (No. Series pro Sales Invoice není nastavena).";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+
+            try
+            {
+                _context.SalesInvoiceHeaders.Add(new SalesInvoiceHeader
+                {
+                    Document_Type = "Invoice",
+                    Document_No = invoiceNo,
+                    Order_No = order.Document_No,
+                    Posting_Date = order.Posting_Date,
+                    Customer_No = order.Customer_No,
+                    General_Group_Code = order.General_Group_Code,
+                    VAT_Group_Code = order.VAT_Group_Code,
+                    Currency_Code = order.Currency_Code,
+                    Status = "Draft",
+                    Amount = order.Amount,
+                    Amount_Including_VAT = order.Amount_Including_VAT
+                });
+
+                foreach (var line in lines)
+                {
+                    _context.SalesInvoiceLines.Add(new SalesInvoiceLine
+                    {
+                        Document_Type = "Invoice",
+                        Document_No = invoiceNo,
+                        Line_No = line.Line_No,
+                        Type = line.Type,
+                        No_ = line.No_,
+                        Location_Code = line.Location_Code,
+                        Description = line.Description,
+                        Quantity = line.Quantity,
+                        Unit_Price = line.Unit_Price,
+                        Product_Group_Code = line.Product_Group_Code,
+                        Line_Amount = line.Line_Amount,
+                        VAT_Percent = line.VAT_Percent
+                    });
+                }
+
+                order.Status = "Converted";
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch (Exception ex)
+            {
+                await transaction.RollbackAsync();
+                TempData["PostError"] = $"Konverze na Invoice selhala, transakce byla vrácena zpět: {ex.Message}";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            TempData["PostSuccess"] = $"Order {no} byl zkonvertován na Invoice {invoiceNo}.";
+            return RedirectToAction("Card", new { documentType = "Invoice", no = invoiceNo });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> AddLine(string documentType, string no, string? type, string? itemNo, string? description, string? locationCode, string? productGroupCode, decimal? quantity, decimal? unitPrice)
+        {
+            var header = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
 
             if (header == null)
             {
                 return NotFound();
             }
 
+            if (header.Status == "Converted")
+            {
+                TempData["PostError"] = "Order byl již zkonvertován na Invoice a nelze dále upravovat.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
             var lastLineNo = await _context.SalesInvoiceLines
-                .Where(l => l.Document_No == no)
+                .Where(l => l.Document_Type == documentType && l.Document_No == no)
                 .Select(l => (int?)l.Line_No)
                 .MaxAsync() ?? 0;
 
@@ -195,6 +342,7 @@ namespace CARDIS.Controllers
 
             _context.SalesInvoiceLines.Add(new SalesInvoiceLine
             {
+                Document_Type = documentType,
                 Document_No = no,
                 Line_No = lastLineNo + 10000,
                 Type = type,
@@ -209,26 +357,35 @@ namespace CARDIS.Controllers
             });
 
             await _context.SaveChangesAsync();
-            await RecalculateHeaderTotalsAsync(no);
+            await RecalculateHeaderTotalsAsync(documentType, no);
 
-            return RedirectToAction("Card", new { no });
+            return RedirectToAction("Card", new { documentType, no });
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> DeleteLine(string no, int lineNo)
+        public async Task<IActionResult> DeleteLine(string documentType, string no, int lineNo)
         {
+            var header = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
+
+            if (header?.Status == "Converted")
+            {
+                TempData["PostError"] = "Order byl již zkonvertován na Invoice a nelze dále upravovat.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
             var line = await _context.SalesInvoiceLines.FirstOrDefaultAsync(l =>
-                l.Document_No == no && l.Line_No == lineNo);
+                l.Document_Type == documentType && l.Document_No == no && l.Line_No == lineNo);
 
             if (line != null)
             {
                 _context.SalesInvoiceLines.Remove(line);
                 await _context.SaveChangesAsync();
-                await RecalculateHeaderTotalsAsync(no);
+                await RecalculateHeaderTotalsAsync(documentType, no);
             }
 
-            return RedirectToAction("Card", new { no });
+            return RedirectToAction("Card", new { documentType, no });
         }
 
         private async Task<(string? Description, string? ProductGroupCode, string? VatGroupCode)> ResolveLineMasterDataAsync(string? type, string? itemNo)
@@ -279,9 +436,10 @@ namespace CARDIS.Controllers
             return setup?.VAT_Percent ?? 0m;
         }
 
-        private async Task RecalculateHeaderTotalsAsync(string documentNo)
+        private async Task RecalculateHeaderTotalsAsync(string documentType, string documentNo)
         {
-            var header = await _context.SalesInvoiceHeaders.FirstOrDefaultAsync(h => h.Document_No == documentNo);
+            var header = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == documentNo);
 
             if (header == null)
             {
@@ -289,7 +447,7 @@ namespace CARDIS.Controllers
             }
 
             var lines = await _context.SalesInvoiceLines
-                .Where(l => l.Document_No == documentNo)
+                .Where(l => l.Document_Type == documentType && l.Document_No == documentNo)
                 .Select(l => new { l.Line_Amount, l.VAT_Percent })
                 .ToListAsync();
 
@@ -297,6 +455,11 @@ namespace CARDIS.Controllers
             header.Amount_Including_VAT = lines.Sum(l => (l.Line_Amount ?? 0m) * (1 + (l.VAT_Percent ?? 0m) / 100m));
 
             await _context.SaveChangesAsync();
+        }
+
+        private void PopulateDocumentTypeList(string? selectedType)
+        {
+            ViewBag.DocumentTypeList = new SelectList(DocumentTypes, selectedType);
         }
 
         private async Task PopulateCustomerListAsync(string? selectedNo)
@@ -342,6 +505,7 @@ namespace CARDIS.Controllers
         private async Task PopulateItemListAsync()
         {
             var items = await _context.Items
+                .Where(i => i.Blocked != true)
                 .OrderBy(i => i.Code)
                 .Select(i => new { i.Code, Display = i.Code + " - " + i.Description })
                 .ToListAsync();

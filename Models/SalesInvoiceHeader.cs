@@ -6,9 +6,14 @@ namespace CARDIS.Models
     [Table("Sales_Invoice_Header")]
     public class SalesInvoiceHeader
     {
-        [Key]
+        [StringLength(50)]
+        public string Document_Type { get; set; } = "Invoice";
+
         [StringLength(20)]
         public string Document_No { get; set; } = "";
+
+        [StringLength(20)]
+        public string? Order_No { get; set; }
 
         public DateOnly? Posting_Date { get; set; }
 
