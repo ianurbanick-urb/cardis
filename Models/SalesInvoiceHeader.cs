@@ -19,9 +19,16 @@ namespace CARDIS.Models
         public string? Quote_No { get; set; }
 
         public DateOnly? Posting_Date { get; set; }
+        public DateOnly? Document_Date { get; set; }
+        public DateOnly? Due_Date { get; set; }
 
         [StringLength(20)]
         public string? Customer_No { get; set; }
+
+        public Customer? Customer { get; set; }
+
+        [StringLength(100)]
+        public string? Sell_to_Customer_Name { get; set; }
 
         [StringLength(10)]
         public string? General_Group_Code { get; set; }
@@ -35,6 +42,21 @@ namespace CARDIS.Models
 
         [StringLength(10)]
         public string? Currency_Code { get; set; }
+
+        [StringLength(10)]
+        public string? Payment_Terms_Code { get; set; }
+
+        public PaymentTerm? PaymentTerm { get; set; }
+
+        [StringLength(10)]
+        public string? Payment_Method_Code { get; set; }
+
+        public PaymentMethod? PaymentMethod { get; set; }
+
+        [StringLength(20)]
+        public string? Location_Code { get; set; }
+
+        public Location? Location { get; set; }
 
         public decimal? Amount { get; set; }
         public decimal? Amount_Including_VAT { get; set; }

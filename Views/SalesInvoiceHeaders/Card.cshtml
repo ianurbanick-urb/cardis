@@ -1,11 +1,22 @@
 @model CARDIS.ViewModels.SalesInvoiceHeaderCardViewModel
 
 @{
-    ViewData["Title"] = "Sales Document Card";
-    var isNew = string.IsNullOrEmpty(Model.OriginalNo);
+    // Same template as Views/PurchaseHeaders/Card.cshtml: Document_Type is not shown
+    // anywhere on the card - it travels in a hidden field and shows up only as the caption
+    // of the document, so the No. is what identifies it.
+    var documentCaption = Model.Document_Type switch
+    {
+        "Quote" => "Sales Quote",
+        "Order" => "Sales Order",
+        "Invoice" => "Sales Invoice",
+        "Credit Memo" => "Sales Credit Memo",
+        _ => "Sales Document"
+    };
+
+    ViewData["Title"] = $"{documentCaption} {Model.Document_No}";
 }
 
-<h1>Sales Document Card</h1>
+<h1>@documentCaption @Model.Document_No</h1>
 
 @if (TempData["PostError"] is string postError)
 {
@@ -16,6 +27,7 @@
 
     <input type="hidden" asp-for="OriginalDocumentType" />
     <input type="hidden" asp-for="OriginalNo" />
+    <input type="hidden" asp-for="Document_Type" />
 
     <div class="card mb-3">
         <div class="card-header">
@@ -24,19 +36,6 @@
 
         <div class="card-body">
             <div class="row mb-3">
-                <div class="col-md-3">
-                    <label class="form-label">Document Type</label>
-                    @if (isNew)
-                    {
-                        <select asp-for="Document_Type" asp-items="ViewBag.DocumentTypeList" class="form-control"></select>
-                    }
-                    else
-                    {
-                        <input asp-for="Document_Type" class="form-control" readonly />
-                    }
-                    <span asp-validation-for="Document_Type" class="text-danger"></span>
-                </div>
-
                 <div class="col-md-3">
                     <label class="form-label">No.</label>
                     <input asp-for="Document_No" class="form-control" readonly />
@@ -63,6 +62,13 @@
                         <input asp-for="Quote_No" class="form-control" readonly />
                     </div>
                 }
+
+                <div class="col-md-3">
+                    <label class="form-label">Location</label>
+                    <select asp-for="Location_Code" asp-items="ViewBag.LocationList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
             </div>
 
             <div class="row mb-3">
@@ -72,19 +78,68 @@
                 </div>
 
                 <div class="col-md-3">
+                    <label class="form-label">Document Date</label>
+                    <input asp-for="Document_Date" type="date" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Due Date</label>
+                    <input asp-for="Due_Date" type="date" class="form-control" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Customer</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Sell-to Customer</label>
+                    <select asp-for="Customer_No" asp-items="ViewBag.CustomerList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Sell-to Customer Name</label>
+                    <input asp-for="Sell_to_Customer_Name" class="form-control" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Posting</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Payment Terms</label>
+                    <select asp-for="Payment_Terms_Code" asp-items="ViewBag.PaymentTermList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Payment Method</label>
+                    <select asp-for="Payment_Method_Code" asp-items="ViewBag.PaymentMethodList" class="form-control">
+                        <option value="">-- none --</option>
+                    </select>
+                </div>
+
+                <div class="col-md-3">
                     <label class="form-label">Currency</label>
                     <input asp-for="Currency_Code" class="form-control" />
                 </div>
             </div>
 
             <div class="row mb-3">
-                <div class="col-md-3">
-                    <label class="form-label">Customer</label>
-                    <select asp-for="Customer_No" asp-items="ViewBag.CustomerList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
-                </div>
-
                 <div class="col-md-3">
                     <label class="form-label">General Group</label>
                     <select asp-for="General_Group_Code" asp-items="ViewBag.GeneralGroupList" class="form-control">
@@ -118,7 +173,8 @@
 
     <a class="btn btn-secondary"
        asp-controller="SalesInvoiceHeaders"
-       asp-action="Index">
+       asp-action="Index"
+       asp-route-documentType="@Model.Document_Type">
         Back to list
     </a>
 
@@ -131,7 +187,7 @@
 
 </form>
 
-@if (!isNew && Model.Document_Type == "Quote")
+@if (Model.Document_Type == "Quote")
 {
     if (Model.Status == "Converted")
     {
@@ -155,7 +211,7 @@
     }
 }
 
-@if (!isNew && Model.Document_Type == "Order")
+@if (Model.Document_Type == "Order")
 {
     if (Model.Status == "Converted")
     {
@@ -179,7 +235,7 @@
     }
 }
 
-@if (!isNew && (Model.Document_Type == "Invoice" || Model.Document_Type == "Credit Memo"))
+@if (Model.Document_Type == "Invoice" || Model.Document_Type == "Credit Memo")
 {
     <form asp-controller="SalesInvoiceHeaders" asp-action="Post" method="post" class="d-inline"
           onsubmit="return confirm('Zaúčtovat doklad @Model.Document_No? Draft bude po zaúčtování smazán a nahrazen trvalým záznamem.');">
@@ -189,117 +245,122 @@
     </form>
 }
 
-@if (!isNew)
-{
-    <div class="card mb-3">
-        <div class="card-header">
-            <strong>Lines</strong>
-        </div>
+<div class="card mb-3">
+    <div class="card-header">
+        <strong>Lines</strong>
+    </div>
 
-        <div class="card-body">
-            <table class="table table-striped align-middle">
-                <thead>
+    <div class="card-body">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr>
+                    <th>Line No.</th>
+                    <th>Type</th>
+                    <th>No.</th>
+                    <th>Description</th>
+                    <th>Location</th>
+                    <th>Product Group</th>
+                    <th>Quantity</th>
+                    <th>Unit Price</th>
+                    <th>VAT %</th>
+                    <th>Line Amount</th>
+                    <th>Amount Incl. VAT</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var line in Model.Lines)
+                {
+                    // Sales lines store only Line_Amount; the incl.-VAT figure the purchase
+                    // grid shows is derived here from the line's VAT %.
+                    var lineAmountInclVat = line.Line_Amount.HasValue
+                        ? line.Line_Amount * (1 + (line.VAT_Percent ?? 0m) / 100m)
+                        : null;
+
                     <tr>
-                        <th>Line No.</th>
-                        <th>Type</th>
-                        <th>No.</th>
-                        <th>Location</th>
-                        <th>Description</th>
-                        <th>Product Group</th>
-                        <th>Quantity</th>
-                        <th>Unit Price</th>
-                        <th>VAT %</th>
-                        <th>Line Amount</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var line in Model.Lines)
-                    {
-                        <tr>
-                            <td>@line.Line_No</td>
-                            <td>@line.Type</td>
-                            <td>@line.No_</td>
-                            <td>@line.Location_Code</td>
-                            <td>@line.Description</td>
-                            <td>@line.Product_Group_Code</td>
-                            <td>@line.Quantity</td>
-                            <td>@line.Unit_Price</td>
-                            <td>@line.VAT_Percent</td>
-                            <td>@line.Line_Amount</td>
-                            <td>
-                                @if (Model.Status != "Converted")
-                                {
-                                    <form asp-controller="SalesInvoiceHeaders" asp-action="DeleteLine" method="post">
-                                        <input type="hidden" name="documentType" value="@Model.Document_Type" />
-                                        <input type="hidden" name="no" value="@Model.Document_No" />
-                                        <input type="hidden" name="lineNo" value="@line.Line_No" />
-                                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                                    </form>
-                                }
-                            </td>
-                        </tr>
-                    }
-
-                    @if (Model.Status != "Converted")
-                    {
-                    <tr>
-                        <td colspan="11">
-                            <form asp-controller="SalesInvoiceHeaders" asp-action="AddLine" method="post" class="d-flex gap-2 flex-wrap align-items-center">
-                                <input type="hidden" name="documentType" value="@Model.Document_Type" />
-                                <input type="hidden" name="no" value="@Model.Document_No" />
-
-                                <select id="lineType" name="type" class="form-control form-control-sm" style="max-width:120px">
-                                    <option value="">-- type --</option>
-                                    <option value="Item">Item</option>
-                                    <option value="Vehicle">Vehicle</option>
-                                    <option value="Account">Account</option>
-                                    <option value="Labor">Labor</option>
-                                    <option value="Comment">Comment</option>
-                                </select>
-
-                                <input id="lineNoPlaceholder" placeholder="No." class="form-control form-control-sm" style="max-width:160px" disabled />
-
-                                <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Item" asp-items="ViewBag.ItemList" style="max-width:180px" hidden disabled>
-                                    <option value="">-- item --</option>
-                                </select>
-
-                                <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Vehicle" asp-items="ViewBag.VehicleList" style="max-width:180px" hidden disabled>
-                                    <option value="">-- vehicle --</option>
-                                </select>
-
-                                <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Account" asp-items="ViewBag.AccountList" style="max-width:180px" hidden disabled>
-                                    <option value="">-- account --</option>
-                                </select>
-
-                                <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Labor" asp-items="ViewBag.LaborList" style="max-width:180px" hidden disabled>
-                                    <option value="">-- labor --</option>
-                                </select>
-
-                                <input name="description" placeholder="Description" class="form-control form-control-sm" style="max-width:200px" />
-
-                                <select name="locationCode" class="form-control form-control-sm" style="max-width:120px" asp-items="ViewBag.LocationList">
-                                    <option value="">-- location --</option>
-                                </select>
-
-                                <select name="productGroupCode" class="form-control form-control-sm" style="max-width:140px" asp-items="ViewBag.ProductGroupList">
-                                    <option value="">-- product group (optional) --</option>
-                                </select>
-
-                                <input name="quantity" type="number" step="any" placeholder="Quantity" class="form-control form-control-sm" style="max-width:100px" />
-                                <input name="unitPrice" type="number" step="any" placeholder="Unit Price" class="form-control form-control-sm" style="max-width:130px" />
-
-                                <button type="submit" class="btn btn-sm btn-success text-nowrap">Add Line</button>
-                            </form>
-                            <small class="text-muted">VAT % is looked up automatically from the item/vehicle model/labor/account's VAT group and the document's General Group.</small>
+                        <td>@line.Line_No</td>
+                        <td>@line.Type</td>
+                        <td>@line.No_</td>
+                        <td>@line.Description</td>
+                        <td>@line.Location_Code</td>
+                        <td>@line.Product_Group_Code</td>
+                        <td>@line.Quantity</td>
+                        <td>@line.Unit_Price</td>
+                        <td>@line.VAT_Percent</td>
+                        <td>@line.Line_Amount</td>
+                        <td>@lineAmountInclVat</td>
+                        <td>
+                            @if (Model.Status != "Converted")
+                            {
+                                <form asp-controller="SalesInvoiceHeaders" asp-action="DeleteLine" method="post">
+                                    <input type="hidden" name="documentType" value="@Model.Document_Type" />
+                                    <input type="hidden" name="no" value="@Model.Document_No" />
+                                    <input type="hidden" name="lineNo" value="@line.Line_No" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                </form>
+                            }
                         </td>
                     </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+                }
+
+                @if (Model.Status != "Converted")
+                {
+                <tr>
+                    <td colspan="12">
+                        <form asp-controller="SalesInvoiceHeaders" asp-action="AddLine" method="post" class="d-flex gap-2 flex-wrap align-items-center">
+                            <input type="hidden" name="documentType" value="@Model.Document_Type" />
+                            <input type="hidden" name="no" value="@Model.Document_No" />
+
+                            <select id="lineType" name="type" class="form-control form-control-sm" style="max-width:120px">
+                                <option value="">-- type --</option>
+                                <option value="Item">Item</option>
+                                <option value="Vehicle">Vehicle</option>
+                                <option value="Account">Account</option>
+                                <option value="Labor">Labor</option>
+                                <option value="Comment">Comment</option>
+                            </select>
+
+                            <input id="lineNoPlaceholder" placeholder="No." class="form-control form-control-sm" style="max-width:160px" disabled />
+
+                            <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Item" asp-items="ViewBag.ItemList" style="max-width:180px" hidden disabled>
+                                <option value="">-- item --</option>
+                            </select>
+
+                            <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Vehicle" asp-items="ViewBag.VehicleList" style="max-width:180px" hidden disabled>
+                                <option value="">-- vehicle --</option>
+                            </select>
+
+                            <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Account" asp-items="ViewBag.AccountList" style="max-width:180px" hidden disabled>
+                                <option value="">-- account --</option>
+                            </select>
+
+                            <select name="itemNo" class="form-control form-control-sm line-no-select" data-type="Labor" asp-items="ViewBag.LaborList" style="max-width:180px" hidden disabled>
+                                <option value="">-- labor --</option>
+                            </select>
+
+                            <input name="description" placeholder="Description" class="form-control form-control-sm" style="max-width:200px" />
+
+                            <select name="locationCode" class="form-control form-control-sm" style="max-width:120px" asp-items="ViewBag.LocationList">
+                                <option value="">-- location --</option>
+                            </select>
+
+                            <select name="productGroupCode" class="form-control form-control-sm" style="max-width:140px" asp-items="ViewBag.ProductGroupList">
+                                <option value="">-- product group (optional) --</option>
+                            </select>
+
+                            <input name="quantity" type="number" step="any" placeholder="Quantity" class="form-control form-control-sm" style="max-width:100px" />
+                            <input name="unitPrice" type="number" step="any" placeholder="Unit Price" class="form-control form-control-sm" style="max-width:130px" />
+
+                            <button type="submit" class="btn btn-sm btn-success text-nowrap">Add Line</button>
+                        </form>
+                        <small class="text-muted">VAT % is looked up automatically from the item/vehicle model/labor/account's VAT group and the document's General Group.</small>
+                    </td>
+                </tr>
+                }
+            </tbody>
+        </table>
     </div>
-}
+</div>
 
 @section Scripts {
     <script>

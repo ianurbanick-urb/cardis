@@ -10,7 +10,11 @@ namespace CARDIS.Controllers
 {
     public class PurchaseHeadersController : Controller
     {
-        private static readonly string[] DocumentTypes = { "Quote", "Order", "Invoice", "Credit Memo", "Return Order" };
+        // The document types a new Purchase document can be created as - i.e. the ones that
+        // have a No. Series behind them. Document_Type itself is never shown on the card
+        // (it comes from the route and travels in a hidden field), so this list is what
+        // the Index page offers in its "New ..." buttons.
+        private static readonly string[] DocumentTypes = { "Quote", "Order", "Invoice", "Credit Memo" };
 
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
@@ -47,33 +51,41 @@ namespace CARDIS.Controllers
                 .ToListAsync();
 
             ViewBag.DocumentTypeFilter = documentType;
+            ViewBag.DocumentTypes = DocumentTypes;
 
             return View(headers);
         }
 
-        public async Task<IActionResult> New(string? documentType = null)
+        public async Task<IActionResult> New(string documentType = "Order")
         {
-            var vm = new PurchaseHeaderCardViewModel();
-
-            if (!string.IsNullOrWhiteSpace(documentType))
+            if (!DocumentTypes.Contains(documentType))
             {
-                vm.Document_Type = documentType;
+                TempData["PostError"] = $"Typ dokladu '{documentType}' nelze vytvořit.";
+                return RedirectToAction("Index");
             }
 
-            await PopulateVendorListAsync(null, "BuyFromVendorList");
-            await PopulateVendorListAsync(null, "PayToVendorList");
-            await PopulatePaymentTermListAsync(null);
-            await PopulatePaymentMethodListAsync(null);
-            await PopulateLocationListAsync(null);
-            await PopulateItemListAsync();
-            await PopulateModelListAsync();
-            await PopulateAccountListAsync();
-            await PopulateGeneralGroupListAsync(null);
-            await PopulateVatGroupListAsync(null);
-            await PopulateProductGroupListAsync();
-            PopulateDocumentTypeList(null);
+            var registerCode = GetNoSeriesRegisterFor(documentType);
+            var no = registerCode == null ? null : await _numberSeriesService.GetNextNoAsync(registerCode);
 
-            return View("Card", vm);
+            // Every document card shows its No., so there is no point opening one without a
+            // number - send the user back to the list with the reason instead.
+            if (string.IsNullOrEmpty(no))
+            {
+                TempData["PostError"] = $"Nepodařilo se přidělit číslo dokladu (No. Series pro {documentType} není nastavena).";
+                return RedirectToAction("Index", new { documentType });
+            }
+
+            var header = new PurchaseHeader
+            {
+                Document_Type = documentType,
+                No_ = no,
+                Status = "Draft"
+            };
+
+            _context.PurchaseHeaders.Add(header);
+            await _context.SaveChangesAsync();
+
+            return RedirectToAction("Card", new { documentType = header.Document_Type, no = header.No_ });
         }
 
         public async Task<IActionResult> Card(string documentType, string no)
@@ -163,7 +175,6 @@ namespace CARDIS.Controllers
             await PopulateGeneralGroupListAsync(header.General_Group_Code);
             await PopulateVatGroupListAsync(header.VAT_Group_Code);
             await PopulateProductGroupListAsync();
-            PopulateDocumentTypeList(header.Document_Type);
 
             return View(vm);
         }
@@ -172,25 +183,14 @@ namespace CARDIS.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Card(PurchaseHeaderCardViewModel vm)
         {
-            var isNew = string.IsNullOrEmpty(vm.OriginalDocumentType) || string.IsNullOrEmpty(vm.OriginalNo);
+            // A document always exists by the time its card is shown - New creates the draft
+            // with a number from the No. Series and redirects here.
+            var existing = await _context.PurchaseHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == vm.OriginalDocumentType && h.No_ == vm.OriginalNo);
 
-            if (isNew && string.IsNullOrWhiteSpace(vm.No_))
+            if (existing == null)
             {
-                var registerCode = GetNoSeriesRegisterFor(vm.Document_Type);
-
-                if (registerCode != null)
-                {
-                    vm.No_ = await _numberSeriesService.GetNextNoAsync(registerCode) ?? vm.No_;
-                }
-            }
-
-            if (isNew && string.IsNullOrWhiteSpace(vm.No_))
-            {
-                ModelState.AddModelError(nameof(vm.No_), "Zadejte číslo dokladu.");
-            }
-            else if (isNew && await _context.PurchaseHeaders.AnyAsync(h => h.Document_Type == vm.Document_Type && h.No_ == vm.No_))
-            {
-                ModelState.AddModelError(nameof(vm.No_), "Doklad s tímto typem a číslem již existuje.");
+                return NotFound();
             }
 
             if (!ModelState.IsValid)
@@ -206,36 +206,17 @@ namespace CARDIS.Controllers
                 await PopulateGeneralGroupListAsync(vm.General_Group_Code);
                 await PopulateVatGroupListAsync(vm.VAT_Group_Code);
                 await PopulateProductGroupListAsync();
-                PopulateDocumentTypeList(vm.Document_Type);
 
                 return View(vm);
             }
 
-            PurchaseHeader header;
-
-            if (isNew)
+            if (existing.Status == "Converted")
             {
-                header = new PurchaseHeader { Document_Type = vm.Document_Type, No_ = vm.No_ ?? "" };
-                _context.PurchaseHeaders.Add(header);
+                TempData["PostError"] = "Order byl již zkonvertován na Invoice a nelze dále upravovat.";
+                return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.No_ });
             }
-            else
-            {
-                var existing = await _context.PurchaseHeaders
-                    .FirstOrDefaultAsync(h => h.Document_Type == vm.OriginalDocumentType && h.No_ == vm.OriginalNo);
 
-                if (existing == null)
-                {
-                    return NotFound();
-                }
-
-                if (existing.Status == "Converted")
-                {
-                    TempData["PostError"] = "Order byl již zkonvertován na Invoice a nelze dále upravovat.";
-                    return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.No_ });
-                }
-
-                header = existing;
-            }
+            var header = existing;
 
             header.Buy_from_Vendor_No = vm.Buy_from_Vendor_No;
             header.Buy_from_Vendor_Name = vm.Buy_from_Vendor_Name;
@@ -270,7 +251,7 @@ namespace CARDIS.Controllers
             }
 
             TempData["PostSuccess"] = $"Doklad {documentType} {no} byl zaúčtován.";
-            return RedirectToAction("Index");
+            return RedirectToAction("Index", new { documentType });
         }
 
         [HttpPost]
@@ -652,11 +633,6 @@ namespace CARDIS.Controllers
             header.Amount_Including_VAT = lines.Sum(l => l.Amount_Including_VAT ?? (l.Amount ?? 0m));
 
             await _context.SaveChangesAsync();
-        }
-
-        private void PopulateDocumentTypeList(string? selectedType)
-        {
-            ViewBag.DocumentTypeList = new SelectList(DocumentTypes, selectedType);
         }
 
         private async Task PopulateVendorListAsync(string? selectedNo, string viewBagKey)

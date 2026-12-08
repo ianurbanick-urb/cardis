@@ -2,6 +2,17 @@
 
 @{
     var documentTypeFilter = ViewBag.DocumentTypeFilter as string;
+    var documentTypes = ViewBag.DocumentTypes as string[] ?? Array.Empty<string>();
+
+    Func<string?, string> caption = type => type switch
+    {
+        "Quote" => "Purchase Quote",
+        "Order" => "Purchase Order",
+        "Invoice" => "Purchase Invoice",
+        "Credit Memo" => "Purchase Credit Memo",
+        _ => "Purchase Document"
+    };
+
     ViewData["Title"] = documentTypeFilter switch
     {
         "Quote" => "Purchase Quotes",
@@ -10,18 +21,37 @@
         "Credit Memo" => "Purchase Credit Memos",
         _ => "Purchase Documents"
     };
+
+    // Document_Type is hidden on the card, so a new document gets its type from the route:
+    // one button per type on the unfiltered list, a single button on a filtered one.
+    var newButtonTypes = string.IsNullOrWhiteSpace(documentTypeFilter)
+        ? documentTypes
+        : new[] { documentTypeFilter };
 }
 
 <h1>@ViewData["Title"]</h1>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger">@postError</div>
+}
+
+@if (TempData["PostSuccess"] is string postSuccess)
+{
+    <div class="alert alert-success">@postSuccess</div>
+}
+
 <p>
-    <a class="btn btn-primary" asp-controller="PurchaseHeaders" asp-action="New" asp-route-documentType="@documentTypeFilter">
-        New Purchase Document
-    </a>
+    @foreach (var type in newButtonTypes)
+    {
+        <a class="btn btn-primary me-2" asp-controller="PurchaseHeaders" asp-action="New" asp-route-documentType="@type">
+            New @caption(type)
+        </a>
+    }
 </p>
 <table class="table table-striped">
     <thead>
         <tr>
-            <th>Type</th>
             <th>No.</th>
             <th>Buy-from Vendor</th>
             <th>Posting Date</th>
@@ -33,7 +63,6 @@
         @foreach (var header in Model)
         {
             <tr>
-                <td>@header.Document_Type</td>
                 <td>@header.No_</td>
                 <td>@header.Buy_from_Vendor_No @header.Buy_from_Vendor_Name</td>
                 <td>@header.Posting_Date</td>

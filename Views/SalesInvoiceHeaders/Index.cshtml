@@ -2,6 +2,17 @@
 
 @{
     var documentTypeFilter = ViewBag.DocumentTypeFilter as string;
+    var documentTypes = ViewBag.DocumentTypes as string[] ?? Array.Empty<string>();
+
+    Func<string?, string> caption = type => type switch
+    {
+        "Quote" => "Sales Quote",
+        "Order" => "Sales Order",
+        "Invoice" => "Sales Invoice",
+        "Credit Memo" => "Sales Credit Memo",
+        _ => "Sales Document"
+    };
+
     ViewData["Title"] = documentTypeFilter switch
     {
         "Quote" => "Sales Quotes",
@@ -10,20 +21,39 @@
         "Credit Memo" => "Sales Credit Memos",
         _ => "Sales Documents"
     };
+
+    // Document_Type is hidden on the card, so a new document gets its type from the route:
+    // one button per type on the unfiltered list, a single button on a filtered one.
+    var newButtonTypes = string.IsNullOrWhiteSpace(documentTypeFilter)
+        ? documentTypes
+        : new[] { documentTypeFilter };
 }
 
 <h1>@ViewData["Title"]</h1>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger">@postError</div>
+}
+
+@if (TempData["PostSuccess"] is string postSuccess)
+{
+    <div class="alert alert-success">@postSuccess</div>
+}
+
 <p>
-    <a class="btn btn-primary" asp-controller="SalesInvoiceHeaders" asp-action="New" asp-route-documentType="@documentTypeFilter">
-        New Sales Document
-    </a>
+    @foreach (var type in newButtonTypes)
+    {
+        <a class="btn btn-primary me-2" asp-controller="SalesInvoiceHeaders" asp-action="New" asp-route-documentType="@type">
+            New @caption(type)
+        </a>
+    }
 </p>
 <table class="table table-striped">
     <thead>
         <tr>
-            <th>Type</th>
             <th>No.</th>
-            <th>Customer</th>
+            <th>Sell-to Customer</th>
             <th>Posting Date</th>
             <th>Status</th>
             <th></th>
@@ -33,9 +63,8 @@
         @foreach (var header in Model)
         {
             <tr>
-                <td>@header.Document_Type</td>
                 <td>@header.Document_No</td>
-                <td>@header.Customer_No</td>
+                <td>@header.Customer_No @header.Sell_to_Customer_Name</td>
                 <td>@header.Posting_Date</td>
                 <td>@header.Status</td>
                 <td>

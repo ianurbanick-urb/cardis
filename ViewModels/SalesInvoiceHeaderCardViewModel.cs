@@ -17,10 +17,18 @@ namespace CARDIS.ViewModels
         public string? Quote_No { get; set; }
 
         public DateOnly? Posting_Date { get; set; }
+        public DateOnly? Document_Date { get; set; }
+        public DateOnly? Due_Date { get; set; }
+
         public string? Customer_No { get; set; }
+        public string? Sell_to_Customer_Name { get; set; }
+
         public string? General_Group_Code { get; set; }
         public string? VAT_Group_Code { get; set; }
         public string? Currency_Code { get; set; }
+        public string? Payment_Terms_Code { get; set; }
+        public string? Payment_Method_Code { get; set; }
+        public string? Location_Code { get; set; }
 
         public decimal? Amount { get; set; }
         public decimal? Amount_Including_VAT { get; set; }

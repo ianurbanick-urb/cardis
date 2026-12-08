@@ -340,6 +340,8 @@ namespace CARDIS.Services
                     Document_No = header.Document_No,
                     Document_Type = header.Document_Type,
                     Posting_Date = header.Posting_Date,
+                    Document_Date = header.Document_Date,
+                    Due_Date = header.Due_Date,
                     Customer_No = header.Customer_No,
                     General_Group_Code = header.General_Group_Code,
                     VAT_Group_Code = header.VAT_Group_Code,

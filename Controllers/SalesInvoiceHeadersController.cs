@@ -10,7 +10,11 @@ namespace CARDIS.Controllers
 {
     public class SalesInvoiceHeadersController : Controller
     {
-        private static readonly string[] DocumentTypes = { "Quote", "Order", "Invoice", "Credit Memo", "Return Order" };
+        // The document types a new Sales document can be created as - i.e. the ones that
+        // have a No. Series behind them. Document_Type itself is never shown on the card
+        // (it comes from the route and travels in a hidden field), so this list is what
+        // the Index page offers in its "New ..." buttons.
+        private static readonly string[] DocumentTypes = { "Quote", "Order", "Invoice", "Credit Memo" };
 
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
@@ -47,31 +51,28 @@ namespace CARDIS.Controllers
                 .ToListAsync();
 
             ViewBag.DocumentTypeFilter = documentType;
+            ViewBag.DocumentTypes = DocumentTypes;
 
             return View(headers);
         }
 
         public async Task<IActionResult> New(string documentType = "Invoice")
         {
+            if (!DocumentTypes.Contains(documentType))
+            {
+                TempData["PostError"] = $"Typ dokladu '{documentType}' nelze vytvořit.";
+                return RedirectToAction("Index");
+            }
+
             var registerCode = GetNoSeriesRegisterFor(documentType);
             var documentNo = registerCode == null ? null : await _numberSeriesService.GetNextNoAsync(registerCode);
 
+            // Every document card shows its No., so there is no point opening one without a
+            // number - send the user back to the list with the reason instead.
             if (string.IsNullOrEmpty(documentNo))
             {
-                var vm = new SalesInvoiceHeaderCardViewModel { Document_Type = documentType };
-
-                await PopulateCustomerListAsync(null);
-                await PopulateGeneralGroupListAsync(null);
-                await PopulateVatGroupListAsync(null);
-                await PopulateProductGroupListAsync();
-                await PopulateItemListAsync();
-                await PopulateVehicleListAsync();
-                await PopulateLaborListAsync();
-                await PopulateAccountListAsync();
-                await PopulateLocationListAsync(null);
-                PopulateDocumentTypeList(documentType);
-
-                return View("Card", vm);
+                TempData["PostError"] = $"Nepodařilo se přidělit číslo dokladu (No. Series pro {documentType} není nastavena).";
+                return RedirectToAction("Index", new { documentType });
             }
 
             var header = new SalesInvoiceHeader
@@ -106,10 +107,16 @@ namespace CARDIS.Controllers
                 Order_No = header.Order_No,
                 Quote_No = header.Quote_No,
                 Posting_Date = header.Posting_Date,
+                Document_Date = header.Document_Date,
+                Due_Date = header.Due_Date,
                 Customer_No = header.Customer_No,
+                Sell_to_Customer_Name = header.Sell_to_Customer_Name,
                 General_Group_Code = header.General_Group_Code,
                 VAT_Group_Code = header.VAT_Group_Code,
                 Currency_Code = header.Currency_Code,
+                Payment_Terms_Code = header.Payment_Terms_Code,
+                Payment_Method_Code = header.Payment_Method_Code,
+                Location_Code = header.Location_Code,
                 Amount = header.Amount,
                 Amount_Including_VAT = header.Amount_Including_VAT,
                 Status = header.Status
@@ -161,8 +168,9 @@ namespace CARDIS.Controllers
             await PopulateVehicleListAsync();
             await PopulateLaborListAsync();
             await PopulateAccountListAsync();
-            await PopulateLocationListAsync(null);
-            PopulateDocumentTypeList(header.Document_Type);
+            await PopulateLocationListAsync(header.Location_Code);
+            await PopulatePaymentTermListAsync(header.Payment_Terms_Code);
+            await PopulatePaymentMethodListAsync(header.Payment_Method_Code);
 
             return View(vm);
         }
@@ -189,8 +197,9 @@ namespace CARDIS.Controllers
                 await PopulateVehicleListAsync();
                 await PopulateLaborListAsync();
                 await PopulateAccountListAsync();
-                await PopulateLocationListAsync(null);
-                PopulateDocumentTypeList(vm.Document_Type);
+                await PopulateLocationListAsync(vm.Location_Code);
+                await PopulatePaymentTermListAsync(vm.Payment_Terms_Code);
+                await PopulatePaymentMethodListAsync(vm.Payment_Method_Code);
 
                 return View(vm);
             }
@@ -202,10 +211,16 @@ namespace CARDIS.Controllers
             }
 
             existing.Posting_Date = vm.Posting_Date;
+            existing.Document_Date = vm.Document_Date;
+            existing.Due_Date = vm.Due_Date;
             existing.Customer_No = vm.Customer_No;
+            existing.Sell_to_Customer_Name = vm.Sell_to_Customer_Name;
             existing.General_Group_Code = vm.General_Group_Code;
             existing.VAT_Group_Code = vm.VAT_Group_Code;
             existing.Currency_Code = vm.Currency_Code;
+            existing.Payment_Terms_Code = vm.Payment_Terms_Code;
+            existing.Payment_Method_Code = vm.Payment_Method_Code;
+            existing.Location_Code = vm.Location_Code;
             existing.Status = vm.Status ?? existing.Status;
 
             await _context.SaveChangesAsync();
@@ -226,7 +241,7 @@ namespace CARDIS.Controllers
             }
 
             TempData["PostSuccess"] = $"Doklad {no} byl zaúčtován.";
-            return RedirectToAction("Index");
+            return RedirectToAction("Index", new { documentType });
         }
 
         [HttpPost]
@@ -282,10 +297,16 @@ namespace CARDIS.Controllers
                     Document_No = invoiceNo,
                     Order_No = order.Document_No,
                     Posting_Date = order.Posting_Date,
+                    Document_Date = order.Document_Date,
+                    Due_Date = order.Due_Date,
                     Customer_No = order.Customer_No,
+                    Sell_to_Customer_Name = order.Sell_to_Customer_Name,
                     General_Group_Code = order.General_Group_Code,
                     VAT_Group_Code = order.VAT_Group_Code,
                     Currency_Code = order.Currency_Code,
+                    Payment_Terms_Code = order.Payment_Terms_Code,
+                    Payment_Method_Code = order.Payment_Method_Code,
+                    Location_Code = order.Location_Code,
                     Status = "Draft",
                     Amount = order.Amount,
                     Amount_Including_VAT = order.Amount_Including_VAT
@@ -379,10 +400,16 @@ namespace CARDIS.Controllers
                     Document_No = orderNo,
                     Quote_No = quote.Document_No,
                     Posting_Date = quote.Posting_Date,
+                    Document_Date = quote.Document_Date,
+                    Due_Date = quote.Due_Date,
                     Customer_No = quote.Customer_No,
+                    Sell_to_Customer_Name = quote.Sell_to_Customer_Name,
                     General_Group_Code = quote.General_Group_Code,
                     VAT_Group_Code = quote.VAT_Group_Code,
                     Currency_Code = quote.Currency_Code,
+                    Payment_Terms_Code = quote.Payment_Terms_Code,
+                    Payment_Method_Code = quote.Payment_Method_Code,
+                    Location_Code = quote.Location_Code,
                     Status = "Draft",
                     Amount = quote.Amount,
                     Amount_Including_VAT = quote.Amount_Including_VAT
@@ -567,9 +594,24 @@ namespace CARDIS.Controllers
             await _context.SaveChangesAsync();
         }
 
-        private void PopulateDocumentTypeList(string? selectedType)
+        private async Task PopulatePaymentTermListAsync(string? selectedCode)
         {
-            ViewBag.DocumentTypeList = new SelectList(DocumentTypes, selectedType);
+            var terms = await _context.PaymentTerms
+                .OrderBy(t => t.Code)
+                .Select(t => new { t.Code, Display = t.Code + " - " + t.Description })
+                .ToListAsync();
+
+            ViewBag.PaymentTermList = new SelectList(terms, "Code", "Display", selectedCode);
+        }
+
+        private async Task PopulatePaymentMethodListAsync(string? selectedCode)
+        {
+            var methods = await _context.PaymentMethods
+                .OrderBy(m => m.Code)
+                .Select(m => new { m.Code, Display = m.Code + " - " + m.Description })
+                .ToListAsync();
+
+            ViewBag.PaymentMethodList = new SelectList(methods, "Code", "Display", selectedCode);
         }
 
         private async Task PopulateCustomerListAsync(string? selectedNo)

@@ -14,6 +14,8 @@ namespace CARDIS.Models
         public string Document_Type { get; set; } = "Invoice";
 
         public DateOnly? Posting_Date { get; set; }
+        public DateOnly? Document_Date { get; set; }
+        public DateOnly? Due_Date { get; set; }
 
         [StringLength(20)]
         public string? Customer_No { get; set; }

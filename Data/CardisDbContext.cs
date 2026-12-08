@@ -514,6 +514,30 @@ namespace CARDIS.Data
                 .HasForeignKey(s => s.VAT_Group_Code)
                 .HasPrincipalKey(v => v.Code);
 
+            modelBuilder.Entity<SalesInvoiceHeader>()
+                .HasOne(s => s.Customer)
+                .WithMany()
+                .HasForeignKey(s => s.Customer_No)
+                .HasPrincipalKey(c => c.CustomerNo);
+
+            modelBuilder.Entity<SalesInvoiceHeader>()
+                .HasOne(s => s.PaymentTerm)
+                .WithMany()
+                .HasForeignKey(s => s.Payment_Terms_Code)
+                .HasPrincipalKey(p => p.Code);
+
+            modelBuilder.Entity<SalesInvoiceHeader>()
+                .HasOne(s => s.PaymentMethod)
+                .WithMany()
+                .HasForeignKey(s => s.Payment_Method_Code)
+                .HasPrincipalKey(p => p.Code);
+
+            modelBuilder.Entity<SalesInvoiceHeader>()
+                .HasOne(s => s.Location)
+                .WithMany()
+                .HasForeignKey(s => s.Location_Code)
+                .HasPrincipalKey(l => l.Code);
+
             modelBuilder.Entity<SalesInvoiceLine>()
                 .HasKey(l => new { l.Document_Type, l.Document_No, l.Line_No });
 

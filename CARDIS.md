@@ -55,6 +55,22 @@ Webová aplikace typu dealer management system (DMS). ASP.NET Core MVC
   Controllers/Services). Pokud se přidává, použij vestavěné 
   `ILogger<T>` přes DI, žádný externí logovací framework.
 
+## Doklady (Purchase/Sales)
+Všechny doklady (Quote / Order / Invoice / Credit Memo, nákupní i 
+prodejní) jdou podle jedné předlohy – Purchase Order, viz 
+`Views/PurchaseHeaders/Card.cshtml`:
+- `Document_Type` se nikde nezobrazuje, jde jen skrytým polem a jako 
+  popisek dokladu v nadpisu (`Purchase Order PO00005`). Identifikuje 
+  doklad vždy viditelné `No.`, které je readonly.
+- Nový doklad vzniká akcí `New(documentType)` – typ přichází z routy, 
+  číslo se přidělí z No. Series a hned se zakládá draft, takže karta 
+  nikdy neexistuje bez čísla. `Card` POST už jen edituje existující 
+  záznam.
+- Seznam (`Index`) nemá sloupec Type; filtrovaný seznam má jedno 
+  tlačítko „New <typ>“, nefiltrovaný jedno na každý typ.
+- Karta má sekce General / (Vendor|Customer) / Posting / Lines ve 
+  stejném pořadí a se stejnými labely v obou modulech.
+
 ## Práce s DB
 - Migrace přes `dotnet ef migrations add <Nazev>`
 - Update databáze přes `dotnet ef database update`
