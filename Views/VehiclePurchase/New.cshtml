@@ -16,17 +16,15 @@
             <div class="row mb-3">
                 <div class="col-md-4">
                     <label class="form-label">Vendor</label>
-                    <select asp-for="Vendor_No" asp-items="ViewBag.VendorList" class="form-control">
-                        <option value="">-- select vendor --</option>
-                    </select>
+                    <input asp-for="Vendor_No" class="form-control" list="vendorOptions" autocomplete="off" />
+                    <span asp-validation-for="Vendor_No" class="text-danger"></span>
                     <span asp-validation-for="Vendor_No" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-4">
                     <label class="form-label">Model</label>
-                    <select asp-for="Model_Code" asp-items="ViewBag.ModelList" class="form-control">
-                        <option value="">-- select model --</option>
-                    </select>
+                    <input asp-for="Model_Code" class="form-control" list="modelOptions" autocomplete="off" />
+                    <span asp-validation-for="Model_Code" class="text-danger"></span>
                     <span asp-validation-for="Model_Code" class="text-danger"></span>
                 </div>
 
@@ -60,3 +58,24 @@
     </button>
 
 </form>
+
+@{
+    // One <datalist> per lookup table (číselník), rendered once and shared by every
+    // field that reads from it. Value is the code that lands in the field, the option's
+    // text is the description shown beside it.
+    var cardLookups = new (string Id, object? List)[]
+    {
+        ("vendorOptions", ViewBag.VendorList),
+        ("modelOptions", ViewBag.ModelList)
+    };
+}
+
+@foreach (var lookup in cardLookups)
+{
+    <datalist id="@lookup.Id">
+        @foreach (var option in lookup.List as IEnumerable<SelectListItem> ?? Enumerable.Empty<SelectListItem>())
+        {
+            <option value="@option.Value">@option.Text</option>
+        }
+    </datalist>
+}

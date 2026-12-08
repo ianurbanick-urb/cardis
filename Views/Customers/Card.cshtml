@@ -60,25 +60,22 @@
 
                 <div class="col-md-4">
                     <label class="form-label">Customer Type</label>
-                    <select asp-for="CustomerTypeCode" asp-items="ViewBag.CustomerTypeList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="CustomerTypeCode" class="form-control" list="customerTypeOptions" autocomplete="off" />
+                    <span asp-validation-for="CustomerTypeCode" class="text-danger"></span>
                 </div>
             </div>
 
             <div class="row mb-3">
                 <div class="col-md-4">
                     <label class="form-label">Title</label>
-                    <select asp-for="TitleCode" asp-items="ViewBag.TitleList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="TitleCode" class="form-control" list="titleOptions" autocomplete="off" />
+                    <span asp-validation-for="TitleCode" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-4">
                     <label class="form-label">Language</label>
-                    <select asp-for="LanguageCode" asp-items="ViewBag.LanguageList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="LanguageCode" class="form-control" list="languageOptions" autocomplete="off" />
+                    <span asp-validation-for="LanguageCode" class="text-danger"></span>
                 </div>
             </div>
         </div>
@@ -121,9 +118,8 @@
 
                 <div class="col-md-3">
                     <label class="form-label">Country</label>
-                    <select asp-for="CountryCode" asp-items="ViewBag.CountryList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="CountryCode" class="form-control" list="countryOptions" autocomplete="off" />
+                    <span asp-validation-for="CountryCode" class="text-danger"></span>
                 </div>
             </div>
         </div>
@@ -163,9 +159,8 @@
             <div class="row mb-3">
                 <div class="col-md-3">
                     <label class="form-label">Posting Group</label>
-                    <select asp-for="CustomerPostingGroup" asp-items="ViewBag.CustomerPostingGroupList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="CustomerPostingGroup" class="form-control" list="customerPostingGroupOptions" autocomplete="off" />
+                    <span asp-validation-for="CustomerPostingGroup" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
@@ -175,9 +170,8 @@
 
                 <div class="col-md-3">
                     <label class="form-label">Payment Terms</label>
-                    <select asp-for="PaymentTermsCode" asp-items="ViewBag.PaymentTermList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="PaymentTermsCode" class="form-control" list="paymentTermOptions" autocomplete="off" />
+                    <span asp-validation-for="PaymentTermsCode" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
@@ -189,30 +183,26 @@
             <div class="row mb-3">
                 <div class="col-md-3">
                     <label class="form-label">Salesperson</label>
-                    <select asp-for="SalespersonCode" asp-items="ViewBag.SalespersonList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="SalespersonCode" class="form-control" list="salespersonOptions" autocomplete="off" />
+                    <span asp-validation-for="SalespersonCode" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
                     <label class="form-label">Payment Method</label>
-                    <select asp-for="PaymentMethodCode" asp-items="ViewBag.PaymentMethodList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="PaymentMethodCode" class="form-control" list="paymentMethodOptions" autocomplete="off" />
+                    <span asp-validation-for="PaymentMethodCode" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
                     <label class="form-label">Gen Group</label>
-                    <select asp-for="GeneralGroupCode" asp-items="ViewBag.GeneralGroupList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="GeneralGroupCode" class="form-control" list="generalGroupOptions" autocomplete="off" />
+                    <span asp-validation-for="GeneralGroupCode" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
                     <label class="form-label">VAT Group</label>
-                    <select asp-for="VATGroupCode" asp-items="ViewBag.VatGroupList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="VATGroupCode" class="form-control" list="vatGroupOptions" autocomplete="off" />
+                    <span asp-validation-for="VATGroupCode" class="text-danger"></span>
                 </div>
             </div>
         </div>
@@ -229,6 +219,35 @@
     </button>
 
 </form>
+
+@{
+    // One <datalist> per lookup table (číselník), rendered once and shared by every
+    // field that reads from it. Value is the code that lands in the field, the option's
+    // text is the description shown beside it.
+    var cardLookups = new (string Id, object? List)[]
+    {
+        ("customerTypeOptions", ViewBag.CustomerTypeList),
+        ("titleOptions", ViewBag.TitleList),
+        ("languageOptions", ViewBag.LanguageList),
+        ("countryOptions", ViewBag.CountryList),
+        ("customerPostingGroupOptions", ViewBag.CustomerPostingGroupList),
+        ("paymentTermOptions", ViewBag.PaymentTermList),
+        ("salespersonOptions", ViewBag.SalespersonList),
+        ("paymentMethodOptions", ViewBag.PaymentMethodList),
+        ("generalGroupOptions", ViewBag.GeneralGroupList),
+        ("vatGroupOptions", ViewBag.VatGroupList)
+    };
+}
+
+@foreach (var lookup in cardLookups)
+{
+    <datalist id="@lookup.Id">
+        @foreach (var option in lookup.List as IEnumerable<SelectListItem> ?? Enumerable.Empty<SelectListItem>())
+        {
+            <option value="@option.Value">@option.Text</option>
+        }
+    </datalist>
+}
 
 @section Scripts {
     <script>

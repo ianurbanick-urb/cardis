@@ -33,16 +33,14 @@
 
                 <div class="col-md-3">
                     <label class="form-label">Make</label>
-                    <select asp-for="Make_Code" asp-items="ViewBag.MakeList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="Make_Code" class="form-control" list="makeOptions" autocomplete="off" />
+                    <span asp-validation-for="Make_Code" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
                     <label class="form-label">Model No.</label>
-                    <select asp-for="Model_No" asp-items="ViewBag.ModelList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="Model_No" class="form-control" list="modelOptions" autocomplete="off" />
+                    <span asp-validation-for="Model_No" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
@@ -86,23 +84,20 @@
             <div class="row mb-3">
                 <div class="col-md-4">
                     <label class="form-label">Customer</label>
-                    <select asp-for="Customer_No" asp-items="ViewBag.CustomerList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="Customer_No" class="form-control" list="customerOptions" autocomplete="off" />
+                    <span asp-validation-for="Customer_No" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-4">
                     <label class="form-label">Vendor</label>
-                    <select asp-for="Vendor_No" asp-items="ViewBag.VendorList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="Vendor_No" class="form-control" list="vendorOptions" autocomplete="off" />
+                    <span asp-validation-for="Vendor_No" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-4">
                     <label class="form-label">Location</label>
-                    <select asp-for="Location_Code" asp-items="ViewBag.LocationList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="Location_Code" class="form-control" list="locationOptions" autocomplete="off" />
+                    <span asp-validation-for="Location_Code" class="text-danger"></span>
                 </div>
             </div>
         </div>
@@ -122,9 +117,8 @@
 
                 <div class="col-md-3">
                     <label class="form-label">Country of Origin</label>
-                    <select asp-for="Country_of_Origin_Code" asp-items="ViewBag.CountryList" class="form-control">
-                        <option value="">-- none --</option>
-                    </select>
+                    <input asp-for="Country_of_Origin_Code" class="form-control" list="countryOptions" autocomplete="off" />
+                    <span asp-validation-for="Country_of_Origin_Code" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
@@ -242,4 +236,29 @@
             })();
         </script>
     }
+}
+
+@{
+    // One <datalist> per lookup table (číselník), rendered once and shared by every
+    // field that reads from it. Value is the code that lands in the field, the option's
+    // text is the description shown beside it.
+    var cardLookups = new (string Id, object? List)[]
+    {
+        ("makeOptions", ViewBag.MakeList),
+        ("modelOptions", ViewBag.ModelList),
+        ("customerOptions", ViewBag.CustomerList),
+        ("vendorOptions", ViewBag.VendorList),
+        ("locationOptions", ViewBag.LocationList),
+        ("countryOptions", ViewBag.CountryList)
+    };
+}
+
+@foreach (var lookup in cardLookups)
+{
+    <datalist id="@lookup.Id">
+        @foreach (var option in lookup.List as IEnumerable<SelectListItem> ?? Enumerable.Empty<SelectListItem>())
+        {
+            <option value="@option.Value">@option.Text</option>
+        }
+    </datalist>
 }

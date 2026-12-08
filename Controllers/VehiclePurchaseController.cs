@@ -33,6 +33,8 @@ namespace CARDIS.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> New(VehiclePurchaseViewModel vm)
         {
+            await ValidateLookupFieldsAsync(vm);
+
             if (!ModelState.IsValid)
             {
                 await PopulateVendorListAsync(vm.Vendor_No);
@@ -105,24 +107,36 @@ namespace CARDIS.Controllers
             return RedirectToAction("Card", "PurchaseHeaders", new { documentType = "Order", no });
         }
 
+        // Each of these fields is a type-ahead over a lookup table (číselník), so the posted
+        // value is checked and normalised to the code as that table spells it; an unknown one
+        // lands in ModelState and the form comes back with the error next to the field.
+        private async Task ValidateLookupFieldsAsync(VehiclePurchaseViewModel vm)
+        {
+            vm.Vendor_No = await this.ResolveOrInvalidAsync(vm.Vendor_No, nameof(vm.Vendor_No),
+                t => _context.Vendors.Where(v => v.No_ == t).Select(v => v.No_).FirstOrDefaultAsync());
+
+            vm.Model_Code = await this.ResolveOrInvalidAsync(vm.Model_Code, nameof(vm.Model_Code),
+                t => _context.VehicleModels.Where(m => m.Code == t).Select(m => m.Code).FirstOrDefaultAsync());
+        }
+
         private async Task PopulateVendorListAsync(string? selectedNo)
         {
             var vendors = await _context.Vendors
                 .OrderBy(v => v.No_)
-                .Select(v => new { v.No_, Display = v.No_ + " - " + v.Name })
+                .Select(v => new { v.No_, v.Name })
                 .ToListAsync();
 
-            ViewBag.VendorList = new SelectList(vendors, "No_", "Display", selectedNo);
+            ViewBag.VendorList = new SelectList(vendors, "No_", "Name", selectedNo);
         }
 
         private async Task PopulateModelListAsync()
         {
             var models = await _context.VehicleModels
                 .OrderBy(m => m.Code)
-                .Select(m => new { m.Code, Display = m.Code + " - " + m.Description })
+                .Select(m => new { m.Code, m.Description })
                 .ToListAsync();
 
-            ViewBag.ModelList = new SelectList(models, "Code", "Display");
+            ViewBag.ModelList = new SelectList(models, "Code", "Description");
         }
     }
 }

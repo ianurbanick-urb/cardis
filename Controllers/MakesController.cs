@@ -70,6 +70,8 @@ namespace CARDIS.Controllers
                 ModelState.AddModelError(nameof(vm.Code), "Značka s tímto kódem již existuje.");
             }
 
+            await ValidateLookupFieldsAsync(vm);
+
             if (!ModelState.IsValid)
             {
                 await PopulateCustomerListAsync(vm.Warranty, "WarrantyList");
@@ -106,14 +108,27 @@ namespace CARDIS.Controllers
             return RedirectToAction("Card", new { id = make.Code });
         }
 
+        // Each of these fields is a type-ahead over a lookup table (číselník), so the posted
+        // value is checked and normalised to the code as that table spells it; an unknown one
+        // lands in ModelState and the form comes back with the error next to the field.
+        // Warranty and Serv. Contract both point at a customer.
+        private async Task ValidateLookupFieldsAsync(MakeCardViewModel vm)
+        {
+            vm.Warranty = await this.ResolveOrInvalidAsync(vm.Warranty, nameof(vm.Warranty),
+                t => _context.Customers.Where(c => c.CustomerNo == t).Select(c => c.CustomerNo).FirstOrDefaultAsync());
+
+            vm.Serv_Contract = await this.ResolveOrInvalidAsync(vm.Serv_Contract, nameof(vm.Serv_Contract),
+                t => _context.Customers.Where(c => c.CustomerNo == t).Select(c => c.CustomerNo).FirstOrDefaultAsync());
+        }
+
         private async Task PopulateCustomerListAsync(string? selectedNo, string viewBagKey)
         {
             var customers = await _context.Customers
                 .OrderBy(c => c.CustomerNo)
-                .Select(c => new { c.CustomerNo, Display = c.CustomerNo + " - " + c.Name })
+                .Select(c => new { c.CustomerNo, c.Name })
                 .ToListAsync();
 
-            ViewData[viewBagKey] = new SelectList(customers, "CustomerNo", "Display", selectedNo);
+            ViewData[viewBagKey] = new SelectList(customers, "CustomerNo", "Name", selectedNo);
         }
     }
 }

@@ -33,6 +33,8 @@ namespace CARDIS.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> New(VehicleSaleViewModel vm)
         {
+            await ValidateLookupFieldsAsync(vm);
+
             if (!ModelState.IsValid)
             {
                 await PopulateCustomerListAsync(vm.Customer_No);
@@ -103,14 +105,26 @@ namespace CARDIS.Controllers
             return RedirectToAction("Card", "SalesInvoiceHeaders", new { documentType = "Invoice", no = documentNo });
         }
 
+        // Each of these fields is a type-ahead over a lookup table (číselník), so the posted
+        // value is checked and normalised to the code as that table spells it; an unknown one
+        // lands in ModelState and the form comes back with the error next to the field.
+        private async Task ValidateLookupFieldsAsync(VehicleSaleViewModel vm)
+        {
+            vm.Customer_No = await this.ResolveOrInvalidAsync(vm.Customer_No, nameof(vm.Customer_No),
+                t => _context.Customers.Where(c => c.CustomerNo == t).Select(c => c.CustomerNo).FirstOrDefaultAsync());
+
+            vm.VIN = await this.ResolveOrInvalidAsync(vm.VIN, nameof(vm.VIN),
+                t => _context.Vehicles.Where(v => v.VIN == t).Select(v => v.VIN).FirstOrDefaultAsync()) ?? "";
+        }
+
         private async Task PopulateCustomerListAsync(string? selectedNo)
         {
             var customers = await _context.Customers
                 .OrderBy(c => c.CustomerNo)
-                .Select(c => new { c.CustomerNo, Display = c.CustomerNo + " - " + c.Name })
+                .Select(c => new { c.CustomerNo, c.Name })
                 .ToListAsync();
 
-            ViewBag.CustomerList = new SelectList(customers, "CustomerNo", "Display", selectedNo);
+            ViewBag.CustomerList = new SelectList(customers, "CustomerNo", "Name", selectedNo);
         }
 
         private async Task PopulateVehicleListAsync()
@@ -118,7 +132,7 @@ namespace CARDIS.Controllers
             var vehicles = await _context.Vehicles
                 .Where(v => v.Blocked != true)
                 .OrderBy(v => v.VIN)
-                .Select(v => new { v.VIN, Display = v.VIN + " - " + v.Model_No + " - " + v.Search_Description })
+                .Select(v => new { v.VIN, Display = v.Model_No + " - " + v.Search_Description })
                 .ToListAsync();
 
             ViewBag.VehicleList = new SelectList(vehicles, "VIN", "Display");

@@ -55,6 +55,30 @@ Webová aplikace typu dealer management system (DMS). ASP.NET Core MVC
   Controllers/Services). Pokud se přidává, použij vestavěné 
   `ILogger<T>` přes DI, žádný externí logovací framework.
 
+## Číselníková pole (našeptávač)
+Pole, za kterým je číselník, se nikdy nedělá jako `<select>`, ale jako
+textový input s našeptáváním z nativního `<datalist>`:
+```
+<input asp-for="Location_Code" class="form-control"
+       list="locationOptions" autocomplete="off" />
+<span asp-validation-for="Location_Code" class="text-danger"></span>
+```
+- Jeden `<datalist>` na číselník, vyrendrovaný v dané view jednou a
+  sdílený všemi poli, která z něj čtou (viz blok `cardLookups` na konci
+  karty). `value` je kód, který se do pole propíše, text option je popis
+  vedle něj – proto `SelectList` plní Value = kód a Text = samotný popis
+  (ne slepené „kód - popis“).
+- Žádná externí JS knihovna; stejný pattern, jaký má odjakživa PSČ na
+  kartě zákazníka.
+- Protože do pole jde napsat cokoli, **každý odeslaný kód se na serveru
+  kontroluje a normalizuje** přes `Controllers/LookupFields.cs`:
+  `this.ResolveOrInvalidAsync(...)` pro pole view modelu (chyba se
+  objeví u pole přes ModelState) a `LookupFields.ResolveAsync(...)` tam,
+  kde se akce vrací redirectem (řádky dokladu – chyba jde do
+  `TempData["PostError"]`). Zadané „item001“ se uloží jako „ITEM001“.
+- Výjimka: PSČ na kartě zákazníka/dodavatele se nevaliduje, protože
+  chybějící PSČ se z napsané hodnoty zakládá (`EnsurePostCodeExistsAsync`).
+
 ## Doklady (Purchase/Sales)
 Všechny doklady (Quote / Order / Invoice / Credit Memo, nákupní i 
 prodejní) jdou podle jedné předlohy – Purchase Order, viz 
