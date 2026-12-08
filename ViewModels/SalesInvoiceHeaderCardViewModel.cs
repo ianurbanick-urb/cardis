@@ -14,6 +14,7 @@ namespace CARDIS.ViewModels
         public string Document_No { get; set; } = "";
 
         public string? Order_No { get; set; }
+        public string? Quote_No { get; set; }
 
         public DateOnly? Posting_Date { get; set; }
         public string? Customer_No { get; set; }

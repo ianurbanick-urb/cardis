@@ -25,6 +25,7 @@ namespace CARDIS.Controllers
 
         private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
         {
+            "Quote" => NoSeriesRegisters.SalesQuote,
             "Order" => NoSeriesRegisters.SalesOrder,
             "Invoice" => NoSeriesRegisters.SalesInvoice,
             _ => null
@@ -102,6 +103,7 @@ namespace CARDIS.Controllers
                 Document_Type = header.Document_Type,
                 Document_No = header.Document_No,
                 Order_No = header.Order_No,
+                Quote_No = header.Quote_No,
                 Posting_Date = header.Posting_Date,
                 Customer_No = header.Customer_No,
                 General_Group_Code = header.General_Group_Code,
@@ -120,6 +122,16 @@ namespace CARDIS.Controllers
                     .FirstOrDefaultAsync();
 
                 ViewBag.ConvertedToInvoiceNo = convertedInvoice;
+            }
+
+            if (header.Document_Type == "Quote" && header.Status == "Converted")
+            {
+                var convertedOrder = await _context.SalesInvoiceHeaders
+                    .Where(h => h.Document_Type == "Order" && h.Quote_No == header.Document_No)
+                    .Select(h => h.Document_No)
+                    .FirstOrDefaultAsync();
+
+                ViewBag.ConvertedToOrderNo = convertedOrder;
             }
 
             vm.Lines = await _context.SalesInvoiceLines
@@ -311,6 +323,103 @@ namespace CARDIS.Controllers
 
             TempData["PostSuccess"] = $"Order {no} byl zkonvertován na Invoice {invoiceNo}.";
             return RedirectToAction("Card", new { documentType = "Invoice", no = invoiceNo });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ConvertToOrder(string documentType, string no)
+        {
+            var quote = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
+
+            if (quote == null)
+            {
+                return NotFound();
+            }
+
+            if (quote.Document_Type != "Quote")
+            {
+                TempData["PostError"] = "Na Order lze konvertovat jen doklad typu Quote.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            if (quote.Status == "Converted")
+            {
+                TempData["PostError"] = $"Quote {no} byl již zkonvertován na Order.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            var lines = await _context.SalesInvoiceLines
+                .Where(l => l.Document_Type == documentType && l.Document_No == no)
+                .OrderBy(l => l.Line_No)
+                .ToListAsync();
+
+            if (lines.Count == 0)
+            {
+                TempData["PostError"] = "Quote nemá žádné řádky.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            var orderNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.SalesOrder);
+
+            if (string.IsNullOrEmpty(orderNo))
+            {
+                TempData["PostError"] = "Nepodařilo se přidělit číslo dokladu (No. Series pro Sales Order není nastavena).";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+
+            try
+            {
+                _context.SalesInvoiceHeaders.Add(new SalesInvoiceHeader
+                {
+                    Document_Type = "Order",
+                    Document_No = orderNo,
+                    Quote_No = quote.Document_No,
+                    Posting_Date = quote.Posting_Date,
+                    Customer_No = quote.Customer_No,
+                    General_Group_Code = quote.General_Group_Code,
+                    VAT_Group_Code = quote.VAT_Group_Code,
+                    Currency_Code = quote.Currency_Code,
+                    Status = "Draft",
+                    Amount = quote.Amount,
+                    Amount_Including_VAT = quote.Amount_Including_VAT
+                });
+
+                foreach (var line in lines)
+                {
+                    _context.SalesInvoiceLines.Add(new SalesInvoiceLine
+                    {
+                        Document_Type = "Order",
+                        Document_No = orderNo,
+                        Line_No = line.Line_No,
+                        Type = line.Type,
+                        No_ = line.No_,
+                        Location_Code = line.Location_Code,
+                        Description = line.Description,
+                        Quantity = line.Quantity,
+                        Unit_Price = line.Unit_Price,
+                        Product_Group_Code = line.Product_Group_Code,
+                        Line_Amount = line.Line_Amount,
+                        VAT_Percent = line.VAT_Percent
+                    });
+                }
+
+                quote.Status = "Converted";
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch (Exception ex)
+            {
+                await transaction.RollbackAsync();
+                TempData["PostError"] = $"Konverze na Order selhala, transakce byla vrácena zpět: {ex.Message}";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            TempData["PostSuccess"] = $"Quote {no} byl zkonvertován na Order {orderNo}.";
+            return RedirectToAction("Card", new { documentType = "Order", no = orderNo });
         }
 
         [HttpPost]
