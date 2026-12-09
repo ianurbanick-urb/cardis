@@ -1,0 +1,28 @@
+@model IEnumerable<CARDIS.ViewModels.NavMenuGroupViewModel>
+
+@if (!Model.Any())
+{
+    <div class="cardis-menu-empty text-muted small">
+        Pro tuto roli není nastavené žádné menu.
+    </div>
+}
+
+@foreach (var group in Model)
+{
+    <div class="cardis-menu-group">
+        <div class="cardis-menu-group-title">@group.GroupName</div>
+        <ul class="cardis-menu-list">
+            @foreach (var item in group.Items)
+            {
+                <li>
+                    <a class="cardis-menu-link @(item.IsActive ? "active" : "")"
+                       asp-controller="@item.Controller" asp-action="@item.Action"
+                       asp-all-route-data="@item.RouteValues">
+                        <i class="bi @item.Icon"></i>
+                        <span>@item.Title</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    </div>
+}

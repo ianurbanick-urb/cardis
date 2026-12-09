@@ -19,6 +19,7 @@ namespace CARDIS.ViewModels
         public DateOnly? Posting_Date { get; set; }
         public DateOnly? Document_Date { get; set; }
         public DateOnly? Due_Date { get; set; }
+        public DateOnly? Promised_Delivery_Date { get; set; }
 
         public string? Customer_No { get; set; }
         public string? Sell_to_Customer_Name { get; set; }

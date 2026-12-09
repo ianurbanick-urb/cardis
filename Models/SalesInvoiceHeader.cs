@@ -22,6 +22,9 @@ namespace CARDIS.Models
         public DateOnly? Document_Date { get; set; }
         public DateOnly? Due_Date { get; set; }
 
+        /// <summary>When the customer was promised the goods - what the order is late against.</summary>
+        public DateOnly? Promised_Delivery_Date { get; set; }
+
         [StringLength(20)]
         public string? Customer_No { get; set; }
 

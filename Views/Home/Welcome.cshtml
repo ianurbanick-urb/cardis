@@ -1,0 +1,20 @@
+@model CARDIS.ViewModels.WelcomeViewModel
+
+@{
+    ViewData["Title"] = "Úvod";
+}
+
+<h1>Vítejte v CARDIS</h1>
+
+<p class="text-muted">
+    Pobočka @Model.BranchName.
+    @if (Model.RoleNames.Count > 0)
+    {
+        <text>Role: @string.Join(", ", Model.RoleNames).</text>
+    }
+</p>
+
+<p>
+    Pro tuto roli ještě není nastavená domovská stránka. Vlevo v menu máte stránky, které
+    role vidí; co která role vidí se nastavuje v Setup → Role a menu.
+</p>

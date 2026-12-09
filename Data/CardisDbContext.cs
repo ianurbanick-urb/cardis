@@ -52,6 +52,11 @@ namespace CARDIS.Data
         public DbSet<VendorPostingGroup> VendorPostingGroups { get; set; }
         public DbSet<PostedPurchaseInvoiceHeader> PostedPurchaseInvoiceHeaders { get; set; }
         public DbSet<PostedPurchaseInvoiceLine> PostedPurchaseInvoiceLines { get; set; }
+        public DbSet<Role> Roles { get; set; }
+        public DbSet<MenuItem> MenuItems { get; set; }
+        public DbSet<RoleMenuItem> RoleMenuItems { get; set; }
+        public DbSet<HomeWidget> HomeWidgets { get; set; }
+        public DbSet<RoleHomeWidget> RoleHomeWidgets { get; set; }
         public DbSet<PurchaseReceiptHeader> PurchaseReceiptHeaders { get; set; }
         public DbSet<PurchaseReceiptLine> PurchaseReceiptLines { get; set; }
         public DbSet<ServiceHeader> ServiceHeaders { get; set; }
@@ -585,6 +590,38 @@ namespace CARDIS.Data
                 .WithMany()
                 .HasForeignKey(l => l.Product_Group_Code)
                 .HasPrincipalKey(pg => pg.Code);
+
+            // The application frame: roles, the menu each role sees and the home widgets
+            // each role gets. All link tables are keyed by their pair.
+            modelBuilder.Entity<RoleMenuItem>()
+                .HasKey(r => new { r.Role_Code, r.Menu_Item_Code });
+
+            modelBuilder.Entity<RoleMenuItem>()
+                .HasOne(r => r.Role)
+                .WithMany()
+                .HasForeignKey(r => r.Role_Code)
+                .HasPrincipalKey(role => role.Code);
+
+            modelBuilder.Entity<RoleMenuItem>()
+                .HasOne(r => r.MenuItem)
+                .WithMany()
+                .HasForeignKey(r => r.Menu_Item_Code)
+                .HasPrincipalKey(m => m.Code);
+
+            modelBuilder.Entity<RoleHomeWidget>()
+                .HasKey(r => new { r.Role_Code, r.Widget_Code });
+
+            modelBuilder.Entity<RoleHomeWidget>()
+                .HasOne(r => r.Role)
+                .WithMany()
+                .HasForeignKey(r => r.Role_Code)
+                .HasPrincipalKey(role => role.Code);
+
+            modelBuilder.Entity<RoleHomeWidget>()
+                .HasOne(r => r.HomeWidget)
+                .WithMany()
+                .HasForeignKey(r => r.Widget_Code)
+                .HasPrincipalKey(w => w.Code);
 
             // The goods receipt: header keyed by Receipt_No, lines by (Receipt_No, Line_No),
             // the same shape the posted invoice pair uses.

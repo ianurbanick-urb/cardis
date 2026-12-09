@@ -29,3 +29,293 @@ body {
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
   text-align: start;
 }
+/* ===================================================================
+   Aplikační rámec: horní lišta + levé menu
+   =================================================================== */
+
+.cardis-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 1030;
+    background-color: #fff;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.cardis-topbar-inner {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding: .5rem 1rem;
+}
+
+.cardis-brand {
+    font-weight: 700;
+    font-size: 1.15rem;
+    letter-spacing: .04em;
+    color: #0d6efd;
+    text-decoration: none;
+}
+
+.cardis-brand:hover {
+    color: #0a58ca;
+}
+
+.cardis-search {
+    flex: 1 1 auto;
+    max-width: 420px;
+}
+
+.cardis-branch {
+    white-space: nowrap;
+    color: #6c757d;
+    font-size: .875rem;
+}
+
+.cardis-menu-toggle {
+    display: inline-flex;
+}
+
+@media (min-width: 992px) {
+    .cardis-menu-toggle {
+        display: none;
+    }
+}
+
+.cardis-shell {
+    display: flex;
+    align-items: flex-start;
+    min-height: calc(100vh - 56px);
+}
+
+.cardis-sidebar {
+    flex: 0 0 240px;
+    width: 240px;
+    padding: 1rem .5rem 2rem;
+    border-right: 1px solid #dee2e6;
+    background-color: #f8f9fa;
+    align-self: stretch;
+}
+
+.cardis-content {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 1.25rem 1.5rem 3rem;
+}
+
+@media (max-width: 991.98px) {
+    .cardis-shell {
+        flex-direction: column;
+    }
+
+    .cardis-sidebar {
+        flex: 1 1 auto;
+        width: 100%;
+        border-right: 0;
+        border-bottom: 1px solid #dee2e6;
+    }
+}
+
+.cardis-menu-group + .cardis-menu-group {
+    margin-top: 1rem;
+}
+
+.cardis-menu-group-title {
+    text-transform: uppercase;
+    font-size: .72rem;
+    letter-spacing: .08em;
+    color: #6c757d;
+    padding: 0 .75rem .25rem;
+}
+
+.cardis-menu-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.cardis-menu-link {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .35rem .75rem;
+    border-radius: .375rem;
+    color: #212529;
+    text-decoration: none;
+    font-size: .925rem;
+}
+
+.cardis-menu-link:hover {
+    background-color: #e9ecef;
+    color: #0d6efd;
+}
+
+.cardis-menu-link.active {
+    background-color: #0d6efd;
+    color: #fff;
+    font-weight: 600;
+}
+
+.cardis-menu-link i {
+    width: 1.1rem;
+    text-align: center;
+}
+
+.cardis-menu-empty {
+    padding: .5rem .75rem;
+}
+
+/* ===================================================================
+   Domovská stránka: navigace dnů, záložky, feed
+   =================================================================== */
+
+.cardis-day-nav {
+    display: flex;
+    align-items: center;
+    gap: .35rem;
+    margin-bottom: .75rem;
+}
+
+.cardis-day-label {
+    margin-left: .5rem;
+    font-size: 1.15rem;
+    font-weight: 600;
+}
+
+.cardis-tabs {
+    margin-bottom: 1rem;
+}
+
+.cardis-tabs .nav-link {
+    color: #495057;
+}
+
+.cardis-tabs .nav-link.cardis-tab-muted {
+    color: #adb5bd;
+}
+
+.cardis-loading {
+    opacity: .5;
+}
+
+.cardis-section-title {
+    font-weight: 600;
+    margin-bottom: .5rem;
+}
+
+.cardis-subsection + .cardis-subsection {
+    margin-top: 1rem;
+}
+
+.cardis-subsection-title {
+    font-size: .95rem;
+    font-weight: 600;
+    color: #495057;
+    margin-bottom: .25rem;
+}
+
+.cardis-overdue-strip {
+    border: 1px solid #f5c2c7;
+    background-color: #fff5f5;
+    border-left: 4px solid #dc3545;
+    border-radius: .375rem;
+    padding: .75rem 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.cardis-overdue-strip .cardis-section-title {
+    color: #b02a37;
+}
+
+.cardis-feed-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.cardis-feed-item {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding: .5rem 0;
+    border-bottom: 1px solid #e9ecef;
+}
+
+.cardis-feed-item:last-child {
+    border-bottom: 0;
+}
+
+.cardis-feed-icon {
+    flex: 0 0 1.75rem;
+    text-align: center;
+    font-size: 1.1rem;
+    color: #6c757d;
+}
+
+.cardis-feed-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.cardis-feed-title {
+    font-weight: 600;
+}
+
+.cardis-feed-meta {
+    color: #6c757d;
+    font-size: .85rem;
+}
+
+.cardis-status {
+    display: inline-block;
+    white-space: nowrap;
+    padding: .2rem .5rem;
+    border-radius: 1rem;
+    font-size: .78rem;
+    font-weight: 600;
+}
+
+.cardis-badge-ready {
+    background-color: #d1e7dd;
+    color: #0f5132;
+}
+
+.cardis-badge-waiting {
+    background-color: #fff3cd;
+    color: #664d03;
+}
+
+.cardis-badge-overdue {
+    background-color: #f8d7da;
+    color: #842029;
+}
+
+.cardis-badge-received {
+    background-color: #cfe2ff;
+    color: #084298;
+}
+
+.cardis-badge-muted {
+    background-color: #e9ecef;
+    color: #6c757d;
+}
+
+.cardis-empty {
+    color: #6c757d;
+    font-style: italic;
+}
+
+.cardis-stock-chip {
+    display: inline-block;
+    margin-right: .35rem;
+    padding: .1rem .45rem;
+    border-radius: .35rem;
+    background-color: #e9ecef;
+    font-size: .8rem;
+}
+
+.cardis-matrix th {
+    font-size: .78rem;
+    white-space: nowrap;
+}

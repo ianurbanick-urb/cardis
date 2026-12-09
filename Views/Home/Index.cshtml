@@ -1,8 +1,163 @@
-﻿@{
-    ViewData["Title"] = "Home Page";
+@model CARDIS.Services.HomeFeedResult
+
+@{
+    ViewData["Title"] = "Dnes";
 }
 
-<div class="text-center">
-    <h1 class="display-4">Welcome</h1>
-    <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p>
+<div class="cardis-home">
+    <div class="cardis-day-nav" data-date="@Model.Date.ToString("yyyy-MM-dd")">
+        <button class="btn btn-sm btn-outline-secondary" id="dayPrev" type="button" aria-label="Předchozí den">‹</button>
+        <button class="btn btn-sm btn-outline-secondary" id="dayToday" type="button">Dnes</button>
+        <button class="btn btn-sm btn-outline-secondary" id="dayNext" type="button" aria-label="Následující den">›</button>
+        <span class="cardis-day-label" id="dayLabel"></span>
+    </div>
+
+    <ul class="nav nav-tabs cardis-tabs" id="feedTabs">
+        <li class="nav-item">
+            <button class="nav-link active" type="button" data-category="Vse">
+                Vše <span class="badge rounded-pill text-bg-secondary" data-count="Vse">0</span>
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link" type="button" data-category="Nakup">
+                Nákup <span class="badge rounded-pill text-bg-secondary" data-count="Nakup">0</span>
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link" type="button" data-category="Prodej">
+                Prodej <span class="badge rounded-pill text-bg-secondary" data-count="Prodej">0</span>
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link" type="button" data-category="Servis">
+                Servis <span class="badge rounded-pill text-bg-secondary" data-count="Servis">0</span>
+            </button>
+        </li>
+    </ul>
+
+    <div id="feed">
+        @await Html.PartialAsync("_Feed", Model)
+    </div>
 </div>
+
+@section Scripts {
+    <script>
+        (function () {
+            var nav = document.querySelector('.cardis-day-nav');
+            var feed = document.getElementById('feed');
+
+            if (!nav || !feed) {
+                return;
+            }
+
+            var selectedDate = nav.dataset.date;
+            var selectedCategory = 'Vse';
+
+            var dayNames = ['nedělí', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'];
+            var dayNamesNominative = ['neděle', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'];
+
+            function parse(value) {
+                var parts = value.split('-');
+                return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+            }
+
+            function format(date) {
+                var month = String(date.getMonth() + 1).padStart(2, '0');
+                var day = String(date.getDate()).padStart(2, '0');
+                return date.getFullYear() + '-' + month + '-' + day;
+            }
+
+            function todayString() {
+                return format(new Date());
+            }
+
+            function relativeName(value) {
+                var today = parse(todayString());
+                var date = parse(value);
+                var diff = Math.round((date - today) / 86400000);
+
+                if (diff === 0) { return 'Dnes'; }
+                if (diff === -1) { return 'Včera'; }
+                if (diff === 1) { return 'Zítra'; }
+                return null;
+            }
+
+            function updateLabel() {
+                var date = parse(selectedDate);
+                var relative = relativeName(selectedDate);
+                var dayName = dayNamesNominative[date.getDay()];
+                var formatted = date.getDate() + '. ' + (date.getMonth() + 1) + '. ' + date.getFullYear();
+
+                document.getElementById('dayLabel').textContent =
+                    (relative ? relative + ' · ' : '') + dayName + ' ' + formatted;
+            }
+
+            function updateCounts() {
+                var counts = feed.querySelector('[data-counts]');
+
+                if (!counts) {
+                    return;
+                }
+
+                var parsed = JSON.parse(counts.dataset.counts);
+
+                document.querySelectorAll('#feedTabs [data-count]').forEach(function (badge) {
+                    badge.textContent = parsed[badge.dataset.count] || 0;
+                });
+
+                var available = JSON.parse(counts.dataset.available || '[]');
+
+                document.querySelectorAll('#feedTabs .nav-link').forEach(function (tab) {
+                    var category = tab.dataset.category;
+                    var isAvailable = category === 'Vse' || available.indexOf(category) >= 0;
+                    tab.classList.toggle('cardis-tab-muted', !isAvailable);
+                });
+            }
+
+            function load() {
+                var url = '/Home/Feed?date=' + encodeURIComponent(selectedDate) +
+                          '&category=' + encodeURIComponent(selectedCategory);
+
+                feed.classList.add('cardis-loading');
+
+                fetch(url, { headers: { 'X-Requested-With': 'fetch' } })
+                    .then(function (response) { return response.text(); })
+                    .then(function (html) {
+                        feed.innerHTML = html;
+                        feed.classList.remove('cardis-loading');
+                        updateCounts();
+                    });
+            }
+
+            function shift(days) {
+                var date = parse(selectedDate);
+                date.setDate(date.getDate() + days);
+                selectedDate = format(date);
+                updateLabel();
+                load();
+            }
+
+            document.getElementById('dayPrev').addEventListener('click', function () { shift(-1); });
+            document.getElementById('dayNext').addEventListener('click', function () { shift(1); });
+            document.getElementById('dayToday').addEventListener('click', function () {
+                selectedDate = todayString();
+                updateLabel();
+                load();
+            });
+
+            document.querySelectorAll('#feedTabs .nav-link').forEach(function (tab) {
+                tab.addEventListener('click', function () {
+                    document.querySelectorAll('#feedTabs .nav-link').forEach(function (other) {
+                        other.classList.remove('active');
+                    });
+                    tab.classList.add('active');
+                    selectedCategory = tab.dataset.category;
+                    load();
+                });
+            });
+
+            updateLabel();
+            updateCounts();
+        })();
+    </script>
+}

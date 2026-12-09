@@ -1,0 +1,109 @@
+@model CARDIS.ViewModels.PartSearchViewModel
+
+@{
+    ViewData["Title"] = "Hledat díl";
+}
+
+<h1>Hledat díl</h1>
+
+<form asp-controller="Parts" asp-action="Search" method="get" class="mb-3">
+    <div class="input-group" style="max-width: 540px;">
+        <input name="q" class="form-control" value="@Model.Query" placeholder="Kód nebo popis dílu, číslo dokladu" autofocus />
+        <button type="submit" class="btn btn-primary">Hledat</button>
+    </div>
+</form>
+
+@if (!string.IsNullOrWhiteSpace(Model.Query))
+{
+    @if (Model.Documents.Count > 0)
+    {
+        <div class="card mb-3">
+            <div class="card-header"><strong>Doklady</strong></div>
+            <div class="card-body">
+                <table class="table table-sm table-striped align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Druh</th>
+                            <th>Typ</th>
+                            <th>Číslo</th>
+                            <th>Popis</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var document in Model.Documents)
+                        {
+                            <tr>
+                                <td>@document.Kind</td>
+                                <td>@document.DocumentType</td>
+                                <td>@document.No</td>
+                                <td>@document.Description</td>
+                                <td><a class="btn btn-sm btn-outline-primary" href="@document.Url">Otevřít</a></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    <div class="card">
+        <div class="card-header"><strong>Díly</strong></div>
+        <div class="card-body">
+            @if (Model.Results.Count == 0)
+            {
+                <p class="cardis-empty mb-0">Nic nenalezeno</p>
+            }
+            else
+            {
+                <table class="table table-striped align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Kód</th>
+                            <th>Popis</th>
+                            <th>Product Group</th>
+                            <th>MJ</th>
+                            <th>Sklad po lokacích</th>
+                            <th>Celkem</th>
+                            <th>Na objednávkách</th>
+                            <th>Nejbližší termín</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in Model.Results)
+                        {
+                            <tr>
+                                <td>
+                                    @row.Code
+                                    @if (row.Blocked)
+                                    {
+                                        <span class="cardis-status cardis-badge-overdue">blokováno</span>
+                                    }
+                                </td>
+                                <td>@row.Description</td>
+                                <td>@row.Product_Group</td>
+                                <td>@row.Unit_of_Measure</td>
+                                <td>
+                                    @if (row.Stock.Count == 0)
+                                    {
+                                        <span class="text-muted">bez zásoby</span>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var stock in row.Stock)
+                                        {
+                                            <span class="cardis-stock-chip">@stock.Location_Code: @stock.Quantity.ToString("0.##")</span>
+                                        }
+                                    }
+                                </td>
+                                <td>@row.TotalStock.ToString("0.##")</td>
+                                <td>@row.OnOrderQuantity.ToString("0.##")</td>
+                                <td>@(row.NextExpectedDate.HasValue ? row.NextExpectedDate.Value.ToString("dd.MM.yyyy") : "")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}

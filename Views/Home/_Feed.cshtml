@@ -1,0 +1,86 @@
+@model CARDIS.Services.HomeFeedResult
+@using CARDIS.Services
+
+@functions {
+    static string BadgeClass(HomeStatusKind kind) => kind switch
+    {
+        HomeStatusKind.Ready => "cardis-badge-ready",
+        HomeStatusKind.Waiting => "cardis-badge-waiting",
+        HomeStatusKind.Overdue => "cardis-badge-overdue",
+        HomeStatusKind.Received => "cardis-badge-received",
+        _ => "cardis-badge-muted"
+    };
+}
+
+@{
+    var countsJson = System.Text.Json.JsonSerializer.Serialize(Model.Counts);
+    var availableJson = System.Text.Json.JsonSerializer.Serialize(Model.AvailableCategories);
+}
+
+<div data-counts="@countsJson" data-available="@availableJson" hidden></div>
+
+@if (Model.Overdue.Count > 0)
+{
+    <div class="cardis-overdue-strip">
+        <div class="cardis-section-title">
+            <i class="bi bi-exclamation-triangle-fill"></i>
+            Po termínu <span class="badge rounded-pill text-bg-danger">@Model.Overdue.Count</span>
+        </div>
+
+        <ul class="cardis-feed-list">
+            @foreach (var item in Model.Overdue)
+            {
+                <li class="cardis-feed-item">
+                    <span class="cardis-feed-icon"><i class="bi @item.Icon"></i></span>
+                    <span class="cardis-feed-text">
+                        <span class="cardis-feed-title">@item.Title</span>
+                        <span class="cardis-feed-meta">@item.Meta</span>
+                    </span>
+                    <span class="cardis-status @BadgeClass(item.StatusKind)">@item.StatusText</span>
+                    @if (!string.IsNullOrEmpty(item.ActionUrl))
+                    {
+                        <a class="btn btn-sm btn-outline-danger" href="@item.ActionUrl">@item.ActionText</a>
+                    }
+                </li>
+            }
+        </ul>
+    </div>
+}
+
+<div class="cardis-section">
+    <div class="cardis-section-title">Na vybraný den</div>
+
+    @if (Model.Sections.Count == 0)
+    {
+        <p class="cardis-empty">Nic nečeká</p>
+    }
+    else
+    {
+        foreach (var block in Model.Sections)
+        {
+            <div class="cardis-subsection">
+                <div class="cardis-subsection-title">
+                    @block.Title <span class="badge rounded-pill text-bg-secondary">@block.Items.Count</span>
+                </div>
+
+                <ul class="cardis-feed-list">
+                    @foreach (var item in block.Items)
+                    {
+                        <li class="cardis-feed-item">
+                            <span class="cardis-feed-icon"><i class="bi @item.Icon"></i></span>
+                            <span class="cardis-feed-text">
+                                <span class="cardis-feed-title">@item.Title</span>
+                                <span class="cardis-feed-meta">@item.Meta</span>
+                            </span>
+                            <span class="cardis-status @BadgeClass(item.StatusKind)">@item.StatusText</span>
+                            @if (!string.IsNullOrEmpty(item.ActionUrl))
+                            {
+                                <a class="btn btn-sm btn-outline-primary" href="@item.ActionUrl">@item.ActionText</a>
+                            }
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+    }
+</div>

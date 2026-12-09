@@ -1,0 +1,73 @@
+@model IEnumerable<CARDIS.ViewModels.GoodsReceiptRowViewModel>
+
+@{
+    ViewData["Title"] = "Příjem zboží";
+    var today = DateOnly.FromDateTime(DateTime.Today);
+}
+
+<h1>Příjem zboží</h1>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger">@postError</div>
+}
+
+@if (TempData["PostSuccess"] is string postSuccess)
+{
+    <div class="alert alert-success">@postSuccess</div>
+}
+
+<p class="text-muted">
+    Nákupní objednávky, na kterých zbývá přijmout zboží. Příjem zapíše zboží na sklad;
+    do účetnictví se nic nezapisuje, to udělá až faktura dodavatele.
+</p>
+
+@if (!Model.Any())
+{
+    <p class="cardis-empty">Nic nečeká</p>
+}
+else
+{
+    <table class="table table-striped align-middle">
+        <thead>
+            <tr>
+                <th>Objednávka</th>
+                <th>Dodavatel</th>
+                <th>Lokace</th>
+                <th>Stav</th>
+                <th>Řádků</th>
+                <th>K příjmu</th>
+                <th>Termín</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var row in Model)
+            {
+                <tr>
+                    <td>
+                        <a asp-controller="PurchaseHeaders" asp-action="Card"
+                           asp-route-documentType="Order" asp-route-no="@row.Order_No">@row.Order_No</a>
+                    </td>
+                    <td>@row.Buy_from_Vendor_No @row.Buy_from_Vendor_Name</td>
+                    <td>@row.Location_Code</td>
+                    <td>@row.Status</td>
+                    <td>@row.Line_Count</td>
+                    <td>@row.Outstanding_Quantity.ToString("0.##")</td>
+                    <td>
+                        @if (row.Expected_Receipt_Date.HasValue)
+                        {
+                            <span class="@(row.Expected_Receipt_Date.Value < today ? "text-danger fw-semibold" : "")">
+                                @row.Expected_Receipt_Date.Value.ToString("dd.MM.yyyy")
+                            </span>
+                        }
+                    </td>
+                    <td>
+                        <a class="btn btn-sm btn-primary" asp-controller="PurchaseHeaders" asp-action="Receive"
+                           asp-route-no="@row.Order_No">Přijmout</a>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}

@@ -109,6 +109,7 @@ namespace CARDIS.Controllers
                 Posting_Date = header.Posting_Date,
                 Document_Date = header.Document_Date,
                 Due_Date = header.Due_Date,
+                Promised_Delivery_Date = header.Promised_Delivery_Date,
                 Customer_No = header.Customer_No,
                 Sell_to_Customer_Name = header.Sell_to_Customer_Name,
                 General_Group_Code = header.General_Group_Code,
@@ -217,6 +218,7 @@ namespace CARDIS.Controllers
             existing.Posting_Date = vm.Posting_Date;
             existing.Document_Date = vm.Document_Date;
             existing.Due_Date = vm.Due_Date;
+            existing.Promised_Delivery_Date = vm.Promised_Delivery_Date;
             existing.Customer_No = vm.Customer_No;
             existing.Sell_to_Customer_Name = vm.Sell_to_Customer_Name;
             existing.General_Group_Code = vm.General_Group_Code;
@@ -303,6 +305,7 @@ namespace CARDIS.Controllers
                     Posting_Date = order.Posting_Date,
                     Document_Date = order.Document_Date,
                     Due_Date = order.Due_Date,
+                    Promised_Delivery_Date = order.Promised_Delivery_Date,
                     Customer_No = order.Customer_No,
                     Sell_to_Customer_Name = order.Sell_to_Customer_Name,
                     General_Group_Code = order.General_Group_Code,
@@ -408,6 +411,7 @@ namespace CARDIS.Controllers
                     Posting_Date = quote.Posting_Date,
                     Document_Date = quote.Document_Date,
                     Due_Date = quote.Due_Date,
+                    Promised_Delivery_Date = quote.Promised_Delivery_Date,
                     Customer_No = quote.Customer_No,
                     Sell_to_Customer_Name = quote.Sell_to_Customer_Name,
                     General_Group_Code = quote.General_Group_Code,

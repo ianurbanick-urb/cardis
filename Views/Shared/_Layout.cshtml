@@ -1,104 +1,89 @@
-﻿<!DOCTYPE html>
-<html lang="en">
+@using CARDIS.Models
+@using CARDIS.Services
+@inject ICurrentRoleService CurrentRoleService
+@inject CARDIS.Data.CardisDbContext DbContext
+
+@{
+    // The frame: a vertical menu on the left built from Role_Menu_Item, and a top bar with
+    // the global search, the branch and - until there is a login - a role switch.
+    var roleCodes = CurrentRoleService.GetRoleCodes();
+    var currentRoleCode = roleCodes.FirstOrDefault() ?? "";
+    var allRoles = DbContext.Roles.OrderBy(role => role.Code).ToList();
+    var currentRole = allRoles.FirstOrDefault(role => role.Code == currentRoleCode);
+    var returnUrl = Context.Request.Path + Context.Request.QueryString;
+}
+
+<!DOCTYPE html>
+<html lang="cs">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] - CARDIS</title>
     <script type="importmap"></script>
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/lib/bootstrap-icons/font/bootstrap-icons.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/CARDIS.styles.css" asp-append-version="true" />
 </head>
 <body>
-    <header>
-        <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow mb-3">
-            <div class="container-fluid">
-                <a class="navbar-brand" asp-area="" asp-controller="Home" asp-action="Index">CARDIS</a>
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
-                        aria-expanded="false" aria-label="Toggle navigation">
-                    <span class="navbar-toggler-icon"></span>
-                </button>
-                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
-                    <ul class="navbar-nav flex-grow-1">
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="Home" asp-action="Index">Home</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="Home" asp-action="Privacy">Privacy</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="Customers" asp-action="Index">Customers</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="Vehicles" asp-action="Index">Vehicles</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="Vendors" asp-action="Index">Vendors</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="PurchaseHeaders" asp-action="Index" asp-route-documentType="Quote">Purchase Quotes</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="PurchaseHeaders" asp-action="Index" asp-route-documentType="Order">Purchase Orders</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="PurchaseHeaders" asp-action="Index" asp-route-documentType="Invoice">Purchase Invoices</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="PurchaseHeaders" asp-action="Index" asp-route-documentType="Credit Memo">Purchase Credit Memos</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="PurchaseReceipts" asp-action="Index">Purchase Receipts</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="VehiclePurchase" asp-action="New">Vehicle Purchase</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="SalesInvoiceHeaders" asp-action="Index" asp-route-documentType="Quote">Sales Quotes</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="SalesInvoiceHeaders" asp-action="Index" asp-route-documentType="Order">Sales Orders</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="SalesInvoiceHeaders" asp-action="Index" asp-route-documentType="Invoice">Sales Invoices</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="SalesInvoiceHeaders" asp-action="Index" asp-route-documentType="Credit Memo">Sales Credit Memos</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="VehicleSales" asp-action="New">Vehicle Sales</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="ServiceHeaders" asp-action="Index" asp-route-documentType="Quote">Service Quotes</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="ServiceHeaders" asp-action="Index" asp-route-documentType="Order">Service Orders</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="ServiceHeaders" asp-action="Index" asp-route-documentType="Invoice">Service Invoices</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="ServiceHeaders" asp-action="Index" asp-route-documentType="Credit Memo">Service Credit Memos</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="Setup" asp-action="Index">Setup</a>
-                        </li>
-                    </ul>
+    <header class="cardis-topbar">
+        <div class="cardis-topbar-inner">
+            <a class="cardis-brand" asp-controller="Home" asp-action="Index">CARDIS</a>
+
+            <button class="btn btn-sm btn-outline-secondary cardis-menu-toggle" type="button"
+                    data-bs-toggle="collapse" data-bs-target="#cardisSidebar"
+                    aria-controls="cardisSidebar" aria-expanded="false" aria-label="Menu">
+                <i class="bi bi-list"></i>
+            </button>
+
+            <form class="cardis-search" asp-controller="Parts" asp-action="Search" method="get" role="search">
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input class="form-control" type="search" name="q" value="@Context.Request.Query["q"]"
+                           placeholder="Číslo dokladu nebo kód dílu" aria-label="Hledat" />
                 </div>
+            </form>
+
+            <span class="cardis-branch" title="Pobočka / lokace">
+                <i class="bi bi-geo-alt"></i>
+                @BranchDefaults.Name (@BranchDefaults.LocationCode)
+            </span>
+
+            <div class="dropdown cardis-role">
+                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button"
+                        data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="bi bi-person-badge"></i>
+                    @(currentRole?.Description ?? currentRoleCode)
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    <li><h6 class="dropdown-header">Role (jen pro vývoj)</h6></li>
+                    @foreach (var role in allRoles)
+                    {
+                        <li>
+                            <form asp-controller="DevRole" asp-action="Switch" method="post">
+                                <input type="hidden" name="roleCode" value="@role.Code" />
+                                <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                <button type="submit" class="dropdown-item @(role.Code == currentRoleCode ? "active" : "")">
+                                    @role.Description <span class="text-muted small">@role.Code</span>
+                                </button>
+                            </form>
+                        </li>
+                    }
+                </ul>
             </div>
-        </nav>
+        </div>
     </header>
-    <div class="container">
-        <main role="main" class="pb-3">
+
+    <div class="cardis-shell">
+        <nav id="cardisSidebar" class="cardis-sidebar collapse d-lg-block">
+            @await Component.InvokeAsync("NavMenu")
+        </nav>
+
+        <main role="main" class="cardis-content">
             @RenderBody()
         </main>
     </div>
 
-    <footer class="border-top footer text-muted">
-        <div class="container">
-            &copy; 2026 - CARDIS - <a asp-area="" asp-controller="Home" asp-action="Privacy">Privacy</a>
-        </div>
-    </footer>
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>

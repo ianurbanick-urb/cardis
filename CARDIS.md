@@ -162,8 +162,47 @@ Fyzický příjem je oddělený od faktury dodavatele (skript 013):
   Index + Card). **Storno příjmu zatím není implementované.** 
 - No. Series: registr `PURCH_RECEIPT` → řada `PR-PRAHA-001`. 
 
+## Rámec aplikace, role a domovská stránka
+- Rám je v `Views/Shared/_Layout.cshtml`: horní lišta (globální 
+  hledání → `Parts/Search`, pobočka z konstant `BranchDefaults`, 
+  přepínač role) a svislé menu vlevo. Na úzké obrazovce se menu 
+  sbalí pod tlačítko (Bootstrap collapse). 
+- Menu staví `NavMenuViewComponent` z tabulek `Menu_Item` a 
+  `Role_Menu_Item` pro role aktuálního uživatele – menu je 
+  **sjednocení** položek všech jeho rolí, seskupené podle 
+  `Group_Name` a řazené podle `Sort_Order`. Aktivní položka se 
+  pozná podle controlleru, akce a `documentType`. 
+- Novou stránku do menu přidáš řádkem v `Menu_Item` 
+  (`Route_Values` nese dodatečná route data, `Icon` třídu 
+  Bootstrap Icons) a zaškrtnutím v Setup → **Role a menu**. 
+  Ikony jsou lokální (`wwwroot/lib/bootstrap-icons`), ne z CDN. 
+- Role: zatím není přihlášení. `ICurrentRoleService` vrací seznam 
+  kódů rolí; implementace `CookieCurrentRoleService` je bere 
+  z vývojářského cookie `cardis_dev_roles` (bez cookie = `ADMIN`), 
+  který nastavuje `DevRoleController.Switch`. Přihlášení vymění 
+  jen implementaci, zbytek aplikace se nemění. 
+- Domovská stránka: `Home/Index` poskládá feed z widgetů, které 
+  má role v `Role_Home_Widget` (teď jen `PARTS_SALES`); role bez 
+  widgetů dostane `Home/Welcome`. Jeden widget = jedna třída 
+  `IHomeWidget` (`Code`, `Category`, `GetItemsAsync(date)`) 
+  registrovaná v Program.cs pod kódem z `Home_Widget`. 
+- Položky s `IsOverdue` jdou do červeného pruhu „Po termínu“, ten 
+  je nezávislý na vybraném dnu; ostatní do sekce „Na vybraný den“. 
+  Stavové položky (K vydání, Čeká na zboží) se ukazují jen pro 
+  dnešek, datumové (`Expected_Receipt_Date`, 
+  `Promised_Delivery_Date`, datum příjmu) pro vybraný den. 
+- Přepínání dnů i záložek načítá `Home/Feed?date=&category=` 
+  (partial `_Feed`) přes fetch, bez reloadu stránky. Dotazy 
+  agregují v SQL; prodejní widgety sdílí `SalesOpenLineProvider`, 
+  aby se krytí skladem počítalo jednou za request. 
+- Podpůrné stránky: `Parts/Search` („Hledat díl“ – zásoba po 
+  lokacích, množství na objednávkách, nejbližší termín, a navíc 
+  doklady podle čísla) a `GoodsReceipt/Index` („Příjem zboží“ – 
+  otevřené nákupní objednávky k příjmu). 
+
 ## Práce s DB
-- Ruční SQL skripty jsou v `Database/Migrations/NNN_*.sql`, každý 
+- Ruční SQL skripty jsou v `Database/Migrations/NNN_*.sql`, pouštěj 
+  je `sqlcmd ... -f 65001` (jsou v UTF-8 a obsahují diakritiku), každý 
   začíná `USE [CARDIS_test]; GO` (pro jinou databázi se ta řádka 
   přepíše), je idempotentní a jen zakládá/rozšiřuje – nic nemaže.
 - Migrace přes `dotnet ef migrations add <Nazev>`
