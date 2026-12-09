@@ -3,6 +3,9 @@
 @{
     ViewData["Title"] = "No. Series Setup";
     var noSeriesList = (IEnumerable<CARDIS.Models.NumberSeries>)ViewBag.NoSeriesList;
+    var places = (List<CARDIS.ViewModels.NoSeriesPlaceViewModel>)ViewBag.Places;
+    var selectedBranch = (string?)ViewBag.SelectedBranch;
+    var selectedLocation = (string?)ViewBag.SelectedLocation;
 }
 
 <h1>No. Series Setup</h1>
@@ -12,6 +15,28 @@
         Manage No. Series
     </a>
 </p>
+
+@* A document number says where the document was made, so the series are set up per
+   branch and location. One place at a time, to keep the page readable. *@
+<form method="get" class="row g-2 align-items-end mb-4">
+    <div class="col-auto">
+        <label class="form-label" for="place">Pobočka a lokace</label>
+        <select class="form-select form-select-sm" id="place" name="place"
+                onchange="const parts = this.value.split('|');
+                          this.form.branch.value = parts[0];
+                          this.form.location.value = parts[1];
+                          this.form.submit();">
+            @foreach (var place in places)
+            {
+                var value = $"{place.BranchCode}|{place.LocationCode}";
+                var isSelected = place.BranchCode == selectedBranch && place.LocationCode == selectedLocation;
+                <option value="@value" selected="@isSelected">@place.BranchCode / @place.LocationCode</option>
+            }
+        </select>
+    </div>
+    <input type="hidden" name="branch" value="@selectedBranch" />
+    <input type="hidden" name="location" value="@selectedLocation" />
+</form>
 
 @foreach (var group in Model)
 {
@@ -32,6 +57,8 @@
                     <td>
                         <form asp-controller="NoSeriesSetup" asp-action="Update" method="post" class="d-flex gap-2">
                             <input type="hidden" name="registerCode" value="@row.RegisterCode" />
+                            <input type="hidden" name="branch" value="@selectedBranch" />
+                            <input type="hidden" name="location" value="@selectedLocation" />
 
                             <select name="noSeriesCode" class="form-control form-control-sm">
                                 <option value="">-- none --</option>

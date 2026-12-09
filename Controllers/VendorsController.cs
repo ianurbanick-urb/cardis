@@ -14,11 +14,15 @@ namespace CARDIS.Controllers
     {
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
+        private readonly ICurrentUserService _currentUser;
 
-        public VendorsController(CardisDbContext context, NumberSeriesService numberSeriesService)
+        public VendorsController(
+            CardisDbContext context, NumberSeriesService numberSeriesService,
+            ICurrentUserService currentUser)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
+            _currentUser = currentUser;
         }
 
         public async Task<IActionResult> Index()
@@ -33,7 +37,8 @@ namespace CARDIS.Controllers
         [HasPermission(Permissions.VendorsEdit)]
         public async Task<IActionResult> New()
         {
-            var vendorNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.Vendor);
+            var (vendorNo, _) = await _numberSeriesService.GetNextNoAsync(
+                NoSeriesRegisters.Vendor, _currentUser.BranchCode, _currentUser.GetDefaultLocationCode());
 
             if (string.IsNullOrEmpty(vendorNo))
             {

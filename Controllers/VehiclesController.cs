@@ -1,3 +1,4 @@
+using CARDIS.Services;
 using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
@@ -12,10 +13,14 @@ namespace CARDIS.Controllers
     public class VehiclesController : Controller
     {
         private readonly CardisDbContext _context;
+        private readonly ICurrentUserService _currentUser;
 
-        public VehiclesController(CardisDbContext context)
+        public VehiclesController(
+            CardisDbContext context,
+            ICurrentUserService currentUser)
         {
             _context = context;
+            _currentUser = currentUser;
         }
 
         public async Task<IActionResult> Index()
@@ -278,9 +283,17 @@ namespace CARDIS.Controllers
             ViewBag.VendorList = new SelectList(vendors, "No_", "Name", selectedNo);
         }
 
+        /// <summary>
+        /// Only the locations the user may work with: a line cannot be moved to a warehouse
+        /// they have no business in. The header's own location is kept in the list even if it
+        /// is not theirs, so an existing document still shows where it belongs.
+        /// </summary>
         private async Task PopulateLocationListAsync(string? selectedCode)
         {
+            var allowed = _currentUser.GetLocationCodes().ToList();
+
             var locations = await _context.Locations
+                .Where(l => allowed.Contains(l.Code) || l.Code == selectedCode)
                 .OrderBy(l => l.Code)
                 .Select(l => new { l.Code, l.Description })
                 .ToListAsync();

@@ -1,3 +1,4 @@
+using CARDIS.Services;
 using CARDIS.Authorization;
 using CARDIS.Data;
 using CARDIS.Models;
@@ -15,10 +16,14 @@ namespace CARDIS.Controllers
     public class PurchaseReceiptsController : Controller
     {
         private readonly CardisDbContext _context;
+        private readonly ICurrentUserService _currentUser;
 
-        public PurchaseReceiptsController(CardisDbContext context)
+        public PurchaseReceiptsController(
+            CardisDbContext context,
+            ICurrentUserService currentUser)
         {
             _context = context;
+            _currentUser = currentUser;
         }
 
         public async Task<IActionResult> Index(string? vendorNo = null)

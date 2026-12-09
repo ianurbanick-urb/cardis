@@ -148,10 +148,16 @@
                     </div>
                 }
 
+                @* Branch and location are decided when the document is created - the number
+                   it carries came from them - so the card only shows them. *@
+                <div class="col-md-3">
+                    <label class="form-label">Branch</label>
+                    <input asp-for="Branch_ID" class="form-control" readonly />
+                </div>
+
                 <div class="col-md-3">
                     <label class="form-label">Location</label>
-                    <input asp-for="Location_Code" class="form-control" list="locationOptions" autocomplete="off" />
-                    <span asp-validation-for="Location_Code" class="text-danger"></span>
+                    <input asp-for="Location_Code" class="form-control" readonly />
                 </div>
             </div>
 

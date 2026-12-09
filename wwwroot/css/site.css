@@ -455,3 +455,9 @@ body {
     background: #fff;
     z-index: 1;
 }
+
+/* Stock at a location the user cannot work in: shown, but visibly not theirs. */
+.cardis-stock-chip-other {
+    opacity: 0.6;
+    border-style: dashed;
+}

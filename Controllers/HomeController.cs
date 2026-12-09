@@ -12,15 +12,18 @@ namespace CARDIS.Controllers
     {
         private readonly CardisDbContext _context;
         private readonly ICurrentRoleService _currentRoleService;
+        private readonly ICurrentUserService _currentUser;
         private readonly HomeFeedService _homeFeedService;
 
         public HomeController(
             CardisDbContext context,
             ICurrentRoleService currentRoleService,
+            ICurrentUserService currentUser,
             HomeFeedService homeFeedService)
         {
             _context = context;
             _currentRoleService = currentRoleService;
+            _currentUser = currentUser;
             _homeFeedService = homeFeedService;
         }
 
@@ -77,7 +80,7 @@ namespace CARDIS.Controllers
                 RoleNames = roles.Count == 0
                     ? roleCodes
                     : roles.Select(role => role.Description ?? role.Code).ToList(),
-                BranchName = BranchDefaults.Name
+                BranchName = _currentUser.BranchCode
             };
         }
     }

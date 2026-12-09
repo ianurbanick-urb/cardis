@@ -31,11 +31,13 @@ namespace CARDIS.Services
     public class SalesOpenLineProvider
     {
         private readonly CardisDbContext _context;
+        private readonly ICurrentUserService _currentUser;
         private List<SalesOpenLine>? _cache;
 
-        public SalesOpenLineProvider(CardisDbContext context)
+        public SalesOpenLineProvider(CardisDbContext context, ICurrentUserService currentUser)
         {
             _context = context;
+            _currentUser = currentUser;
         }
 
         public async Task<IReadOnlyList<SalesOpenLine>> GetAsync()
@@ -44,6 +46,8 @@ namespace CARDIS.Services
             {
                 return _cache;
             }
+
+            var locations = _currentUser.GetLocationCodes();
 
             var lines = await (
                 from line in _context.SalesInvoiceLines
@@ -56,6 +60,8 @@ namespace CARDIS.Services
                       && line.Type == "Item"
                       && header.Status != "Converted"
                       && (line.Quantity ?? 0m) > 0m
+                      // Only what the user could pick and ship themselves.
+                      && locations.Contains(line.Location_Code ?? header.Location_Code)
                 orderby header.Promised_Delivery_Date, line.Document_No, line.Line_No
                 select new
                 {
@@ -106,7 +112,7 @@ namespace CARDIS.Services
             foreach (var line in lines)
             {
                 var locationCode = string.IsNullOrWhiteSpace(line.LocationCode)
-                    ? BranchDefaults.LocationCode
+                    ? _currentUser.GetDefaultLocationCode() ?? ""
                     : line.LocationCode;
 
                 var key = (line.No_ ?? "", locationCode);

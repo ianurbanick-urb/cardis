@@ -14,13 +14,17 @@ namespace CARDIS.Controllers
     {
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
+        private readonly ICurrentUserService _currentUser;
 
         public CustomersController(
+            
             CardisDbContext context,
-            NumberSeriesService numberSeriesService)
+            NumberSeriesService numberSeriesService,
+            ICurrentUserService currentUser)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
+            _currentUser = currentUser;
         }
 
         public async Task<IActionResult> Index()
@@ -34,7 +38,8 @@ namespace CARDIS.Controllers
         [HasPermission(Permissions.CustomersEdit)]
         public async Task<IActionResult> New()
         {
-            var customerNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.Customer) ?? "";
+            var (customerNo, _) = await _numberSeriesService.GetNextNoAsync(
+                NoSeriesRegisters.Customer, _currentUser.BranchCode, _currentUser.GetDefaultLocationCode());
 
             var tenantId = Guid.NewGuid();
 

@@ -1,3 +1,4 @@
+using CARDIS.Services;
 using CARDIS.Models;
 using CARDIS.Authorization;
 using CARDIS.Data;
@@ -15,10 +16,14 @@ namespace CARDIS.Controllers
     public class GoodsReceiptController : Controller
     {
         private readonly CardisDbContext _context;
+        private readonly ICurrentUserService _currentUser;
 
-        public GoodsReceiptController(CardisDbContext context)
+        public GoodsReceiptController(
+            CardisDbContext context,
+            ICurrentUserService currentUser)
         {
             _context = context;
+            _currentUser = currentUser;
         }
 
         public async Task<IActionResult> Index()
@@ -35,6 +40,9 @@ namespace CARDIS.Controllers
                       && line.Type == "Item"
                       && item.Item_Type == "Inventory"
                       && (line.Quantity ?? 0m) - (line.Quantity_Received ?? 0m) > 0m
+                      // Receiving happens at a location, so the queue only lists the ones
+                      // this user may receive into.
+                      && _currentUser.GetLocationCodes().Contains(header.Location_Code)
                 group new { line, header } by new
                 {
                     line.Document_No,

@@ -38,5 +38,9 @@ namespace CARDIS.Models
 
         [StringLength(50)]
         public string? Posted_By { get; set; }
+
+        /// <summary>The branch the document belongs to - the code, e.g. PRAHA.</summary>
+        [StringLength(10)]
+        public string? Branch_ID { get; set; }
     }
 }

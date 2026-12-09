@@ -1,0 +1,35 @@
+@model CARDIS.ViewModels.NewDocumentViewModel
+@{
+    ViewData["Title"] = $"Nový doklad: {Model.Caption}";
+}
+
+<h1 class="h3">Nový doklad: @Model.Caption</h1>
+
+<p class="text-muted">
+    Vyberte lokaci, ve které doklad vzniká. Určuje číselnou řadu a po založení ji už nelze
+    změnit.
+</p>
+
+<form asp-controller="@Model.Controller" asp-action="New" method="post" style="max-width: 420px;">
+    <input type="hidden" name="documentType" value="@Model.DocumentType" />
+
+    <div class="mb-3">
+        <label class="form-label">Pobočka</label>
+        <input class="form-control" value="@Model.BranchCode" readonly />
+        <div class="form-text">Pobočka je daná uživatelem a nejde ji změnit.</div>
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label" for="locationCode">Lokace</label>
+        <select class="form-select" id="locationCode" name="locationCode">
+            @foreach (var location in Model.Locations)
+            {
+                <option value="@location" selected="@(location == Model.SelectedLocation)">@location</option>
+            }
+        </select>
+    </div>
+
+    <button type="submit" class="btn btn-primary">Založit doklad</button>
+    <a class="btn btn-secondary" asp-controller="@Model.Controller" asp-action="Index"
+       asp-route-documentType="@Model.DocumentType">Zpět na seznam</a>
+</form>

@@ -74,5 +74,9 @@ namespace CARDIS.Models
         public string? VAT_Group_Code { get; set; }
 
         public VatGroup? VatGroup { get; set; }
+
+        /// <summary>The branch the document belongs to - the code, e.g. PRAHA.</summary>
+        [StringLength(10)]
+        public string? Branch_ID { get; set; }
     }
 }

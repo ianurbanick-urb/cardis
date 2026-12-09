@@ -44,5 +44,13 @@ namespace CARDIS.Models
         public string? Receipt_No { get; set; }
 
         public int? Receipt_Line_No { get; set; }
+
+        /// <summary>The branch the document belongs to - the code, e.g. PRAHA.</summary>
+        [StringLength(10)]
+        public string? Branch_ID { get; set; }
+
+        /// <summary>The location the document was made at; the number series follows it.</summary>
+        [StringLength(40)]
+        public string? Location_Code { get; set; }
     }
 }

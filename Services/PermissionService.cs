@@ -15,6 +15,9 @@ namespace CARDIS.Services
         public string UserName { get; init; } = "";
         public string DisplayName { get; init; } = "";
         public Guid? BranchId { get; init; }
+
+        /// <summary>The branch code (e.g. PRAHA) that goes on every document the user makes.</summary>
+        public string? BranchCode { get; init; }
         public bool IsActive { get; init; }
         public IReadOnlyList<string> RoleCodes { get; init; } = Array.Empty<string>();
         public IReadOnlySet<string> Permissions { get; init; } = new HashSet<string>();
@@ -126,12 +129,20 @@ namespace CARDIS.Services
                 .Select(l => new { l.Location_Code, l.Is_Default })
                 .ToList();
 
+            var branchCode = user.Branch_ID is null
+                ? null
+                : db.Branches.AsNoTracking()
+                    .Where(branch => branch.BranchID == user.Branch_ID)
+                    .Select(branch => branch.Code)
+                    .FirstOrDefault();
+
             return new UserAccess
             {
                 UserId = user.Id,
                 UserName = user.UserName ?? "",
                 DisplayName = user.DisplayName,
                 BranchId = user.Branch_ID,
+                BranchCode = branchCode,
                 IsActive = user.Is_Active,
                 RoleCodes = roleCodes,
                 Permissions = permissions,

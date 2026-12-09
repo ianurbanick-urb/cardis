@@ -66,5 +66,9 @@ namespace CARDIS.Models
 
         [StringLength(20)]
         public string Status { get; set; } = "Draft";
+
+        /// <summary>The branch the document belongs to - the code, e.g. PRAHA.</summary>
+        [StringLength(10)]
+        public string? Branch_ID { get; set; }
     }
 }

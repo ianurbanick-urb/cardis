@@ -1,3 +1,4 @@
+using CARDIS.Services;
 using CARDIS.Authorization;
 using CARDIS.Data;
 using CARDIS.Models;
@@ -16,10 +17,14 @@ namespace CARDIS.Controllers
     public class PartsController : Controller
     {
         private readonly CardisDbContext _context;
+        private readonly ICurrentUserService _currentUser;
 
-        public PartsController(CardisDbContext context)
+        public PartsController(
+            CardisDbContext context,
+            ICurrentUserService currentUser)
         {
             _context = context;
+            _currentUser = currentUser;
         }
 
         public async Task<IActionResult> Search(string? q)
@@ -54,8 +59,18 @@ namespace CARDIS.Controllers
 
             // Stock per location and what is still on order - both aggregated in SQL, one
             // round trip each for the whole result set rather than per row.
+            // Stock is shown for every location of the user's branch - knowing a part sits
+            // in the other warehouse is the point of the search - but only the user's own
+            // locations are marked as ones they can act in.
+            var branchLocations = await _context.Locations
+                .Join(_context.Branches, l => l.BranchID, b => b.BranchID, (l, b) => new { l.Code, BranchCode = b.Code })
+                .Where(x => x.BranchCode == _currentUser.BranchCode)
+                .Select(x => x.Code)
+                .ToListAsync();
+
             var stock = await _context.ItemLedgerEntries
-                .Where(entry => codes.Contains(entry.Item_No))
+                .Where(entry => codes.Contains(entry.Item_No)
+                                && branchLocations.Contains(entry.Location_Code))
                 .GroupBy(entry => new { entry.Item_No, entry.Location_Code })
                 .Select(g => new { g.Key.Item_No, g.Key.Location_Code, Quantity = g.Sum(e => e.Quantity) })
                 .ToListAsync();
@@ -87,7 +102,12 @@ namespace CARDIS.Controllers
                     Stock = stock
                         .Where(s => s.Item_No == item.Code)
                         .OrderBy(s => s.Location_Code)
-                        .Select(s => new PartStockViewModel { Location_Code = s.Location_Code, Quantity = s.Quantity })
+                        .Select(s => new PartStockViewModel
+                        {
+                            Location_Code = s.Location_Code,
+                            Quantity = s.Quantity,
+                            IsUserLocation = _currentUser.IsLocationAllowed(s.Location_Code)
+                        })
                         .ToList(),
                     OnOrderQuantity = onOrder.FirstOrDefault(o => o.ItemNo == item.Code)?.Quantity ?? 0m,
                     NextExpectedDate = onOrder.FirstOrDefault(o => o.ItemNo == item.Code)?.NextDate

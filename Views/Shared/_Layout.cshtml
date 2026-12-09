@@ -13,6 +13,14 @@
         .Select(role => role.Description)
         .ToList();
     var locationCode = CurrentUser.GetDefaultLocationCode();
+    var locationCodes = CurrentUser.GetLocationCodes();
+    var branchName = DbContext.Branches
+        .Where(branch => branch.Code == CurrentUser.BranchCode)
+        .Select(branch => branch.Description ?? branch.Code)
+        .FirstOrDefault() ?? CurrentUser.BranchCode;
+    var locationTitle = locationCodes.Count > 1
+        ? "Lokace: " + string.Join(", ", locationCodes)
+        : "Pobočka a lokace";
 }
 
 <!DOCTYPE html>
@@ -46,9 +54,15 @@
                 </div>
             </form>
 
-            <span class="cardis-branch" title="Pobočka / lokace">
+            @* Branch and default location only - there is nothing to switch here: the
+               branch comes from the user and the location from the document. *@
+            <span class="cardis-branch" title="@locationTitle">
                 <i class="bi bi-geo-alt"></i>
-                @BranchDefaults.Name (@(locationCode ?? BranchDefaults.LocationCode))
+                @branchName @(locationCode is null ? "" : $"({locationCode})")
+                @if (locationCodes.Count > 1)
+                {
+                    <span class="text-muted small">+@(locationCodes.Count - 1)</span>
+                }
             </span>
 
             <div class="dropdown cardis-role">

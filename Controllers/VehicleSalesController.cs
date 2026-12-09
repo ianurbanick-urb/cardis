@@ -14,11 +14,15 @@ namespace CARDIS.Controllers
     {
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
+        private readonly ICurrentUserService _currentUser;
 
-        public VehicleSalesController(CardisDbContext context, NumberSeriesService numberSeriesService)
+        public VehicleSalesController(
+            CardisDbContext context, NumberSeriesService numberSeriesService,
+            ICurrentUserService currentUser)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
+            _currentUser = currentUser;
         }
 
         public async Task<IActionResult> New()
@@ -46,7 +50,8 @@ namespace CARDIS.Controllers
                 return View(vm);
             }
 
-            var documentNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.SalesInvoice);
+            var (documentNo, _) = await _numberSeriesService.GetNextNoAsync(
+                NoSeriesRegisters.SalesInvoice, _currentUser.BranchCode, _currentUser.GetDefaultLocationCode());
 
             if (string.IsNullOrEmpty(documentNo))
             {

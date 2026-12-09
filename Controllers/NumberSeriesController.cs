@@ -74,7 +74,7 @@ namespace CARDIS.Controllers
 
             if (series != null)
             {
-                var inUse = await _context.NoSeriesSetups.AnyAsync(s => s.NoSeriesCode == code)
+                var inUse = await _context.BranchNoSeriesSetups.AnyAsync(s => s.No_Series_Code == code)
                     || await _context.NumberSeriesLines.AnyAsync(l => l.SeriesCode == code);
 
                 if (!inUse)

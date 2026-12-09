@@ -16,6 +16,13 @@ namespace CARDIS.Models
 
         public Guid? TenantID { get; set; }
 
+        /// <summary>
+        /// The short code documents are stamped with (e.g. PRAHA). The branch is keyed by a
+        /// GUID, but a document shows a code, like every other reference in the application.
+        /// </summary>
+        [StringLength(10)]
+        public string? Code { get; set; }
+
         [StringLength(200)]
         public string? Description { get; set; }
     }

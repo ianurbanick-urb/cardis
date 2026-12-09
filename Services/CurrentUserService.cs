@@ -15,6 +15,9 @@ namespace CARDIS.Services
         bool IsSignedIn { get; }
         Guid? BranchId { get; }
 
+        /// <summary>The branch code stamped on documents the user creates.</summary>
+        string? BranchCode { get; }
+
         /// <summary>The locations the user may work with.</summary>
         IReadOnlyList<string> GetLocationCodes();
         string? GetDefaultLocationCode();
@@ -23,6 +26,12 @@ namespace CARDIS.Services
 
         /// <summary>True when the user has any of the codes - used for "or" checks in views.</summary>
         bool HasAnyPermission(params string[] permissionCodes);
+
+        /// <summary>
+        /// Whether the user may work at this location at all - receiving, shipping and posting
+        /// ask before they touch stock.
+        /// </summary>
+        bool IsLocationAllowed(string? locationCode);
     }
 
     public class CurrentUserService : ICurrentUserService
@@ -50,6 +59,8 @@ namespace CARDIS.Services
 
         public Guid? BranchId => Access.BranchId;
 
+        public string? BranchCode => Access.BranchCode;
+
         public IReadOnlyList<string> GetRoleCodes() => Access.RoleCodes;
 
         public bool HasRole(string roleCode) =>
@@ -63,5 +74,9 @@ namespace CARDIS.Services
 
         public bool HasAnyPermission(params string[] permissionCodes) =>
             permissionCodes.Any(code => Access.HasPermission(code));
+
+        public bool IsLocationAllowed(string? locationCode) =>
+            !string.IsNullOrWhiteSpace(locationCode)
+            && Access.LocationCodes.Any(code => string.Equals(code, locationCode, StringComparison.OrdinalIgnoreCase));
     }
 }

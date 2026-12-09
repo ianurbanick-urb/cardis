@@ -45,5 +45,9 @@ namespace CARDIS.Models
         public decimal Remaining_Quantity { get; set; }
 
         public bool Is_Open { get; set; }
+
+        /// <summary>The branch the document belongs to - the code, e.g. PRAHA.</summary>
+        [StringLength(10)]
+        public string? Branch_ID { get; set; }
     }
 }

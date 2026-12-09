@@ -30,6 +30,12 @@ namespace CARDIS.ViewModels
     {
         public string Location_Code { get; set; } = "";
         public decimal Quantity { get; set; }
+
+        /// <summary>
+        /// True when the user may work at this location. Stock of the whole branch is shown
+        /// for information; only these locations can be received into or shipped from.
+        /// </summary>
+        public bool IsUserLocation { get; set; }
     }
 
     public class PartSearchDocumentViewModel

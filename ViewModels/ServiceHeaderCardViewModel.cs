@@ -34,6 +34,10 @@ namespace CARDIS.ViewModels
         public string? Currency_Code { get; set; }
         public string? Payment_Terms_Code { get; set; }
         public string? Payment_Method_Code { get; set; }
+        /// <summary>Where the document belongs; shown on the card, never edited there.</summary>
+        [StringLength(10)]
+        public string? Branch_ID { get; set; }
+
         public string? Location_Code { get; set; }
 
         public decimal? Amount { get; set; }

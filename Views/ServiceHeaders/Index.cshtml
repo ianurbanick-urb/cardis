@@ -32,6 +32,8 @@
         : new[] { documentTypeFilter };
 }
 
+@{ ViewData["DocumentTypeFilterValue"] = documentTypeFilter; }
+
 <h1>@ViewData["Title"]</h1>
 
 @if (TempData["PostError"] is string postError)
@@ -42,6 +44,25 @@
 @if (TempData["PostSuccess"] is string postSuccess)
 {
     <div class="alert alert-success">@postSuccess</div>
+}
+
+@if (ViewBag.ShowBranchFilter == true)
+{
+    @* Only a user with Data.AllBranches gets here; everyone else sees their own branch. *@
+    <form method="get" class="row g-2 align-items-end mb-3">
+        <input type="hidden" name="documentType" value="@ViewData["DocumentTypeFilterValue"]" />
+        <div class="col-auto">
+            <label class="form-label" for="branch">Pobočka</label>
+            <select class="form-select form-select-sm" id="branch" name="branch"
+                    onchange="this.form.submit()">
+                <option value="">(všechny pobočky)</option>
+                @foreach (var branchCode in (List<string>)ViewBag.Branches)
+                {
+                    <option value="@branchCode" selected="@(((string?)ViewBag.BranchFilter) == branchCode)">@branchCode</option>
+                }
+            </select>
+        </div>
+    </form>
 }
 
 <p>

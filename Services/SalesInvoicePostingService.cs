@@ -9,10 +9,12 @@ namespace CARDIS.Services
     public class SalesInvoicePostingService
     {
         private readonly CardisDbContext _context;
+        private readonly ICurrentUserService _currentUser;
 
-        public SalesInvoicePostingService(CardisDbContext context)
+        public SalesInvoicePostingService(CardisDbContext context, ICurrentUserService currentUser)
         {
             _context = context;
+            _currentUser = currentUser;
         }
 
         public async Task<string?> ResolveVatGroupCodeAsync(string? type, string? no)
@@ -64,6 +66,13 @@ namespace CARDIS.Services
             if (header.Document_Type != "Invoice" && header.Document_Type != "Credit Memo")
             {
                 return new PostingResult(false, "Lze zaúčtovat pouze doklady typu Invoice nebo Credit Memo.");
+            }
+
+            // Posting moves stock and money at a location; the user has to be allowed there.
+            if (!_currentUser.IsLocationAllowed(header.Location_Code))
+            {
+                return new PostingResult(false,
+                    $"Lokace {header.Location_Code} není mezi vašimi lokacemi, doklad nelze zaúčtovat.");
             }
 
             var isCreditMemo = header.Document_Type == "Credit Memo";
@@ -246,7 +255,8 @@ namespace CARDIS.Services
                                         Cost_Amount = costAmount,
                                         Unit_Cost = item.Unit_Cost ?? 0m,
                                         Remaining_Quantity = quantity,
-                                        Is_Open = true
+                                        Is_Open = true,
+                                        Branch_ID = header.Branch_ID
                                     });
                                 }
                                 else
@@ -348,6 +358,8 @@ namespace CARDIS.Services
                     Currency_Code = header.Currency_Code,
                     Amount = header.Amount,
                     Amount_Including_VAT = header.Amount_Including_VAT,
+                    Branch_ID = header.Branch_ID,
+                    Location_Code = header.Location_Code,
                     Posted_At = DateTime.Now,
                     Posted_By = null
                 });
@@ -391,6 +403,8 @@ namespace CARDIS.Services
                     entry.Document_No = documentNo;
                     entry.Document_Type = isCreditMemo ? "Sales Credit Memo" : "Sales Invoice";
                     entry.Posting_Date = postingDate;
+                    entry.Branch_ID = header.Branch_ID;
+                    entry.Location_Code = header.Location_Code;
                     _context.GLEntries.Add(entry);
                 }
 

@@ -21,12 +21,16 @@ namespace CARDIS.Controllers
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
         private readonly SalesInvoicePostingService _postingService;
+        private readonly ICurrentUserService _currentUser;
 
-        public SalesInvoiceHeadersController(CardisDbContext context, NumberSeriesService numberSeriesService, SalesInvoicePostingService postingService)
+        public SalesInvoiceHeadersController(
+            CardisDbContext context, NumberSeriesService numberSeriesService, SalesInvoicePostingService postingService,
+            ICurrentUserService currentUser)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
             _postingService = postingService;
+            _currentUser = currentUser;
         }
 
         private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
@@ -38,13 +42,26 @@ namespace CARDIS.Controllers
             _ => null
         };
 
-        public async Task<IActionResult> Index(string? documentType = null)
+        public async Task<IActionResult> Index(string? documentType = null, string? branch = null)
         {
             var query = _context.SalesInvoiceHeaders.AsQueryable();
 
             if (!string.IsNullOrWhiteSpace(documentType))
             {
                 query = query.Where(h => h.Document_Type == documentType);
+            }
+
+            // A user sees their own branch. Data.AllBranches lifts that and offers a filter
+            // instead, so one person can look across branches without leaving the list.
+            var seesAllBranches = _currentUser.HasPermission(Permissions.DataAllBranches);
+
+            if (!seesAllBranches)
+            {
+                query = query.Where(h => h.Branch_ID == _currentUser.BranchCode);
+            }
+            else if (!string.IsNullOrWhiteSpace(branch))
+            {
+                query = query.Where(h => h.Branch_ID == branch);
             }
 
             var headers = await query
@@ -54,10 +71,26 @@ namespace CARDIS.Controllers
 
             ViewBag.DocumentTypeFilter = documentType;
             ViewBag.DocumentTypes = DocumentTypes;
+            ViewBag.BranchFilter = branch;
+            ViewBag.ShowBranchFilter = seesAllBranches;
+            ViewBag.Branches = seesAllBranches
+                ? await _context.Branches
+                    .AsNoTracking()
+                    .Where(b => b.Code != null)
+                    .OrderBy(b => b.Code)
+                    .Select(b => b.Code!)
+                    .ToListAsync()
+                : new List<string>();
 
             return View(headers);
         }
 
+        /// <summary>
+        /// A document is made at one of the user's locations - that location picks the number
+        /// series and is then fixed. With a single location there is nothing to ask, so the
+        /// document is created straight away.
+        /// </summary>
+        [HttpGet]
         [HasDocumentPermission("Sales", "Edit")]
         public async Task<IActionResult> New(string documentType = "Invoice")
         {
@@ -67,14 +100,66 @@ namespace CARDIS.Controllers
                 return RedirectToAction("Index");
             }
 
+            var locations = _currentUser.GetLocationCodes();
+
+            if (locations.Count == 0)
+            {
+                TempData["PostError"] = "Nemáte přiřazenou žádnou lokaci, doklad nelze založit.";
+                return RedirectToAction("Index", new { documentType });
+            }
+
+            if (locations.Count == 1)
+            {
+                return await CreateDocumentAsync(documentType, locations[0]);
+            }
+
+            return View("NewDocument", new NewDocumentViewModel
+            {
+                Controller = "SalesInvoiceHeaders",
+                DocumentType = documentType,
+                Caption = $"Sales {documentType}",
+                BranchCode = _currentUser.BranchCode,
+                Locations = locations,
+                SelectedLocation = _currentUser.GetDefaultLocationCode()
+            });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Sales", "Edit")]
+        public Task<IActionResult> New(string documentType, string locationCode) =>
+            CreateDocumentAsync(documentType, locationCode);
+
+        private async Task<IActionResult> CreateDocumentAsync(string documentType, string? locationCode)
+        {
+            if (!DocumentTypes.Contains(documentType))
+            {
+                TempData["PostError"] = $"Typ dokladu '{documentType}' nelze vytvořit.";
+                return RedirectToAction("Index");
+            }
+
+            if (!_currentUser.IsLocationAllowed(locationCode))
+            {
+                TempData["PostError"] = $"Lokace {locationCode} není mezi vašimi lokacemi.";
+                return RedirectToAction("Index", new { documentType });
+            }
+
             var registerCode = GetNoSeriesRegisterFor(documentType);
-            var documentNo = registerCode == null ? null : await _numberSeriesService.GetNextNoAsync(registerCode);
+
+            if (registerCode == null)
+            {
+                TempData["PostError"] = $"Typ dokladu '{documentType}' nemá číselnou řadu.";
+                return RedirectToAction("Index", new { documentType });
+            }
+
+            var (documentNo, error) = await _numberSeriesService.GetNextNoAsync(
+                registerCode, _currentUser.BranchCode, locationCode);
 
             // Every document card shows its No., so there is no point opening one without a
             // number - send the user back to the list with the reason instead.
             if (string.IsNullOrEmpty(documentNo))
             {
-                TempData["PostError"] = $"Nepodařilo se přidělit číslo dokladu (No. Series pro {documentType} není nastavena).";
+                TempData["PostError"] = error ?? "Nepodařilo se přidělit číslo dokladu.";
                 return RedirectToAction("Index", new { documentType });
             }
 
@@ -82,7 +167,9 @@ namespace CARDIS.Controllers
             {
                 Document_Type = documentType,
                 Document_No = documentNo,
-                Status = "Draft"
+                Status = "Draft",
+                Branch_ID = _currentUser.BranchCode,
+                Location_Code = locationCode
             };
 
             _context.SalesInvoiceHeaders.Add(header);
@@ -120,6 +207,7 @@ namespace CARDIS.Controllers
                 Currency_Code = header.Currency_Code,
                 Payment_Terms_Code = header.Payment_Terms_Code,
                 Payment_Method_Code = header.Payment_Method_Code,
+                Branch_ID = header.Branch_ID,
                 Location_Code = header.Location_Code,
                 Amount = header.Amount,
                 Amount_Including_VAT = header.Amount_Including_VAT,
@@ -239,7 +327,8 @@ namespace CARDIS.Controllers
             existing.Currency_Code = vm.Currency_Code;
             existing.Payment_Terms_Code = vm.Payment_Terms_Code;
             existing.Payment_Method_Code = vm.Payment_Method_Code;
-            existing.Location_Code = vm.Location_Code;
+            // Location_Code is deliberately not copied: the location is decided when the
+            // document is created, because the number it was given came from it.
             existing.Status = vm.Status ?? existing.Status;
         }
 
@@ -362,7 +451,9 @@ namespace CARDIS.Controllers
                 return RedirectToAction("Card", new { documentType, no });
             }
 
-            var invoiceNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.SalesInvoice);
+            // The invoice is made where the order was, so it draws from that location's series.
+            var (invoiceNo, invoiceError) = await _numberSeriesService.GetNextNoAsync(
+                NoSeriesRegisters.SalesInvoice, order.Branch_ID, order.Location_Code);
 
             if (string.IsNullOrEmpty(invoiceNo))
             {
@@ -469,7 +560,8 @@ namespace CARDIS.Controllers
                 return RedirectToAction("Card", new { documentType, no });
             }
 
-            var orderNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.SalesOrder);
+            var (orderNo, orderError) = await _numberSeriesService.GetNextNoAsync(
+                NoSeriesRegisters.SalesOrder, quote.Branch_ID, quote.Location_Code);
 
             if (string.IsNullOrEmpty(orderNo))
             {
@@ -580,6 +672,18 @@ namespace CARDIS.Controllers
             }
 
             locationCode = resolvedLocationCode;
+
+            // A line defaults to the header's location and may only be moved to another
+            // location the user is allowed to work at.
+            if (string.IsNullOrWhiteSpace(locationCode))
+            {
+                locationCode = header.Location_Code;
+            }
+            else if (!_currentUser.IsLocationAllowed(locationCode))
+            {
+                TempData["PostError"] = $"Lokace {locationCode} není mezi vašimi lokacemi.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
 
             var (isKnownProductGroup, resolvedPostedProductGroupCode) = await LookupFields.ResolveAsync(productGroupCode,
                 t => _context.ProductGroups.Where(g => g.Code == t).Select(g => g.Code).FirstOrDefaultAsync());
@@ -899,9 +1003,17 @@ namespace CARDIS.Controllers
             ViewBag.AccountList = new SelectList(accounts, "Account_No", "Description");
         }
 
+        /// <summary>
+        /// Only the locations the user may work with: a line cannot be moved to a warehouse
+        /// they have no business in. The header's own location is kept in the list even if it
+        /// is not theirs, so an existing document still shows where it belongs.
+        /// </summary>
         private async Task PopulateLocationListAsync(string? selectedCode)
         {
+            var allowed = _currentUser.GetLocationCodes().ToList();
+
             var locations = await _context.Locations
+                .Where(l => allowed.Contains(l.Code) || l.Code == selectedCode)
                 .OrderBy(l => l.Code)
                 .Select(l => new { l.Code, l.Description })
                 .ToListAsync();

@@ -43,7 +43,7 @@ namespace CARDIS.Data
         public DbSet<WorldManufacturerCode> WorldManufacturerCodes { get; set; }
         public DbSet<PurchaseLine> PurchaseLines { get; set; }
         public DbSet<PurchaseHeader> PurchaseHeaders { get; set; }
-        public DbSet<NoSeriesSetup> NoSeriesSetups { get; set; }
+        public DbSet<BranchNoSeriesSetup> BranchNoSeriesSetups { get; set; }
         public DbSet<GeneralPostingSetup> GeneralPostingSetups { get; set; }
         public DbSet<VATPostingSetup> VATPostingSetups { get; set; }
         public DbSet<ChartOfAccounts> ChartOfAccounts { get; set; }
@@ -376,12 +376,6 @@ namespace CARDIS.Data
                 .HasForeignKey(pl => new { pl.Document_Type, pl.Document_No })
                 .HasPrincipalKey(ph => new { ph.Document_Type, ph.No_ });
 
-            modelBuilder.Entity<NoSeriesSetup>()
-                .HasOne(s => s.NumberSeries)
-                .WithMany()
-                .HasForeignKey(s => s.NoSeriesCode)
-                .HasPrincipalKey(n => n.Code);
-
             modelBuilder.Entity<NumberSeriesLine>()
                 .HasOne(l => l.NumberSeries)
                 .WithMany()
@@ -609,6 +603,16 @@ namespace CARDIS.Data
                 .WithMany()
                 .HasForeignKey(l => l.Product_Group_Code)
                 .HasPrincipalKey(pg => pg.Code);
+
+            // A number series is assigned per branch, location and document kind.
+            modelBuilder.Entity<BranchNoSeriesSetup>()
+                .HasKey(setup => new { setup.Branch_ID, setup.Location_Code, setup.Register_Code });
+
+            modelBuilder.Entity<BranchNoSeriesSetup>()
+                .HasOne(setup => setup.NumberSeries)
+                .WithMany()
+                .HasForeignKey(setup => setup.No_Series_Code)
+                .HasPrincipalKey(series => series.Code);
 
             // Users: who may work where, which roles they hold and the per-user exceptions
             // to what their roles allow. Every link table is keyed by its pair.

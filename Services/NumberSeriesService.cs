@@ -3,6 +3,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CARDIS.Services
 {
+    /// <summary>
+    /// Hands out document numbers. Which series a document draws from depends on where it is
+    /// made: the branch and the location of its header decide, through No_Series_Setup.
+    /// </summary>
     public class NumberSeriesService
     {
         private readonly CardisDbContext _context;
@@ -12,22 +16,36 @@ namespace CARDIS.Services
             _context = context;
         }
 
-        public async Task<string?> GetNextNoAsync(string registerCode)
+        /// <summary>
+        /// The next number for this register at this branch and location, or null with the
+        /// reason when the setup has nothing to say about the combination.
+        /// </summary>
+        public async Task<(string? Number, string? Error)> GetNextNoAsync(
+            string registerCode, string? branchId, string? locationCode)
         {
-            var assignment = await _context.NoSeriesSetups
-                .FirstOrDefaultAsync(x => x.RegisterCode == registerCode);
-
-            if (assignment?.NoSeriesCode == null)
+            if (string.IsNullOrWhiteSpace(branchId) || string.IsNullOrWhiteSpace(locationCode))
             {
-                return null;
+                return (null, "Doklad nejde založit bez pobočky a lokace uživatele.");
+            }
+
+            var assignment = await _context.BranchNoSeriesSetups
+                .FirstOrDefaultAsync(x => x.Branch_ID == branchId
+                    && x.Location_Code == locationCode
+                    && x.Register_Code == registerCode);
+
+            if (string.IsNullOrWhiteSpace(assignment?.No_Series_Code))
+            {
+                return (null,
+                    $"Pro pobočku {branchId} a lokaci {locationCode} není nastavená číselná řada " +
+                    $"pro {registerCode}. Doplňte ji v Setup → Přiřazení číselných řad.");
             }
 
             var line = await _context.NumberSeriesLines
-                .FirstOrDefaultAsync(x => x.SeriesCode == assignment.NoSeriesCode);
+                .FirstOrDefaultAsync(x => x.SeriesCode == assignment.No_Series_Code);
 
             if (line == null)
             {
-                return null;
+                return (null, $"Číselná řada {assignment.No_Series_Code} nemá žádný řádek.");
             }
 
             var lastNo = line.LastNoUsed ?? line.StartingNo;
@@ -45,7 +63,7 @@ namespace CARDIS.Services
 
             await _context.SaveChangesAsync();
 
-            return nextNo;
+            return (nextNo, null);
         }
     }
 }

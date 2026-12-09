@@ -27,11 +27,16 @@ namespace CARDIS.Services
     {
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
+        private readonly ICurrentUserService _currentUser;
 
-        public PurchaseReceiptPostingService(CardisDbContext context, NumberSeriesService numberSeriesService)
+        public PurchaseReceiptPostingService(
+            CardisDbContext context,
+            NumberSeriesService numberSeriesService,
+            ICurrentUserService currentUser)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
+            _currentUser = currentUser;
         }
 
         /// <summary>True for a line the receipt flow is responsible for.</summary>
@@ -59,6 +64,13 @@ namespace CARDIS.Services
             {
                 return new ReceiptResult(false,
                     $"Objednávka {orderNo} je ve stavu '{header.Status}' a nelze na ni přijímat zboží.", null);
+            }
+
+            // Goods move at a location, so the user has to be allowed to work there.
+            if (!_currentUser.IsLocationAllowed(header.Location_Code))
+            {
+                return new ReceiptResult(false,
+                    $"Lokace {header.Location_Code} není mezi vašimi lokacemi, příjem nelze provést.", null);
             }
 
             var requested = quantitiesToReceive
@@ -167,7 +179,8 @@ namespace CARDIS.Services
                         Cost_Amount = costAmount,
                         Unit_Cost = unitCost,
                         Remaining_Quantity = quantity,
-                        Is_Open = true
+                        Is_Open = true,
+                        Branch_ID = header.Branch_ID
                     });
 
                     line.Quantity_Received = (line.Quantity_Received ?? 0m) + quantity;
@@ -179,13 +192,14 @@ namespace CARDIS.Services
 
                 // Allocated only once everything above has validated, so a rejected attempt
                 // does not burn a receipt number.
-                var receiptNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.PurchaseReceipt);
+                var (receiptNo, numberError) = await _numberSeriesService.GetNextNoAsync(
+                    NoSeriesRegisters.PurchaseReceipt, header.Branch_ID, header.Location_Code);
 
                 if (string.IsNullOrEmpty(receiptNo))
                 {
                     await transaction.RollbackAsync();
                     return new ReceiptResult(false,
-                        "Nepodařilo se přidělit číslo příjmu (No. Series pro Purchase Receipt není nastavena).", null);
+                        numberError ?? "Nepodařilo se přidělit číslo příjmu.", null);
                 }
 
                 _context.PurchaseReceiptHeaders.Add(new PurchaseReceiptHeader
@@ -196,6 +210,7 @@ namespace CARDIS.Services
                     Order_No = header.No_,
                     Vendor_Shipment_No = string.IsNullOrWhiteSpace(vendorShipmentNo) ? null : vendorShipmentNo.Trim(),
                     Location_Code = header.Location_Code,
+                    Branch_ID = header.Branch_ID,
                     Posted_At = DateTime.Now,
                     Posted_By = null
                 });

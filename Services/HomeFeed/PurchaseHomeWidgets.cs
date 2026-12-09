@@ -10,10 +10,12 @@ namespace CARDIS.Services
     public class PurchaseAwaitingReceiptWidget : IHomeWidget
     {
         private readonly CardisDbContext _context;
+        private readonly ICurrentUserService _currentUser;
 
-        public PurchaseAwaitingReceiptWidget(CardisDbContext context)
+        public PurchaseAwaitingReceiptWidget(CardisDbContext context, ICurrentUserService currentUser)
         {
             _context = context;
+            _currentUser = currentUser;
         }
 
         public string Code => "PURCH_AWAITING_RECEIPT";
@@ -23,7 +25,7 @@ namespace CARDIS.Services
         {
             // Grouped in SQL: one row per order, no per-order follow-up queries.
             var orders = await PurchaseHomeQueries.OutstandingByOrderAsync(_context,
-                exactDate: date, before: null);
+                exactDate: date, before: null, locations: _currentUser.GetLocationCodes());
 
             return orders
                 .Select(order => new HomeFeedItem(
@@ -43,10 +45,12 @@ namespace CARDIS.Services
     public class PurchaseReceivedWidget : IHomeWidget
     {
         private readonly CardisDbContext _context;
+        private readonly ICurrentUserService _currentUser;
 
-        public PurchaseReceivedWidget(CardisDbContext context)
+        public PurchaseReceivedWidget(CardisDbContext context, ICurrentUserService currentUser)
         {
             _context = context;
+            _currentUser = currentUser;
         }
 
         public string Code => "PURCH_RECEIVED";
@@ -57,6 +61,7 @@ namespace CARDIS.Services
             var receipts = await (
                 from header in _context.PurchaseReceiptHeaders
                 where header.Posting_Date == date
+                      && _currentUser.GetLocationCodes().Contains(header.Location_Code)
                 orderby header.Receipt_No
                 select new
                 {
@@ -111,10 +116,12 @@ namespace CARDIS.Services
     public class PurchaseOverdueWidget : IHomeWidget
     {
         private readonly CardisDbContext _context;
+        private readonly ICurrentUserService _currentUser;
 
-        public PurchaseOverdueWidget(CardisDbContext context)
+        public PurchaseOverdueWidget(CardisDbContext context, ICurrentUserService currentUser)
         {
             _context = context;
+            _currentUser = currentUser;
         }
 
         public string Code => "PURCH_OVERDUE";
@@ -125,7 +132,7 @@ namespace CARDIS.Services
             var today = DateOnly.FromDateTime(DateTime.Today);
 
             var orders = await PurchaseHomeQueries.OutstandingByOrderAsync(_context,
-                exactDate: null, before: today);
+                exactDate: null, before: today, locations: _currentUser.GetLocationCodes());
 
             return orders
                 .Select(order =>
@@ -159,7 +166,8 @@ namespace CARDIS.Services
     public static class PurchaseHomeQueries
     {
         public static async Task<List<OutstandingOrder>> OutstandingByOrderAsync(
-            CardisDbContext context, DateOnly? exactDate, DateOnly? before)
+            CardisDbContext context, DateOnly? exactDate, DateOnly? before,
+            IReadOnlyList<string> locations)
         {
             var query =
                 from line in context.PurchaseLines
@@ -171,6 +179,8 @@ namespace CARDIS.Services
                       && line.Type == "Item"
                       && item.Item_Type == "Inventory"
                       && (line.Quantity ?? 0m) - (line.Quantity_Received ?? 0m) > 0m
+                      // The work queue only shows what the user could actually receive.
+                      && locations.Contains(line.Location_Code ?? header.Location_Code)
                 select new { line, header };
 
             if (exactDate.HasValue)

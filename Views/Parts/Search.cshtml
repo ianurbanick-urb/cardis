@@ -92,7 +92,13 @@
                                     {
                                         @foreach (var stock in row.Stock)
                                         {
-                                            <span class="cardis-stock-chip">@stock.Location_Code: @stock.Quantity.ToString("0.##")</span>
+                                            @* Locations the user cannot work in are shown
+                                               paler: the stock is information, not something
+                                               they can pick from. *@
+                                            <span class="cardis-stock-chip @(stock.IsUserLocation ? "" : "cardis-stock-chip-other")"
+                                                  title="@(stock.IsUserLocation ? "Vaše lokace" : "Jiná lokace pobočky - jen informativně")">
+                                                @stock.Location_Code: @stock.Quantity.ToString("0.##")
+                                            </span>
                                         }
                                     }
                                 </td>
