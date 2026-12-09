@@ -669,7 +669,7 @@ namespace CARDIS.Controllers
 
                 case "Labor":
                     var labor = await _context.Labors.FirstOrDefaultAsync(l => l.Code == itemNo);
-                    return (labor?.Description, null, vatGroupCode, null);
+                    return (labor?.Description, labor?.Product_Group_Code, vatGroupCode, null);
 
                 default:
                     return (null, null, vatGroupCode, null);

@@ -692,6 +692,12 @@ namespace CARDIS.Data
                 .HasForeignKey(l => l.VAT_Group_Code)
                 .HasPrincipalKey(v => v.Code);
 
+            modelBuilder.Entity<Labor>()
+                .HasOne(l => l.ProductGroup)
+                .WithMany()
+                .HasForeignKey(l => l.Product_Group_Code)
+                .HasPrincipalKey(pg => pg.Code);
+
             modelBuilder.Entity<ItemLedgerEntry>()
                 .HasOne(e => e.Item)
                 .WithMany()

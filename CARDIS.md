@@ -113,10 +113,12 @@ pro Invoice / Credit Memo. Rozdíly proti prodeji:
 - Účtuje `ServiceInvoicePostingService` – kopie prodejní; zápisy do 
   GL nesou `Document_Type` „Service Invoice“ / „Service Credit 
   Memo“ a nic neoznačuje vozidlo jako prodané. 
-- Řádek typu Labor nemá za sebou Product Group (tabulka Labor ji 
-  nezná), takže ji při Add Line musí vyplnit uživatel – jinak 
+- Labor má (od migrace 012) vlastní Product Group, takže se na 
+  řádek dotahuje sama, stejně jako u položky z `Item.Product_Group` 
+  – ručně se vyplňuje jen tam, kde má řádek jít na jiný účet 
+  tržeb. Labor bez vyplněné Product Group se chová jako dřív: 
   účtování skončí „chybí Product Group Code, nelze určit účet 
-  tržeb“, stejně jako na prodejním dokladu. 
+  tržeb“. 
 - No. Series: registry SERVICE_QUOTE / SERVICE_ORDER / 
   SERVICE_INVOICE / SERVICE_CREDIT_MEMO (`NoSeriesRegisters`, modul 
   „Service“) – bez nastavené řady se doklad nezaloží a seznam to 
