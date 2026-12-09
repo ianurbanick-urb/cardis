@@ -415,3 +415,43 @@ body {
     font-size: .85rem;
     color: #6c757d;
 }
+
+/* Sign-in: one card in the middle of an empty page, no frame around it. */
+.cardis-login-page {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    background-color: #f5f6f8;
+    padding: 1rem;
+}
+
+.cardis-login-card {
+    width: 100%;
+    max-width: 380px;
+    background: #fff;
+    border: 1px solid #dee2e6;
+    border-radius: 0.5rem;
+    padding: 1.75rem;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.cardis-login-brand {
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #0d6efd;
+    margin-bottom: 1rem;
+}
+
+/* The rights matrix is wide: it scrolls on its own instead of stretching the page. */
+.role-permission-table {
+    overflow-x: auto;
+    max-height: 70vh;
+}
+
+.role-permission-table thead th {
+    position: sticky;
+    top: 0;
+    background: #fff;
+    z-index: 1;
+}

@@ -1,3 +1,4 @@
+using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -8,6 +9,7 @@ using CARDIS.ViewModels;
 
 namespace CARDIS.Controllers
 {
+    [HasPermission(Permissions.CustomersView)]
     public class CustomersController : Controller
     {
         private readonly CardisDbContext _context;
@@ -29,6 +31,7 @@ namespace CARDIS.Controllers
 
             return View(customers);
         }
+        [HasPermission(Permissions.CustomersEdit)]
         public async Task<IActionResult> New()
         {
             var customerNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.Customer) ?? "";
@@ -131,6 +134,7 @@ namespace CARDIS.Controllers
         }
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.CustomersEdit)]
         public async Task<IActionResult> Card(CustomerCardViewModel vm)
         {
             var customer = await _context.Customers

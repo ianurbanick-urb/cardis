@@ -169,13 +169,13 @@ Fyzický příjem je oddělený od faktury dodavatele (skript 013):
   `SetupItem.Areas`) a nahoře filtr, který skládá diakritiku, takže 
   „rady“ najde „Číselné řady“. Oblast bez dlaždice se nezobrazuje. 
 - Dlaždice jsou v tabulce `Setup_Item` (Code, Area, Title, 
-  Description, Controller, Action, Sort_Order). Novou stránku 
-  nastavení přidáš řádkem, ne úpravou view; zpátky na rozcestník 
-  vede z každé setup stránky tlačítko „Back to Setup“. 
-- `Menu_Item.Hidden` znamená „stránka má svůj řádek i přiřazení 
-  rolím, ale menu ji nekreslí“ – tak ze Setup skupiny zmizely 
-  jednotlivé položky, aniž by se cokoliv mazalo. V matici Setup → 
-  Role a menu jsou poznané textem „(jen přes Setup)“. 
+  Description, Controller, Action, Sort_Order, 
+  Required_Permission). Novou stránku nastavení přidáš řádkem, ne 
+  úpravou view; zpátky na rozcestník vede z každé setup stránky 
+  tlačítko „Back to Setup“. Dlaždici bez práva uživatel nevidí. 
+- `Menu_Item.Hidden` znamená „stránka má svůj řádek, ale menu ji 
+  nekreslí“ – tak ze Setup skupiny zmizely jednotlivé položky, 
+  aniž by se cokoliv mazalo; chodí se na ně přes rozcestník. 
 
 ## Dokladová karta: akční lišta a automatické ukládání
 - Tlačítka dokladu jsou nahoře v jedné liště (sdílený partial 
@@ -207,22 +207,23 @@ Fyzický příjem je oddělený od faktury dodavatele (skript 013):
 ## Rámec aplikace, role a domovská stránka
 - Rám je v `Views/Shared/_Layout.cshtml`: horní lišta (globální 
   hledání → `Parts/Search`, pobočka z konstant `BranchDefaults`, 
-  přepínač role) a svislé menu vlevo. Na úzké obrazovce se menu 
+  výchozí lokace a nabídka uživatele) a svislé menu vlevo. Na úzké obrazovce se menu 
   sbalí pod tlačítko (Bootstrap collapse). 
-- Menu staví `NavMenuViewComponent` z tabulek `Menu_Item` a 
-  `Role_Menu_Item` pro role aktuálního uživatele – menu je 
-  **sjednocení** položek všech jeho rolí, seskupené podle 
-  `Group_Name` a řazené podle `Sort_Order`. Aktivní položka se 
-  pozná podle controlleru, akce a `documentType`. 
-- Novou stránku do menu přidáš řádkem v `Menu_Item` 
-  (`Route_Values` nese dodatečná route data, `Icon` třídu 
-  Bootstrap Icons) a zaškrtnutím v Setup → **Role a menu**. 
-  Ikony jsou lokální (`wwwroot/lib/bootstrap-icons`), ne z CDN. 
-- Role: zatím není přihlášení. `ICurrentRoleService` vrací seznam 
-  kódů rolí; implementace `CookieCurrentRoleService` je bere 
-  z vývojářského cookie `cardis_dev_roles` (bez cookie = `ADMIN`), 
-  který nastavuje `DevRoleController.Switch`. Přihlášení vymění 
-  jen implementaci, zbytek aplikace se nemění. 
+- Menu staví `NavMenuViewComponent` z tabulky `Menu_Item`: položka
+  se kreslí, když má uživatel její `Required_Permission` (prázdné =
+  vidí ji každý přihlášený), seskupené podle `Group_Name` a řazené
+  podle `Sort_Order`. Aktivní položka se pozná podle controlleru,
+  akce a `documentType`.
+- Novou stránku do menu přidáš řádkem v `Menu_Item`
+  (`Route_Values` nese dodatečná route data, `Icon` třídu
+  Bootstrap Icons, `Required_Permission` kód práva). Ikony jsou
+  lokální (`wwwroot/lib/bootstrap-icons`), ne z CDN. Tabulka
+  `Role_Menu_Item` je pozůstatek původního mapování a nic ji už
+  nečte.
+- Role uživatele jsou v `User_Role`; `ICurrentRoleService` je vrací
+  z přihlášeného účtu a používají se jen tam, kde opravdu jde
+  o roli (widgety domovské stránky). Co kdo **smí** je právo, ne
+  role – viz „Přihlášení, role a práva“.
 - Domovská stránka: `Home/Index` poskládá feed z widgetů, které 
   má role v `Role_Home_Widget` (teď jen `PARTS_SALES`); role bez 
   widgetů dostane `Home/Welcome`. Jeden widget = jedna třída 
@@ -241,6 +242,58 @@ Fyzický příjem je oddělený od faktury dodavatele (skript 013):
   lokacích, množství na objednávkách, nejbližší termín, a navíc 
   doklady podle čísla) a `GoodsReceipt/Index` („Příjem zboží“ – 
   otevřené nákupní objednávky k příjmu). 
+
+## Přihlášení, role a práva
+- Přihlášení staví na ASP.NET Core Identity, ale **jen** pro účty
+  a hesla: `ApplicationUser : IdentityUser` (navíc `Full_Name`,
+  `Branch_ID`, `Salesperson_Code`, `Is_Active`,
+  `Must_Change_Password`), kontext je `IdentityUserContext`, žádné
+  Identity role. Tabulky `AspNetUsers` a spol. zakládá ručně
+  migrace 016, stejně jako všechno ostatní v tomhle projektu.
+- Celá aplikace je chráněná fallback policy (přihlášený uživatel);
+  výjimku má jen přihlašovací stránka a statické soubory
+  (`MapStaticAssets().AllowAnonymous()`, jinak by se login načetl
+  bez stylů).
+- První administrátor vzniká při startu z konfigurace
+  `Seed:AdminLogin` / `Seed:AdminPassword` (user secrets, do
+  repozitáře hesla nepatří) a jen když v DB není žádný uživatel.
+  Nastavíš je `dotnet user-secrets set "Seed:AdminPassword" "..."`.
+- Lokace uživatele jsou v `User_Location`; aktivní uživatel musí
+  mít aspoň jednu a právě jednu výchozí, hlídá to karta uživatele
+  při ukládání. Má-li uživatel pobočku, smí mít jen lokace té
+  pobočky (`Location.BranchID`).
+- Heslo se resetuje vygenerováním dočasného (ukáže se jednou)
+  a nastavením `Must_Change_Password`; dokud si ho uživatel
+  nezmění, pustí ho `MustChangePasswordMiddleware` jen na
+  `Account/ChangePassword`. Pět chybných pokusů účet na 15 minut
+  uzamkne (Identity lockout), zámek sundá tlačítko **Odemknout** na
+  kartě uživatele – to je něco jiného než **Zablokovat**, které
+  vypíná `Is_Active`.
+- Práva: katalog je `Permission` (kód `Oblast.Doklad.Akce`, např.
+  `Sales.Order.Post`), rolím je dává `Role_Permission`, výjimky
+  jednotlivci `User_Permission`. **Efektivní právo** = sjednocení
+  práv rolí + výjimky s `Is_Granted = 1` − výjimky s
+  `Is_Granted = 0`; zákaz vyhrává. Počítá to `PermissionService`,
+  výsledek drží v cache na uživatele a `Invalidate` /
+  `InvalidateAll` ji zahodí při změně práv.
+- Vynucení: `[HasPermission("Sales.Order.Post")]` na controlleru
+  nebo akci (policy se vyrábí za běhu, katalog práv tedy může růst
+  v DB). Dokladové controllery obsluhují čtyři typy dokladů jednou
+  akcí, pro ně je `[HasDocumentPermission("Sales", "Post")]`, které
+  si typ přečte z requestu. Zamítnutí = `Account/Denied` se stavem
+  403. Účtování, mazání a příjem mají vždy vlastní právo.
+- V UI se tlačítko bez práva nekreslí: `DocumentActionViewModel` má
+  `RequiredPermission` (tak mizí i **Účtovat**), ostatní karty
+  a seznamy se ptají přes `@inject ICurrentUserService CurrentUser`.
+  Schování je jen slušnost, rozhoduje vždycky server.
+- Setup → **Role a práva** je matice práv × rolí, Setup →
+  **Uživatelé** karta uživatele (role, lokace, výjimky, reset
+  hesla, blokace) a Setup → **Log změn** prohlížeč `Audit_Log`,
+  kam se zapisují přihlášení (i neúspěšná) a změny uživatelů, rolí
+  a práv (`AuditLogService`).
+- Přihlášení externím účtem není hotové, ale má své místo:
+  `ExternalSignInExtensions.AddCardisExternalSignIn` v Program.cs
+  a tabulka `AspNetUserLogins`.
 
 ## Práce s DB
 - Ruční SQL skripty jsou v `Database/Migrations/NNN_*.sql`, pouštěj 

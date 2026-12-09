@@ -44,5 +44,11 @@ namespace CARDIS.ViewModels
         /// autosave first and stops the action if that save fails.
         /// </summary>
         public bool WaitsForSave { get; set; }
+
+        /// <summary>
+        /// The button is drawn only for users holding this permission - a button nobody is
+        /// allowed to press only leads to the 403 page. Empty means everyone sees it.
+        /// </summary>
+        public string? RequiredPermission { get; set; }
     }
 }

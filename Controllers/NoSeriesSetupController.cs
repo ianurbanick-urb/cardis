@@ -1,3 +1,4 @@
+using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -6,6 +7,7 @@ using CARDIS.ViewModels;
 
 namespace CARDIS.Controllers
 {
+    [HasPermission(Permissions.SetupGeneralView)]
     public class NoSeriesSetupController : Controller
     {
         private readonly CardisDbContext _context;
@@ -41,6 +43,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.SetupGeneralEdit)]
         public async Task<IActionResult> Update(string registerCode, string? noSeriesCode)
         {
             var row = await _context.NoSeriesSetups

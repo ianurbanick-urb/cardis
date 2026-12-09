@@ -1,0 +1,63 @@
+@model List<CARDIS.ViewModels.UserListItemViewModel>
+@{
+    ViewData["Title"] = "Uživatelé";
+}
+
+<div class="d-flex justify-content-between align-items-center">
+    <h1 class="h3">Uživatelé</h1>
+    <div>
+        <a class="btn btn-primary" asp-action="Card">Nový uživatel</a>
+        <a class="btn btn-secondary" asp-controller="Setup" asp-action="Index">Zpět na Setup</a>
+    </div>
+</div>
+
+@if (TempData["SetupMessage"] is string message)
+{
+    <div class="alert alert-success">@message</div>
+}
+
+<table class="table table-sm table-hover align-middle">
+    <thead>
+        <tr>
+            <th>Přihlašovací jméno</th>
+            <th>Jméno</th>
+            <th>E-mail</th>
+            <th>Role</th>
+            <th>Lokace</th>
+            <th>Stav</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var user in Model)
+        {
+            <tr>
+                <td><a asp-action="Card" asp-route-id="@user.Id">@user.UserName</a></td>
+                <td>@user.FullName</td>
+                <td>@user.Email</td>
+                <td class="small">@string.Join(", ", user.RoleCodes)</td>
+                <td class="small">@string.Join(", ", user.LocationCodes)</td>
+                <td>
+                    @if (!user.IsActive)
+                    {
+                        <span class="badge text-bg-danger">Zablokován</span>
+                    }
+                    else if (user.IsLockedOut)
+                    {
+                        <span class="badge text-bg-warning">Dočasně uzamčen</span>
+                    }
+                    else
+                    {
+                        <span class="badge text-bg-success">Aktivní</span>
+                    }
+
+                    @if (user.MustChangePassword)
+                    {
+                        <span class="badge text-bg-secondary">Změní heslo</span>
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<p class="text-muted small">Hvězdička u lokace označuje výchozí lokaci uživatele.</p>

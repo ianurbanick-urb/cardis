@@ -1,4 +1,7 @@
 @model CARDIS.ViewModels.PurchaseHeaderCardViewModel
+@using CARDIS.Models
+@using CARDIS.Services
+@inject ICurrentUserService CurrentUser
 
 @{
     // Document_Type is not shown anywhere on the card - it travels in a hidden field and
@@ -214,12 +217,15 @@
     }
     else
     {
-        <form asp-controller="PurchaseHeaders" asp-action="ConvertToOrder" method="post" class="d-inline"
-              onsubmit="return confirm('Zkonvertovat Quote @Model.No_ na Order? Quote zůstane zachován se stavem Converted a nebude dále editovatelný.');">
-            <input type="hidden" name="documentType" value="@Model.Document_Type" />
-            <input type="hidden" name="no" value="@Model.No_" />
-            <button type="submit" class="btn btn-success mb-3">Convert to Order</button>
-        </form>
+        @if (CurrentUser.HasPermission(Permissions.PurchaseOrderEdit))
+        {
+            <form asp-controller="PurchaseHeaders" asp-action="ConvertToOrder" method="post" class="d-inline"
+                  onsubmit="return confirm('Zkonvertovat Quote @Model.No_ na Order? Quote zůstane zachován se stavem Converted a nebude dále editovatelný.');">
+                <input type="hidden" name="documentType" value="@Model.Document_Type" />
+                <input type="hidden" name="no" value="@Model.No_" />
+                <button type="submit" class="btn btn-success mb-3">Convert to Order</button>
+            </form>
+        }
     }
 }
 
@@ -238,30 +244,35 @@
     }
     else
     {
-        <form asp-controller="PurchaseHeaders" asp-action="ConvertToInvoice" method="post" class="d-inline"
-              onsubmit="return confirm('Zkonvertovat Order @Model.No_ na Invoice? Order zůstane zachován se stavem Converted a nebude dále editovatelný.');">
-            <input type="hidden" name="documentType" value="@Model.Document_Type" />
-            <input type="hidden" name="no" value="@Model.No_" />
-            <button type="submit" class="btn btn-success mb-3">Convert to Invoice</button>
-        </form>
+        @if (CurrentUser.HasPermission(Permissions.PurchaseInvoicePost))
+        {
+            <form asp-controller="PurchaseHeaders" asp-action="ConvertToInvoice" method="post" class="d-inline"
+                  onsubmit="return confirm('Zkonvertovat Order @Model.No_ na Invoice? Order zůstane zachován se stavem Converted a nebude dále editovatelný.');">
+                <input type="hidden" name="documentType" value="@Model.Document_Type" />
+                <input type="hidden" name="no" value="@Model.No_" />
+                <button type="submit" class="btn btn-success mb-3">Convert to Invoice</button>
+            </form>
+        }
     }
 }
 
-@if (Model.Document_Type == "Order" && Model.Status != "Converted")
+@if (Model.Document_Type == "Order" && Model.Status != "Converted"
+     && CurrentUser.HasPermission(Permissions.PurchaseReceiptPost))
 {
     <a class="btn btn-primary mb-3" asp-controller="PurchaseHeaders" asp-action="Receive" asp-route-no="@Model.No_">
         Přijmout zboží
     </a>
 }
 
-@if (Model.Document_Type == "Invoice")
+@if (Model.Document_Type == "Invoice" && CurrentUser.HasPermission(Permissions.PurchaseReceiptPost))
 {
     <a class="btn btn-primary mb-3" asp-controller="PurchaseHeaders" asp-action="ReceiptLines" asp-route-no="@Model.No_">
         Načíst řádky příjmů
     </a>
 }
 
-@if (Model.Document_Type == "Invoice" || Model.Document_Type == "Credit Memo")
+@if ((Model.Document_Type == "Invoice" && CurrentUser.HasPermission(Permissions.PurchaseInvoicePost))
+     || (Model.Document_Type == "Credit Memo" && CurrentUser.HasPermission(Permissions.PurchaseCreditMemoPost)))
 {
     <form asp-controller="PurchaseHeaders" asp-action="Post" method="post" class="d-inline"
           onsubmit="return confirm('Zaúčtovat doklad @Model.No_? Draft bude po zaúčtování smazán a nahrazen trvalým záznamem.');">

@@ -1,4 +1,7 @@
 @model IEnumerable<CARDIS.ViewModels.GoodsReceiptRowViewModel>
+@using CARDIS.Models
+@using CARDIS.Services
+@inject ICurrentUserService CurrentUser
 
 @{
     ViewData["Title"] = "Příjem zboží";
@@ -63,8 +66,11 @@ else
                         }
                     </td>
                     <td>
-                        <a class="btn btn-sm btn-primary" asp-controller="PurchaseHeaders" asp-action="Receive"
-                           asp-route-no="@row.Order_No">Přijmout</a>
+                        @if (CurrentUser.HasPermission(Permissions.PurchaseReceiptPost))
+                        {
+                            <a class="btn btn-sm btn-primary" asp-controller="PurchaseHeaders" asp-action="Receive"
+                               asp-route-no="@row.Order_No">Přijmout</a>
+                        }
                     </td>
                 </tr>
             }

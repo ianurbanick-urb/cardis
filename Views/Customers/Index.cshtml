@@ -1,15 +1,21 @@
 ﻿@model IEnumerable<CARDIS.Models.Customer>
+@using CARDIS.Models
+@using CARDIS.Services
+@inject ICurrentUserService CurrentUser
 
 @{
     ViewData["Title"] = "Customers";
 }
 
 <h1>Customers</h1>
-<p>
-    <a class="btn btn-primary" asp-controller="Customers" asp-action="New">
-        New Customer
-    </a>
-</p>
+@if (CurrentUser.HasPermission(Permissions.CustomersEdit))
+{
+    <p>
+        <a class="btn btn-primary" asp-controller="Customers" asp-action="New">
+            New Customer
+        </a>
+    </p>
+}
 <table class="table table-striped">
     <thead>
         <tr>

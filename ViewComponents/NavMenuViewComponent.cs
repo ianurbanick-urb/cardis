@@ -7,30 +7,34 @@ using Microsoft.EntityFrameworkCore;
 namespace CARDIS.ViewComponents
 {
     /// <summary>
-    /// Builds the left menu from Role_Menu_Item for the current user's roles - the union over
-    /// every role held - grouped by Menu_Item.Group_Name and ordered by Sort_Order.
+    /// Builds the left menu from Menu_Item: an item is drawn when the signed-in user has its
+    /// Required_Permission, grouped by Group_Name and ordered by Sort_Order. An item without a
+    /// required permission is open to everyone who is signed in.
     /// </summary>
     public class NavMenuViewComponent : ViewComponent
     {
         private readonly CardisDbContext _context;
-        private readonly ICurrentRoleService _currentRoleService;
+        private readonly ICurrentUserService _currentUser;
 
-        public NavMenuViewComponent(CardisDbContext context, ICurrentRoleService currentRoleService)
+        public NavMenuViewComponent(CardisDbContext context, ICurrentUserService currentUser)
         {
             _context = context;
-            _currentRoleService = currentRoleService;
+            _currentUser = currentUser;
         }
 
         public async Task<IViewComponentResult> InvokeAsync()
         {
-            var roleCodes = _currentRoleService.GetRoleCodes().ToList();
+            if (!_currentUser.IsSignedIn)
+            {
+                return View(new List<NavMenuGroupViewModel>());
+            }
 
-            var items = await (
-                from assignment in _context.RoleMenuItems
-                join item in _context.MenuItems on assignment.Menu_Item_Code equals item.Code
-                where roleCodes.Contains(assignment.Role_Code) && !item.Hidden
-                orderby item.Sort_Order, item.Code
-                select new
+            var all = await _context.MenuItems
+                .AsNoTracking()
+                .Where(item => !item.Hidden)
+                .OrderBy(item => item.Sort_Order)
+                .ThenBy(item => item.Code)
+                .Select(item => new
                 {
                     item.Code,
                     item.Group_Name,
@@ -39,10 +43,15 @@ namespace CARDIS.ViewComponents
                     item.Action,
                     item.Route_Values,
                     item.Icon,
-                    item.Sort_Order
+                    item.Sort_Order,
+                    item.Required_Permission
                 })
-                .Distinct()
                 .ToListAsync();
+
+            var items = all
+                .Where(item => string.IsNullOrWhiteSpace(item.Required_Permission)
+                    || _currentUser.HasPermission(item.Required_Permission))
+                .ToList();
 
             var currentController = (string?)RouteData.Values["controller"];
             var currentAction = (string?)RouteData.Values["action"];

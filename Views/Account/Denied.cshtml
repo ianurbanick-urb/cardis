@@ -1,0 +1,13 @@
+@{
+    ViewData["Title"] = "Nemáte oprávnění";
+    Layout = (User.Identity?.IsAuthenticated ?? false) ? "_Layout" : "_LoginLayout";
+}
+
+<h1 class="h4">Nemáte oprávnění</h1>
+
+<p class="text-muted">
+    Na tuto stránku nebo akci nemáte právo. Pokud ho potřebujete, požádejte správce,
+    aby vám ho přidal v Setup - Role a práva.
+</p>
+
+<a class="btn btn-secondary" asp-controller="Home" asp-action="Index">Zpět na úvod</a>

@@ -1,3 +1,4 @@
+using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -8,6 +9,7 @@ using CARDIS.ViewModels;
 
 namespace CARDIS.Controllers
 {
+    [HasDocumentPermission("Purchase", "View")]
     public class PurchaseHeadersController : Controller
     {
         // The document types a new Purchase document can be created as - i.e. the ones that
@@ -62,6 +64,7 @@ namespace CARDIS.Controllers
             return View(headers);
         }
 
+        [HasDocumentPermission("Purchase", "Edit")]
         public async Task<IActionResult> New(string documentType = "Order")
         {
             if (!DocumentTypes.Contains(documentType))
@@ -194,6 +197,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Purchase", "Edit")]
         public async Task<IActionResult> Card(PurchaseHeaderCardViewModel vm)
         {
             // A document always exists by the time its card is shown - New creates the draft
@@ -256,6 +260,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Purchase", "Post")]
         public async Task<IActionResult> Post(string documentType, string no)
         {
             var result = await _postingService.PostAsync(documentType, no);
@@ -272,6 +277,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Purchase", "Post")]
         public async Task<IActionResult> ConvertToInvoice(string documentType, string no)
         {
             var order = await _context.PurchaseHeaders
@@ -395,6 +401,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Purchase", "Edit")]
         public async Task<IActionResult> ConvertToOrder(string documentType, string no)
         {
             var quote = await _context.PurchaseHeaders
@@ -506,6 +513,7 @@ namespace CARDIS.Controllers
         }
 
         /// <summary>The "Přijmout zboží" form for an order: what is still outstanding, per line.</summary>
+        [HasPermission(Permissions.PurchaseReceiptView)]
         public async Task<IActionResult> Receive(string no)
         {
             var header = await _context.PurchaseHeaders
@@ -569,6 +577,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.PurchaseReceiptPost)]
         public async Task<IActionResult> Receive(string no, DateOnly postingDate, string? vendorShipmentNo,
             int[] lineNos, decimal?[] quantities)
         {
@@ -613,6 +622,7 @@ namespace CARDIS.Controllers
         /// receipt lines, plus the order lines that are never received (Account) and so are
         /// invoiced straight off the order.
         /// </summary>
+        [HasPermission(Permissions.PurchaseReceiptView)]
         public async Task<IActionResult> ReceiptLines(string no)
         {
             var invoice = await _context.PurchaseHeaders
@@ -636,6 +646,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.PurchaseReceiptPost)]
         public async Task<IActionResult> ReceiptLines(string no, int[] include, string[] receiptNos,
             int[] receiptLineNos, decimal?[] quantities, decimal?[] costs,
             int[] includeOrder, string[] orderNos, int[] orderLineNos, decimal?[] orderQuantities, decimal?[] orderCosts)
@@ -888,6 +899,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Purchase", "Edit")]
         public async Task<IActionResult> AddLine(string documentType, string no, string? type, string? itemNo, string? description, string? locationCode, string? productGroupCode, decimal? quantity, decimal? directUnitCost)
         {
             var header = await _context.PurchaseHeaders
@@ -993,6 +1005,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Purchase", "Delete")]
         public async Task<IActionResult> DeleteLine(string documentType, string no, int lineNo)
         {
             var header = await _context.PurchaseHeaders

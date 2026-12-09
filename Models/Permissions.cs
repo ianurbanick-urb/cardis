@@ -1,0 +1,97 @@
+namespace CARDIS.Models
+{
+    /// <summary>
+    /// The permission codes the code refers to by name. The catalogue itself lives in the
+    /// Permission table (seeded by migration 016); these constants only keep the strings
+    /// used in [HasPermission] attributes and views from being typed twice.
+    /// </summary>
+    public static class Permissions
+    {
+        public const string SalesQuoteView = "Sales.Quote.View";
+        public const string SalesQuoteEdit = "Sales.Quote.Edit";
+        public const string SalesQuoteDelete = "Sales.Quote.Delete";
+        public const string SalesOrderView = "Sales.Order.View";
+        public const string SalesOrderEdit = "Sales.Order.Edit";
+        public const string SalesOrderPost = "Sales.Order.Post";
+        public const string SalesOrderDelete = "Sales.Order.Delete";
+        public const string SalesInvoiceView = "Sales.Invoice.View";
+        public const string SalesInvoiceEdit = "Sales.Invoice.Edit";
+        public const string SalesInvoicePost = "Sales.Invoice.Post";
+        public const string SalesInvoiceDelete = "Sales.Invoice.Delete";
+        public const string SalesCreditMemoView = "Sales.CreditMemo.View";
+        public const string SalesCreditMemoEdit = "Sales.CreditMemo.Edit";
+        public const string SalesCreditMemoPost = "Sales.CreditMemo.Post";
+        public const string SalesCreditMemoDelete = "Sales.CreditMemo.Delete";
+
+        public const string PurchaseQuoteView = "Purchase.Quote.View";
+        public const string PurchaseQuoteEdit = "Purchase.Quote.Edit";
+        public const string PurchaseQuoteDelete = "Purchase.Quote.Delete";
+        public const string PurchaseOrderView = "Purchase.Order.View";
+        public const string PurchaseOrderEdit = "Purchase.Order.Edit";
+        public const string PurchaseOrderDelete = "Purchase.Order.Delete";
+        public const string PurchaseReceiptView = "Purchase.Receipt.View";
+        public const string PurchaseReceiptPost = "Purchase.Receipt.Post";
+        public const string PurchaseInvoiceView = "Purchase.Invoice.View";
+        public const string PurchaseInvoiceEdit = "Purchase.Invoice.Edit";
+        public const string PurchaseInvoicePost = "Purchase.Invoice.Post";
+        public const string PurchaseInvoiceDelete = "Purchase.Invoice.Delete";
+        public const string PurchaseCreditMemoView = "Purchase.CreditMemo.View";
+        public const string PurchaseCreditMemoEdit = "Purchase.CreditMemo.Edit";
+        public const string PurchaseCreditMemoPost = "Purchase.CreditMemo.Post";
+        public const string PurchaseCreditMemoDelete = "Purchase.CreditMemo.Delete";
+
+        public const string ServiceQuoteView = "Service.Quote.View";
+        public const string ServiceQuoteEdit = "Service.Quote.Edit";
+        public const string ServiceOrderView = "Service.Order.View";
+        public const string ServiceOrderEdit = "Service.Order.Edit";
+        public const string ServiceInvoiceView = "Service.Invoice.View";
+        public const string ServiceInvoiceEdit = "Service.Invoice.Edit";
+        public const string ServiceInvoicePost = "Service.Invoice.Post";
+        public const string ServiceInvoiceDelete = "Service.Invoice.Delete";
+        public const string ServiceCreditMemoView = "Service.CreditMemo.View";
+        public const string ServiceCreditMemoEdit = "Service.CreditMemo.Edit";
+        public const string ServiceCreditMemoPost = "Service.CreditMemo.Post";
+        public const string ServiceCreditMemoDelete = "Service.CreditMemo.Delete";
+
+        public const string VehiclesView = "Vehicles.View";
+        public const string VehiclesEdit = "Vehicles.Edit";
+        public const string VehiclePurchasePost = "Vehicles.Purchase.Post";
+        public const string VehicleSalePost = "Vehicles.Sale.Post";
+
+        public const string CustomersView = "Customers.View";
+        public const string CustomersEdit = "Customers.Edit";
+        public const string VendorsView = "Vendors.View";
+        public const string VendorsEdit = "Vendors.Edit";
+
+        public const string InventoryView = "Inventory.View";
+
+        public const string SetupView = "Setup.View";
+        public const string SetupGeneralView = "Setup.General.View";
+        public const string SetupGeneralEdit = "Setup.General.Edit";
+        public const string SetupVehiclesView = "Setup.Vehicles.View";
+        public const string SetupVehiclesEdit = "Setup.Vehicles.Edit";
+        public const string SetupSystemView = "Setup.System.View";
+        public const string SetupUsersEdit = "Setup.Users.Edit";
+        public const string SetupRolesEdit = "Setup.Roles.Edit";
+
+        public const string DataAllBranches = "Data.AllBranches";
+
+        /// <summary>
+        /// The View / Edit / Post / Delete codes of a sales, purchase or service document,
+        /// picked by document type - the document cards serve all four types from one action.
+        /// </summary>
+        public static string Document(string module, string? documentType, string action)
+        {
+            var document = documentType switch
+            {
+                "Quote" => "Quote",
+                "Order" => "Order",
+                "Invoice" => "Invoice",
+                "Credit Memo" => "CreditMemo",
+                _ => "Order"
+            };
+
+            return $"{module}.{document}.{action}";
+        }
+    }
+}

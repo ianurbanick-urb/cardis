@@ -33,6 +33,10 @@ namespace CARDIS.Models
 
         public int Sort_Order { get; set; }
 
+        /// <summary>The tile is shown only to users holding this permission; empty means all.</summary>
+        [StringLength(60)]
+        public string? Required_Permission { get; set; }
+
         /// <summary>
         /// The order the hub lays the areas out in. An area that has no tile is not shown at
         /// all; an area not listed here lands at the end.

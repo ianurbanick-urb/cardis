@@ -1,3 +1,4 @@
+using CARDIS.Authorization;
 using CARDIS.Data;
 using CARDIS.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -10,6 +11,7 @@ namespace CARDIS.Controllers
     /// arrived and the stock it created, so it is never edited. Reversing one is not
     /// implemented yet.
     /// </summary>
+    [HasPermission(Permissions.PurchaseReceiptView)]
     public class PurchaseReceiptsController : Controller
     {
         private readonly CardisDbContext _context;

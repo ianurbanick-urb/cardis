@@ -1,3 +1,4 @@
+using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -5,6 +6,7 @@ using CARDIS.Models;
 
 namespace CARDIS.Controllers
 {
+    [HasPermission(Permissions.SetupGeneralView)]
     public class NumberSeriesController : Controller
     {
         private readonly CardisDbContext _context;
@@ -25,6 +27,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.SetupGeneralEdit)]
         public async Task<IActionResult> Create(string code, string? description, bool defaultNos, bool manualNos)
         {
             if (!string.IsNullOrWhiteSpace(code) && !await _context.NumberSeries.AnyAsync(s => s.Code == code))
@@ -45,6 +48,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.SetupGeneralEdit)]
         public async Task<IActionResult> Update(string code, string? description, bool defaultNos, bool manualNos)
         {
             var series = await _context.NumberSeries.FirstOrDefaultAsync(s => s.Code == code);
@@ -63,6 +67,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.SetupGeneralEdit)]
         public async Task<IActionResult> Delete(string code)
         {
             var series = await _context.NumberSeries.FirstOrDefaultAsync(s => s.Code == code);

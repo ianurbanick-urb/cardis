@@ -1,16 +1,18 @@
 @using CARDIS.Models
 @using CARDIS.Services
-@inject ICurrentRoleService CurrentRoleService
+@inject ICurrentUserService CurrentUser
 @inject CARDIS.Data.CardisDbContext DbContext
 
 @{
-    // The frame: a vertical menu on the left built from Role_Menu_Item, and a top bar with
-    // the global search, the branch and - until there is a login - a role switch.
-    var roleCodes = CurrentRoleService.GetRoleCodes();
-    var currentRoleCode = roleCodes.FirstOrDefault() ?? "";
-    var allRoles = DbContext.Roles.OrderBy(role => role.Code).ToList();
-    var currentRole = allRoles.FirstOrDefault(role => role.Code == currentRoleCode);
-    var returnUrl = Context.Request.Path + Context.Request.QueryString;
+    // The frame: a vertical menu on the left built from Menu_Item and the signed-in user's
+    // rights, and a top bar with the global search, the location and the user's own menu.
+    var roleCodes = CurrentUser.GetRoleCodes();
+    var roleNames = DbContext.Roles
+        .Where(role => roleCodes.Contains(role.Code))
+        .OrderBy(role => role.Code)
+        .Select(role => role.Description)
+        .ToList();
+    var locationCode = CurrentUser.GetDefaultLocationCode();
 }
 
 <!DOCTYPE html>
@@ -46,29 +48,28 @@
 
             <span class="cardis-branch" title="Pobočka / lokace">
                 <i class="bi bi-geo-alt"></i>
-                @BranchDefaults.Name (@BranchDefaults.LocationCode)
+                @BranchDefaults.Name (@(locationCode ?? BranchDefaults.LocationCode))
             </span>
 
             <div class="dropdown cardis-role">
                 <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button"
                         data-bs-toggle="dropdown" aria-expanded="false">
-                    <i class="bi bi-person-badge"></i>
-                    @(currentRole?.Description ?? currentRoleCode)
+                    <i class="bi bi-person-circle"></i>
+                    @CurrentUser.DisplayName
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end">
-                    <li><h6 class="dropdown-header">Role (jen pro vývoj)</h6></li>
-                    @foreach (var role in allRoles)
+                    <li><h6 class="dropdown-header">@string.Join(", ", roleNames)</h6></li>
+                    @if (CurrentUser.GetLocationCodes().Count > 1)
                     {
-                        <li>
-                            <form asp-controller="DevRole" asp-action="Switch" method="post">
-                                <input type="hidden" name="roleCode" value="@role.Code" />
-                                <input type="hidden" name="returnUrl" value="@returnUrl" />
-                                <button type="submit" class="dropdown-item @(role.Code == currentRoleCode ? "active" : "")">
-                                    @role.Description <span class="text-muted small">@role.Code</span>
-                                </button>
-                            </form>
-                        </li>
+                        <li><span class="dropdown-item-text small text-muted">Lokace: @string.Join(", ", CurrentUser.GetLocationCodes())</span></li>
                     }
+                    <li><hr class="dropdown-divider" /></li>
+                    <li><a class="dropdown-item" asp-controller="Account" asp-action="ChangePassword">Změnit heslo</a></li>
+                    <li>
+                        <form asp-controller="Account" asp-action="Logout" method="post">
+                            <button type="submit" class="dropdown-item">Odhlásit se</button>
+                        </form>
+                    </li>
                 </ul>
             </div>
         </div>
@@ -80,6 +81,10 @@
         </nav>
 
         <main role="main" class="cardis-content">
+            @if (TempData["AccountMessage"] is string accountMessage)
+            {
+                <div class="alert alert-success">@accountMessage</div>
+            }
             @RenderBody()
         </main>
     </div>

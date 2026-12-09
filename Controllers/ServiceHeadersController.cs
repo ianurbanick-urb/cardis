@@ -1,3 +1,4 @@
+using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -14,6 +15,7 @@ namespace CARDIS.Controllers
     /// and an Invoice or Credit Memo is posted. The one field a service document has beyond a
     /// sales one is VIN - the vehicle being serviced, looked up from Vehicle.
     /// </summary>
+    [HasDocumentPermission("Service", "View")]
     public class ServiceHeadersController : Controller
     {
         // The document types a new Service document can be created as - i.e. the ones that
@@ -62,6 +64,7 @@ namespace CARDIS.Controllers
             return View(headers);
         }
 
+        [HasDocumentPermission("Service", "Edit")]
         public async Task<IActionResult> New(string documentType = "Order")
         {
             if (!DocumentTypes.Contains(documentType))
@@ -178,6 +181,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Service", "Edit")]
         public async Task<IActionResult> Card(ServiceHeaderCardViewModel vm)
         {
             var existing = await _context.ServiceHeaders
@@ -227,6 +231,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Service", "Post")]
         public async Task<IActionResult> Post(string documentType, string no)
         {
             var result = await _postingService.PostAsync(documentType, no);
@@ -243,6 +248,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Service", "Post")]
         public async Task<IActionResult> ConvertToInvoice(string documentType, string no)
         {
             var order = await _context.ServiceHeaders
@@ -333,6 +339,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Service", "Edit")]
         public async Task<IActionResult> ConvertToOrder(string documentType, string no)
         {
             var quote = await _context.ServiceHeaders
@@ -423,6 +430,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Service", "Edit")]
         public async Task<IActionResult> AddLine(string documentType, string no, string? type, string? itemNo, string? description, string? locationCode, string? productGroupCode, decimal? quantity, decimal? unitPrice)
         {
             var header = await _context.ServiceHeaders
@@ -527,6 +535,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Service", "Delete")]
         public async Task<IActionResult> DeleteLine(string documentType, string no, int lineNo)
         {
             var header = await _context.ServiceHeaders

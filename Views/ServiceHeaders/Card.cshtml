@@ -1,4 +1,7 @@
 @model CARDIS.ViewModels.ServiceHeaderCardViewModel
+@using CARDIS.Models
+@using CARDIS.Services
+@inject ICurrentUserService CurrentUser
 
 @{
     // Same template as Views/SalesInvoiceHeaders/Card.cshtml (itself taken from the Purchase
@@ -218,7 +221,7 @@
             a nelze dále upravovat ani znovu konvertovat.
         </div>
     }
-    else
+    else if (CurrentUser.HasPermission(Permissions.ServiceOrderEdit))
     {
         <form asp-controller="ServiceHeaders" asp-action="ConvertToOrder" method="post" class="d-inline"
               onsubmit="return confirm('Zkonvertovat Quote @Model.Document_No na Order? Quote zůstane zachován se stavem Converted a nebude dále editovatelný.');">
@@ -242,7 +245,7 @@
             a nelze dále upravovat ani znovu konvertovat.
         </div>
     }
-    else
+    else if (CurrentUser.HasPermission(Permissions.ServiceInvoiceEdit))
     {
         <form asp-controller="ServiceHeaders" asp-action="ConvertToInvoice" method="post" class="d-inline"
               onsubmit="return confirm('Zkonvertovat Order @Model.Document_No na Invoice? Order zůstane zachován se stavem Converted a nebude dále editovatelný.');">
@@ -253,7 +256,8 @@
     }
 }
 
-@if (Model.Document_Type == "Invoice" || Model.Document_Type == "Credit Memo")
+@if ((Model.Document_Type == "Invoice" && CurrentUser.HasPermission(Permissions.ServiceInvoicePost))
+     || (Model.Document_Type == "Credit Memo" && CurrentUser.HasPermission(Permissions.ServiceCreditMemoPost)))
 {
     <form asp-controller="ServiceHeaders" asp-action="Post" method="post" class="d-inline"
           onsubmit="return confirm('Zaúčtovat doklad @Model.Document_No? Draft bude po zaúčtování smazán a nahrazen trvalým záznamem.');">

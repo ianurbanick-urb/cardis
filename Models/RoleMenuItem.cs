@@ -5,6 +5,9 @@ namespace CARDIS.Models
 {
     /// <summary>Which role sees which menu item; a user's menu is the union over their roles.</summary>
     [Table("Role_Menu_Item")]
+    // Superseded by Menu_Item.Required_Permission: the menu is drawn from the user's rights,
+    // not from this assignment. The table and the model are kept so the old mapping is still
+    // readable, but nothing reads them at runtime any more.
     public class RoleMenuItem
     {
         [StringLength(30)]

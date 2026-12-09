@@ -1,3 +1,4 @@
+using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -5,6 +6,7 @@ using CARDIS.Models;
 
 namespace CARDIS.Controllers
 {
+    [HasPermission(Permissions.SetupGeneralEdit)]
     public class NumberSeriesLinesController : Controller
     {
         private readonly CardisDbContext _context;

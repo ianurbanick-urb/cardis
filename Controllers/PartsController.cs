@@ -1,3 +1,4 @@
+using CARDIS.Authorization;
 using CARDIS.Data;
 using CARDIS.Models;
 using CARDIS.ViewModels;
@@ -11,6 +12,7 @@ namespace CARDIS.Controllers
     /// the next delivery is expected. Also where the top bar's global search lands, so a
     /// document number typed there is answered with links to that document.
     /// </summary>
+    [HasPermission(Permissions.InventoryView)]
     public class PartsController : Controller
     {
         private readonly CardisDbContext _context;

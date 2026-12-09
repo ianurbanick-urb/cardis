@@ -1,0 +1,203 @@
+@model CARDIS.ViewModels.UserCardViewModel
+@{
+    ViewData["Title"] = Model.IsNew ? "Nový uživatel" : Model.UserName;
+}
+
+<div class="d-flex justify-content-between align-items-center">
+    <h1 class="h3">@(Model.IsNew ? "Nový uživatel" : Model.UserName)</h1>
+    <div class="d-flex gap-2">
+        @if (!Model.IsNew)
+        {
+            <form asp-action="ResetPassword" asp-route-id="@Model.Id" method="post">
+                <button type="submit" class="btn btn-outline-secondary">Reset hesla</button>
+            </form>
+            @if (Model.IsLockedOut)
+            {
+                <form asp-action="Unlock" asp-route-id="@Model.Id" method="post">
+                    <button type="submit" class="btn btn-outline-warning">Odemknout</button>
+                </form>
+            }
+            <form asp-action="ToggleBlock" asp-route-id="@Model.Id" method="post">
+                <button type="submit" class="btn @(Model.IsActive ? "btn-outline-danger" : "btn-outline-success")">
+                    @(Model.IsActive ? "Zablokovat" : "Odblokovat")
+                </button>
+            </form>
+        }
+        <a class="btn btn-secondary" asp-action="Index">Zpět na seznam</a>
+    </div>
+</div>
+
+@if (TempData["SetupMessage"] is string message)
+{
+    <div class="alert alert-info">@message</div>
+}
+
+@if (Model.IsLockedOut)
+{
+    <div class="alert alert-warning">
+        Účet je po opakovaných chybných pokusech dočasně uzamčený. Zámek sundá tlačítko
+        Odemknout; účet zůstane aktivní.
+    </div>
+}
+
+<form asp-action="Card" method="post">
+    <input type="hidden" asp-for="Id" />
+
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
+
+    <div class="row g-3">
+        <div class="col-md-6">
+            <div class="mb-3">
+                <label asp-for="UserName" class="form-label"></label>
+                <input asp-for="UserName" class="form-control" />
+                <span asp-validation-for="UserName" class="text-danger"></span>
+                @if (Model.IsNew)
+                {
+                    <div class="form-text">
+                        Heslo se vygeneruje při uložení a zobrazí se jednou; uživatel si ho
+                        při prvním přihlášení změní.
+                    </div>
+                }
+            </div>
+
+            <div class="mb-3">
+                <label asp-for="FullName" class="form-label"></label>
+                <input asp-for="FullName" class="form-control" />
+                <span asp-validation-for="FullName" class="text-danger"></span>
+            </div>
+
+            <div class="mb-3">
+                <label asp-for="Email" class="form-label"></label>
+                <input asp-for="Email" class="form-control" />
+                <span asp-validation-for="Email" class="text-danger"></span>
+            </div>
+
+            <div class="mb-3">
+                <label asp-for="SalespersonCode" class="form-label"></label>
+                <input asp-for="SalespersonCode" class="form-control" />
+                <span asp-validation-for="SalespersonCode" class="text-danger"></span>
+            </div>
+
+            <div class="form-check mb-3">
+                <input asp-for="IsActive" class="form-check-input" />
+                <label asp-for="IsActive" class="form-check-label"></label>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="mb-3">
+                <label asp-for="BranchId" class="form-label"></label>
+                <select asp-for="BranchId" class="form-select">
+                    <option value="">(bez pobočky)</option>
+                    @foreach (var branch in Model.AllBranches)
+                    {
+                        <option value="@branch.Id">@branch.Title</option>
+                    }
+                </select>
+                <div class="form-text">Pobočka omezuje, které lokace smí uživatel mít.</div>
+            </div>
+
+            <fieldset class="mb-3">
+                <legend class="form-label">Lokace</legend>
+                <span asp-validation-for="SelectedLocations" class="text-danger d-block"></span>
+                <span asp-validation-for="DefaultLocationCode" class="text-danger d-block"></span>
+                <table class="table table-sm">
+                    <thead>
+                        <tr>
+                            <th>Lokace</th>
+                            <th class="text-center">Přiřazena</th>
+                            <th class="text-center">Výchozí</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var location in Model.AllLocations)
+                        {
+                            <tr>
+                                <td>
+                                    @location.Code
+                                    <span class="text-muted small">@location.Description</span>
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input" name="SelectedLocations"
+                                           value="@location.Code"
+                                           @(Model.SelectedLocations.Contains(location.Code) ? "checked" : "") />
+                                </td>
+                                <td class="text-center">
+                                    <input type="radio" class="form-check-input" name="DefaultLocationCode"
+                                           value="@location.Code"
+                                           @(Model.DefaultLocationCode == location.Code ? "checked" : "") />
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </fieldset>
+
+            <fieldset class="mb-3">
+                <legend class="form-label">Role</legend>
+                @foreach (var role in Model.AllRoles)
+                {
+                    <div class="form-check">
+                        <input type="checkbox" class="form-check-input" name="SelectedRoles"
+                               id="role-@role.Code" value="@role.Code"
+                               @(Model.SelectedRoles.Contains(role.Code) ? "checked" : "") />
+                        <label class="form-check-label" for="role-@role.Code">
+                            @role.Title <span class="text-muted small">@role.Code</span>
+                        </label>
+                    </div>
+                }
+            </fieldset>
+        </div>
+    </div>
+
+    <details class="mb-3">
+        <summary class="h6">Výjimky z práv (nepovinné)</summary>
+        <p class="text-muted small mb-2">
+            Výjimka platí jen pro tohoto uživatele. Zákaz vyhrává nad rolí, povolení přidá
+            právo, které role nedává. Bez volby platí to, co dávají role.
+        </p>
+        <table class="table table-sm">
+            <thead>
+                <tr>
+                    <th>Právo</th>
+                    <th class="text-center">Z role</th>
+                    <th class="text-center">Povolit</th>
+                    <th class="text-center">Zakázat</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var permission in Model.AllPermissions)
+                {
+                    <tr>
+                        <td>
+                            <div>@permission.Description</div>
+                            <code class="small text-muted">@permission.Code</code>
+                        </td>
+                        <td class="text-center">
+                            @if (permission.FromRole)
+                            {
+                                <i class="bi bi-check-lg text-success" title="Dává role"></i>
+                            }
+                        </td>
+                        <td class="text-center">
+                            <input type="checkbox" class="form-check-input" name="GrantedPermissions"
+                                   value="@permission.Code"
+                                   @(Model.GrantedPermissions.Contains(permission.Code) ? "checked" : "") />
+                        </td>
+                        <td class="text-center">
+                            <input type="checkbox" class="form-check-input" name="DeniedPermissions"
+                                   value="@permission.Code"
+                                   @(Model.DeniedPermissions.Contains(permission.Code) ? "checked" : "") />
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </details>
+
+    <button type="submit" class="btn btn-primary">Uložit</button>
+</form>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

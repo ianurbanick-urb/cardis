@@ -1,9 +1,14 @@
+@using CARDIS.Services
 @model CARDIS.ViewModels.DocumentActionsViewModel
+@inject ICurrentUserService CurrentUser
 
 @*
     The action bar of a document card: caption on the left, save status and buttons on the
     right. Buttons that change the document carry data-requires-save, which tells
     document-autosave.js to finish any pending header save before the action runs.
+
+    A button whose RequiredPermission the user does not hold is not drawn at all - the server
+    checks the same right again, this only keeps the bar honest about what can be done.
 *@
 
 <div class="document-actions">
@@ -17,6 +22,12 @@
 
         @foreach (var action in Model.Actions)
         {
+            if (!string.IsNullOrWhiteSpace(action.RequiredPermission)
+                && !CurrentUser.HasPermission(action.RequiredPermission))
+            {
+                continue;
+            }
+
             if (!string.IsNullOrEmpty(action.Url))
             {
                 <a class="btn @action.Style" href="@action.Url">@action.Text</a>

@@ -42,5 +42,12 @@ namespace CARDIS.Models
         /// it - it is reached somewhere else, the settings pages from the Setup hub.
         /// </summary>
         public bool Hidden { get; set; }
+
+        /// <summary>
+        /// The menu draws the item only for users who hold this permission. Empty means every
+        /// signed-in user sees it.
+        /// </summary>
+        [StringLength(60)]
+        public string? Required_Permission { get; set; }
     }
 }

@@ -1,0 +1,63 @@
+@model List<CARDIS.Models.AuditLogEntry>
+@{
+    ViewData["Title"] = "Log změn";
+    var entities = ViewData["entities"] as List<string?> ?? new List<string?>();
+}
+
+<div class="d-flex justify-content-between align-items-center">
+    <h1 class="h3">Log změn</h1>
+    <a class="btn btn-secondary" asp-controller="Setup" asp-action="Index">Zpět na Setup</a>
+</div>
+
+<p class="text-muted">Přihlášení a změny uživatelů, rolí a práv. Zobrazeno je posledních 200 záznamů.</p>
+
+<form method="get" class="row g-2 align-items-end mb-3">
+    <div class="col-auto">
+        <label class="form-label" for="user">Uživatel</label>
+        <input class="form-control form-control-sm" id="user" name="user" value="@ViewData["user"]" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label" for="entity">Oblast</label>
+        <select class="form-select form-select-sm" id="entity" name="entity">
+            <option value="">(vše)</option>
+            @foreach (var entity in entities)
+            {
+                <option value="@entity" selected="@(((string?)ViewData["entity"]) == entity)">@entity</option>
+            }
+        </select>
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-sm btn-primary">Filtrovat</button>
+    </div>
+</form>
+
+<table class="table table-sm table-hover align-middle">
+    <thead>
+        <tr>
+            <th>Kdy</th>
+            <th>Kdo</th>
+            <th>Oblast</th>
+            <th>Klíč</th>
+            <th>Akce</th>
+            <th>Podrobnosti</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var entry in Model)
+        {
+            <tr>
+                <td class="text-nowrap">@entry.Timestamp.ToString("dd.MM.yyyy HH:mm:ss")</td>
+                <td>@entry.User_Name</td>
+                <td>@entry.Entity</td>
+                <td>@entry.Entity_Key</td>
+                <td>@entry.Action</td>
+                <td class="small">@entry.Details</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@if (Model.Count == 0)
+{
+    <p class="text-muted">Žádné záznamy.</p>
+}

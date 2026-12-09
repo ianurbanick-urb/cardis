@@ -1,3 +1,4 @@
+using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -8,6 +9,7 @@ using CARDIS.ViewModels;
 
 namespace CARDIS.Controllers
 {
+    [HasPermission(Permissions.VehiclesView)]
     public class VehicleSalesController : Controller
     {
         private readonly CardisDbContext _context;
@@ -31,6 +33,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.VehicleSalePost)]
         public async Task<IActionResult> New(VehicleSaleViewModel vm)
         {
             await ValidateLookupFieldsAsync(vm);

@@ -1,9 +1,13 @@
 using CARDIS.Models;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace CARDIS.Data
 {
-    public class CardisDbContext : DbContext
+    // IdentityUserContext, not IdentityDbContext: Identity brings the user and password
+    // tables only. Roles are CARDIS tables (Role, User_Role, Role_Permission), so there is
+    // no AspNetRoles here.
+    public class CardisDbContext : IdentityUserContext<ApplicationUser>
     {
         public CardisDbContext(DbContextOptions<CardisDbContext> options)
             : base(options)
@@ -55,6 +59,13 @@ namespace CARDIS.Data
         public DbSet<Role> Roles { get; set; }
         public DbSet<MenuItem> MenuItems { get; set; }
         public DbSet<SetupItem> SetupItems { get; set; }
+        public DbSet<Branch> Branches { get; set; }
+        public DbSet<UserLocation> UserLocations { get; set; }
+        public DbSet<UserRole> UserRoles { get; set; }
+        public DbSet<Permission> Permissions { get; set; }
+        public DbSet<RolePermission> RolePermissions { get; set; }
+        public DbSet<UserPermission> UserPermissions { get; set; }
+        public DbSet<AuditLogEntry> AuditLog { get; set; }
         public DbSet<RoleMenuItem> RoleMenuItems { get; set; }
         public DbSet<HomeWidget> HomeWidgets { get; set; }
         public DbSet<RoleHomeWidget> RoleHomeWidgets { get; set; }
@@ -69,6 +80,13 @@ namespace CARDIS.Data
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
+            // Identity maps its own user tables (AspNetUsers and the rest) here.
+            base.OnModelCreating(modelBuilder);
+
+            // Passkeys are not used and have no table in the database; CARDIS signs in with a
+            // password, and an external account would come through AspNetUserLogins.
+            modelBuilder.Ignore<Microsoft.AspNetCore.Identity.IdentityUserPasskey<string>>();
+
             modelBuilder.Entity<Customer>()
                 .HasOne(c => c.Address)
                 .WithMany()
@@ -591,6 +609,59 @@ namespace CARDIS.Data
                 .WithMany()
                 .HasForeignKey(l => l.Product_Group_Code)
                 .HasPrincipalKey(pg => pg.Code);
+
+            // Users: who may work where, which roles they hold and the per-user exceptions
+            // to what their roles allow. Every link table is keyed by its pair.
+            modelBuilder.Entity<UserLocation>()
+                .HasKey(l => new { l.User_Id, l.Location_Code });
+
+            modelBuilder.Entity<UserLocation>()
+                .HasOne(l => l.User)
+                .WithMany()
+                .HasForeignKey(l => l.User_Id);
+
+            modelBuilder.Entity<UserRole>()
+                .HasKey(r => new { r.User_Id, r.Role_Code });
+
+            modelBuilder.Entity<UserRole>()
+                .HasOne(r => r.User)
+                .WithMany()
+                .HasForeignKey(r => r.User_Id);
+
+            modelBuilder.Entity<UserRole>()
+                .HasOne(r => r.Role)
+                .WithMany()
+                .HasForeignKey(r => r.Role_Code)
+                .HasPrincipalKey(role => role.Code);
+
+            modelBuilder.Entity<RolePermission>()
+                .HasKey(r => new { r.Role_Code, r.Permission_Code });
+
+            modelBuilder.Entity<RolePermission>()
+                .HasOne(r => r.Role)
+                .WithMany()
+                .HasForeignKey(r => r.Role_Code)
+                .HasPrincipalKey(role => role.Code);
+
+            modelBuilder.Entity<RolePermission>()
+                .HasOne(r => r.Permission)
+                .WithMany()
+                .HasForeignKey(r => r.Permission_Code)
+                .HasPrincipalKey(permission => permission.Code);
+
+            modelBuilder.Entity<UserPermission>()
+                .HasKey(p => new { p.User_Id, p.Permission_Code });
+
+            modelBuilder.Entity<UserPermission>()
+                .HasOne(p => p.User)
+                .WithMany()
+                .HasForeignKey(p => p.User_Id);
+
+            modelBuilder.Entity<UserPermission>()
+                .HasOne(p => p.Permission)
+                .WithMany()
+                .HasForeignKey(p => p.Permission_Code)
+                .HasPrincipalKey(permission => permission.Code);
 
             // The application frame: roles, the menu each role sees and the home widgets
             // each role gets. All link tables are keyed by their pair.

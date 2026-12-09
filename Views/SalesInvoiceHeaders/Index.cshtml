@@ -1,4 +1,7 @@
 @model IEnumerable<CARDIS.Models.SalesInvoiceHeader>
+@using CARDIS.Models
+@using CARDIS.Services
+@inject ICurrentUserService CurrentUser
 
 @{
     var documentTypeFilter = ViewBag.DocumentTypeFilter as string;
@@ -42,7 +45,8 @@
 }
 
 <p>
-    @foreach (var type in newButtonTypes)
+    @foreach (var type in newButtonTypes.Where(t =>
+        CurrentUser.HasPermission(Permissions.Document("Sales", t, "Edit"))))
     {
         <a class="btn btn-primary me-2" asp-controller="SalesInvoiceHeaders" asp-action="New" asp-route-documentType="@type">
             New @caption(type)

@@ -36,6 +36,7 @@
                 Style = "btn-success",
                 Controller = "SalesInvoiceHeaders",
                 Action = "ConvertToOrder",
+                RequiredPermission = CARDIS.Models.Permissions.SalesOrderEdit,
                 Confirm = $"Zkonvertovat Quote {Model.Document_No} na Order? Quote zůstane zachován se stavem Converted a nebude dále editovatelný.",
                 WaitsForSave = true,
                 FormValues = new Dictionary<string, string?>
@@ -53,6 +54,7 @@
                 Style = "btn-success",
                 Controller = "SalesInvoiceHeaders",
                 Action = "ConvertToInvoice",
+                RequiredPermission = CARDIS.Models.Permissions.SalesOrderPost,
                 Confirm = $"Zkonvertovat Order {Model.Document_No} na Invoice? Order zůstane zachován se stavem Converted a nebude dále editovatelný.",
                 WaitsForSave = true,
                 FormValues = new Dictionary<string, string?>
@@ -70,6 +72,9 @@
                 Style = "btn-success",
                 Controller = "SalesInvoiceHeaders",
                 Action = "Post",
+                RequiredPermission = Model.Document_Type == "Credit Memo"
+                    ? CARDIS.Models.Permissions.SalesCreditMemoPost
+                    : CARDIS.Models.Permissions.SalesInvoicePost,
                 Confirm = $"Zaúčtovat doklad {Model.Document_No}? Draft bude po zaúčtování smazán a nahrazen trvalým záznamem.",
                 WaitsForSave = true,
                 FormValues = new Dictionary<string, string?>

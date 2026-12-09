@@ -1,3 +1,4 @@
+using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -7,6 +8,7 @@ using CARDIS.ViewModels;
 
 namespace CARDIS.Controllers
 {
+    [HasPermission(Permissions.VehiclesView)]
     public class VehiclesController : Controller
     {
         private readonly CardisDbContext _context;
@@ -25,6 +27,7 @@ namespace CARDIS.Controllers
             return View(vehicles);
         }
 
+        [HasPermission(Permissions.VehiclesEdit)]
         public async Task<IActionResult> New()
         {
             var vm = new VehicleCardViewModel();
@@ -136,6 +139,7 @@ namespace CARDIS.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.VehiclesEdit)]
         public async Task<IActionResult> Card(VehicleCardViewModel vm)
         {
             var isNew = string.IsNullOrEmpty(vm.OriginalVIN);

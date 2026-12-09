@@ -1,3 +1,5 @@
+using CARDIS.Models;
+using CARDIS.Authorization;
 using CARDIS.Data;
 using CARDIS.ViewModels;
 using Microsoft.AspNetCore.Mvc;
@@ -9,6 +11,7 @@ namespace CARDIS.Controllers
     /// "Příjem zboží" - the open purchase orders waiting for goods, each linking to the
     /// receipt form on the order itself.
     /// </summary>
+    [HasPermission(Permissions.PurchaseReceiptView)]
     public class GoodsReceiptController : Controller
     {
         private readonly CardisDbContext _context;
