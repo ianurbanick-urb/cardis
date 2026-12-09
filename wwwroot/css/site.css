@@ -319,3 +319,45 @@ body {
     font-size: .78rem;
     white-space: nowrap;
 }
+
+/* ===================================================================
+   Akční lišta dokladové karty (_DocumentActions) + stav automatického ukládání
+   =================================================================== */
+
+.document-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .75rem;
+    margin-bottom: 1rem;
+    padding-bottom: .5rem;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.document-actions-caption {
+    margin: 0;
+    font-size: 1.75rem;
+}
+
+.document-actions-buttons {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+}
+
+.document-save-status {
+    font-size: .875rem;
+    color: #6c757d;
+    min-width: 6rem;
+    text-align: right;
+}
+
+.document-save-status.is-saved {
+    color: #198754;
+}
+
+.document-save-status.is-error {
+    color: #dc3545;
+    font-weight: 600;
+}

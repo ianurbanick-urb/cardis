@@ -215,6 +215,15 @@ namespace CARDIS.Controllers
                 return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.Document_No });
             }
 
+            ApplyHeaderEdits(existing, vm);
+
+            await _context.SaveChangesAsync();
+
+            return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.Document_No });
+        }
+
+        private static void ApplyHeaderEdits(SalesInvoiceHeader existing, SalesInvoiceHeaderCardViewModel vm)
+        {
             existing.Posting_Date = vm.Posting_Date;
             existing.Document_Date = vm.Document_Date;
             existing.Due_Date = vm.Due_Date;
@@ -228,10 +237,71 @@ namespace CARDIS.Controllers
             existing.Payment_Method_Code = vm.Payment_Method_Code;
             existing.Location_Code = vm.Location_Code;
             existing.Status = vm.Status ?? existing.Status;
+        }
+
+        /// <summary>
+        /// The card has no Save button: each change to the header is sent here and answered
+        /// with JSON (see wwwroot/js/document-autosave.js). Validation is the same as the full
+        /// post, so a value the card refuses when posted is refused here too - the difference
+        /// is only that the answer names the fields instead of re-rendering the page.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SaveHeader(SalesInvoiceHeaderCardViewModel vm)
+        {
+            var existing = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == vm.OriginalDocumentType && h.Document_No == vm.OriginalNo);
+
+            if (existing == null)
+            {
+                return NotFound(new { saved = false, message = "Doklad nebyl nalezen." });
+            }
+
+            if (existing.Status == "Converted")
+            {
+                return Conflict(new
+                {
+                    saved = false,
+                    message = "Doklad byl zkonvertován a nelze ho dále upravovat."
+                });
+            }
+
+            await ValidateLookupFieldsAsync(vm);
+
+            if (!ModelState.IsValid)
+            {
+                var errors = ModelState
+                    .Where(entry => entry.Value != null && entry.Value.Errors.Count > 0)
+                    .ToDictionary(
+                        entry => entry.Key,
+                        entry => string.Join(" ", entry.Value!.Errors.Select(error => error.ErrorMessage)));
+
+                return BadRequest(new { saved = false, message = "Chyba při ukládání", errors });
+            }
+
+            ApplyHeaderEdits(existing, vm);
 
             await _context.SaveChangesAsync();
 
-            return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.Document_No });
+            // What the server owns goes back to the card: the totals computed from the lines,
+            // and the lookup codes as they were normalized (a code typed in the wrong case or
+            // picked by description snaps back to the stored one).
+            return Json(new
+            {
+                saved = true,
+                fields = new Dictionary<string, string?>
+                {
+                    ["Amount"] = existing.Amount?.ToString(),
+                    ["Amount_Including_VAT"] = existing.Amount_Including_VAT?.ToString(),
+                    ["Customer_No"] = existing.Customer_No,
+                    ["General_Group_Code"] = existing.General_Group_Code,
+                    ["VAT_Group_Code"] = existing.VAT_Group_Code,
+                    ["Payment_Terms_Code"] = existing.Payment_Terms_Code,
+                    ["Payment_Method_Code"] = existing.Payment_Method_Code,
+                    ["Location_Code"] = existing.Location_Code,
+                    ["Status"] = existing.Status
+                }
+            });
         }
 
         [HttpPost]

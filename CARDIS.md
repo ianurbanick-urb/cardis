@@ -162,6 +162,33 @@ Fyzický příjem je oddělený od faktury dodavatele (skript 013):
   Index + Card). **Storno příjmu zatím není implementované.** 
 - No. Series: registr `PURCH_RECEIPT` → řada `PR-PRAHA-001`. 
 
+## Dokladová karta: akční lišta a automatické ukládání
+- Tlačítka dokladu jsou nahoře v jedné liště (sdílený partial 
+  `Views/Shared/_DocumentActions.cshtml`, model 
+  `DocumentActionsViewModel`): vlevo název a číslo dokladu, vpravo 
+  stav ukládání a akce. Pod formulářem už tlačítka nejsou. 
+- Karta nemá Save. Formulář nese `data-autosave-url` a 
+  `wwwroot/js/document-autosave.js` posílá každou změnu pole (change 
+  i input, debounce 500 ms) na JSON endpoint 
+  `SalesInvoiceHeaders/SaveHeader`. Stav se píše do lišty: 
+  „Ukládám… / Uloženo / Chyba při ukládání“. 
+- Validace je stejná jako u plného postu (`ValidateLookupFieldsAsync`), 
+  odpověď jen vrací chyby po polích – JS je vypíše do 
+  `asp-validation-for` spanu a pole označí `is-invalid`. Pole, která 
+  počítá server (Amount, Amount Including VAT, normalizované kódy 
+  číselníků), se z odpovědi obnoví; pole, ve kterém se zrovna píše, 
+  se nepřepisuje. 
+- Akce, která mění doklad (Účtovat, Convert to Order, Post), má 
+  `data-requires-save`: nejdřív dokončí rozpracované uložení a když 
+  selže, akci neprovede. Dotaz na potvrzení je v `data-confirm`, ne 
+  v inline `onsubmit`. 
+- Needitovatelný doklad (Status `Converted`) nedostane URL pro 
+  autosave, takže se nespustí; `SaveHeader` ho navíc odmítne s 409. 
+- Novou kartu na to napojíš trojicí: lištu postav do 
+  `DocumentActionsViewModel`, formuláři dej `data-autosave-url` a do 
+  sekce Scripts přidej `document-autosave.js`. Zatím je to jen na 
+  prodejní kartě. 
+
 ## Rámec aplikace, role a domovská stránka
 - Rám je v `Views/Shared/_Layout.cshtml`: horní lišta (globální 
   hledání → `Parts/Search`, pobočka z konstant `BranchDefaults`, 

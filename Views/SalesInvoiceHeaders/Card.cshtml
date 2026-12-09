@@ -14,16 +14,96 @@
     };
 
     ViewData["Title"] = $"{documentCaption} {Model.Document_No}";
+
+    // Everything that acts on the document sits in one bar above the card (shared partial
+    // _DocumentActions). The buttons that change it wait for the autosave to finish first.
+    var isEditable = Model.Status != "Converted";
+
+    var documentActions = new CARDIS.ViewModels.DocumentActionsViewModel
+    {
+        Caption = documentCaption,
+        DocumentNo = Model.Document_No,
+        ShowSaveStatus = isEditable
+    };
+
+    if (isEditable)
+    {
+        if (Model.Document_Type == "Quote")
+        {
+            documentActions.Actions.Add(new CARDIS.ViewModels.DocumentActionViewModel
+            {
+                Text = "Convert to Order",
+                Style = "btn-success",
+                Controller = "SalesInvoiceHeaders",
+                Action = "ConvertToOrder",
+                Confirm = $"Zkonvertovat Quote {Model.Document_No} na Order? Quote zůstane zachován se stavem Converted a nebude dále editovatelný.",
+                WaitsForSave = true,
+                FormValues = new Dictionary<string, string?>
+                {
+                    ["documentType"] = Model.Document_Type,
+                    ["no"] = Model.Document_No
+                }
+            });
+        }
+        else if (Model.Document_Type == "Order")
+        {
+            documentActions.Actions.Add(new CARDIS.ViewModels.DocumentActionViewModel
+            {
+                Text = "Účtovat",
+                Style = "btn-success",
+                Controller = "SalesInvoiceHeaders",
+                Action = "ConvertToInvoice",
+                Confirm = $"Zkonvertovat Order {Model.Document_No} na Invoice? Order zůstane zachován se stavem Converted a nebude dále editovatelný.",
+                WaitsForSave = true,
+                FormValues = new Dictionary<string, string?>
+                {
+                    ["documentType"] = Model.Document_Type,
+                    ["no"] = Model.Document_No
+                }
+            });
+        }
+        else
+        {
+            documentActions.Actions.Add(new CARDIS.ViewModels.DocumentActionViewModel
+            {
+                Text = "Post",
+                Style = "btn-success",
+                Controller = "SalesInvoiceHeaders",
+                Action = "Post",
+                Confirm = $"Zaúčtovat doklad {Model.Document_No}? Draft bude po zaúčtování smazán a nahrazen trvalým záznamem.",
+                WaitsForSave = true,
+                FormValues = new Dictionary<string, string?>
+                {
+                    ["documentType"] = Model.Document_Type,
+                    ["no"] = Model.Document_No
+                }
+            });
+        }
+    }
+
+    documentActions.Actions.Add(new CARDIS.ViewModels.DocumentActionViewModel
+    {
+        Text = "Zpět na seznam",
+        Style = "btn-secondary",
+        Url = Url.Action("Index", "SalesInvoiceHeaders", new { documentType = Model.Document_Type })
+    });
 }
 
-<h1>@documentCaption @Model.Document_No</h1>
+@await Html.PartialAsync("_DocumentActions", documentActions)
 
 @if (TempData["PostError"] is string postError)
 {
     <div class="alert alert-danger">@postError</div>
 }
 
-<form asp-controller="SalesInvoiceHeaders" asp-action="Card" method="post">
+@*
+    No Save button: every change to a field is posted to SaveHeader by
+    wwwroot/js/document-autosave.js and the status shows up in the bar above. The action
+    still points at the full Card post, so the card keeps working if the script does not
+    run. A document that can no longer be edited gets no autosave URL, so nothing starts.
+*@
+<form asp-controller="SalesInvoiceHeaders" asp-action="Card" method="post"
+      data-autosave-url="@(isEditable ? Url.Action("SaveHeader", "SalesInvoiceHeaders") : null)">
 
     <input type="hidden" asp-for="OriginalDocumentType" />
     <input type="hidden" asp-for="OriginalNo" />
@@ -171,78 +251,30 @@
         </div>
     </div>
 
-    <a class="btn btn-secondary"
-       asp-controller="SalesInvoiceHeaders"
-       asp-action="Index"
-       asp-route-documentType="@Model.Document_Type">
-        Back to list
-    </a>
-
-    @if (Model.Status != "Converted")
-    {
-        <button type="submit" class="btn btn-primary">
-            Save
-        </button>
-    }
-
 </form>
 
-@if (Model.Document_Type == "Quote")
+@if (Model.Document_Type == "Quote" && Model.Status == "Converted")
 {
-    if (Model.Status == "Converted")
-    {
-        <div class="alert alert-info">
-            Tento Quote byl zkonvertován na Order
-            @if (ViewBag.ConvertedToOrderNo is string convertedOrderNo)
-            {
-                <a asp-controller="SalesInvoiceHeaders" asp-action="Card" asp-route-documentType="Order" asp-route-no="@convertedOrderNo">@convertedOrderNo</a>
-            }
-            a nelze dále upravovat ani znovu konvertovat.
-        </div>
-    }
-    else
-    {
-        <form asp-controller="SalesInvoiceHeaders" asp-action="ConvertToOrder" method="post" class="d-inline"
-              onsubmit="return confirm('Zkonvertovat Quote @Model.Document_No na Order? Quote zůstane zachován se stavem Converted a nebude dále editovatelný.');">
-            <input type="hidden" name="documentType" value="@Model.Document_Type" />
-            <input type="hidden" name="no" value="@Model.Document_No" />
-            <button type="submit" class="btn btn-success mb-3">Convert to Order</button>
-        </form>
-    }
+    <div class="alert alert-info">
+        Tento Quote byl zkonvertován na Order
+        @if (ViewBag.ConvertedToOrderNo is string convertedOrderNo)
+        {
+            <a asp-controller="SalesInvoiceHeaders" asp-action="Card" asp-route-documentType="Order" asp-route-no="@convertedOrderNo">@convertedOrderNo</a>
+        }
+        a nelze dále upravovat ani znovu konvertovat.
+    </div>
 }
 
-@if (Model.Document_Type == "Order")
+@if (Model.Document_Type == "Order" && Model.Status == "Converted")
 {
-    if (Model.Status == "Converted")
-    {
-        <div class="alert alert-info">
-            Tento Order byl zkonvertován na Invoice
-            @if (ViewBag.ConvertedToInvoiceNo is string convertedNo)
-            {
-                <a asp-controller="SalesInvoiceHeaders" asp-action="Card" asp-route-documentType="Invoice" asp-route-no="@convertedNo">@convertedNo</a>
-            }
-            a nelze dále upravovat ani znovu konvertovat.
-        </div>
-    }
-    else
-    {
-        <form asp-controller="SalesInvoiceHeaders" asp-action="ConvertToInvoice" method="post" class="d-inline"
-              onsubmit="return confirm('Zkonvertovat Order @Model.Document_No na Invoice? Order zůstane zachován se stavem Converted a nebude dále editovatelný.');">
-            <input type="hidden" name="documentType" value="@Model.Document_Type" />
-            <input type="hidden" name="no" value="@Model.Document_No" />
-            <button type="submit" class="btn btn-success mb-3">Convert to Invoice</button>
-        </form>
-    }
-}
-
-@if (Model.Document_Type == "Invoice" || Model.Document_Type == "Credit Memo")
-{
-    <form asp-controller="SalesInvoiceHeaders" asp-action="Post" method="post" class="d-inline"
-          onsubmit="return confirm('Zaúčtovat doklad @Model.Document_No? Draft bude po zaúčtování smazán a nahrazen trvalým záznamem.');">
-        <input type="hidden" name="documentType" value="@Model.Document_Type" />
-        <input type="hidden" name="no" value="@Model.Document_No" />
-        <button type="submit" class="btn btn-success mb-3">Post</button>
-    </form>
+    <div class="alert alert-info">
+        Tento Order byl zkonvertován na Invoice
+        @if (ViewBag.ConvertedToInvoiceNo is string convertedNo)
+        {
+            <a asp-controller="SalesInvoiceHeaders" asp-action="Card" asp-route-documentType="Invoice" asp-route-no="@convertedNo">@convertedNo</a>
+        }
+        a nelze dále upravovat ani znovu konvertovat.
+    </div>
 }
 
 <div class="card mb-3">
@@ -394,6 +426,7 @@
 }
 
 @section Scripts {
+    <script src="~/js/document-autosave.js" asp-append-version="true"></script>
     <script>
         (function () {
             var typeSelect = document.getElementById('lineType');

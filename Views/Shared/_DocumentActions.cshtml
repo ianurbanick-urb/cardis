@@ -1,0 +1,39 @@
+@model CARDIS.ViewModels.DocumentActionsViewModel
+
+@*
+    The action bar of a document card: caption on the left, save status and buttons on the
+    right. Buttons that change the document carry data-requires-save, which tells
+    document-autosave.js to finish any pending header save before the action runs.
+*@
+
+<div class="document-actions">
+    <h1 class="document-actions-caption">@Model.Caption @Model.DocumentNo</h1>
+
+    <div class="document-actions-buttons">
+        @if (Model.ShowSaveStatus)
+        {
+            <span class="document-save-status" data-save-status role="status" aria-live="polite"></span>
+        }
+
+        @foreach (var action in Model.Actions)
+        {
+            if (!string.IsNullOrEmpty(action.Url))
+            {
+                <a class="btn @action.Style" href="@action.Url">@action.Text</a>
+            }
+            else
+            {
+                <form asp-controller="@action.Controller" asp-action="@action.Action" method="post"
+                      class="d-inline"
+                      data-requires-save="@(action.WaitsForSave ? "true" : null)"
+                      data-confirm="@action.Confirm">
+                    @foreach (var value in action.FormValues)
+                    {
+                        <input type="hidden" name="@value.Key" value="@value.Value" />
+                    }
+                    <button type="submit" class="btn @action.Style">@action.Text</button>
+                </form>
+            }
+        }
+    </div>
+</div>
