@@ -1,0 +1,79 @@
+@model IEnumerable<CARDIS.ViewModels.GoodsShipmentRowViewModel>
+@using CARDIS.Models
+@using CARDIS.Services
+@inject ICurrentUserService CurrentUser
+
+@{
+    ViewData["Title"] = "Výdej zboží";
+    var today = DateOnly.FromDateTime(DateTime.Today);
+}
+
+<h1>Výdej zboží</h1>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger">@postError</div>
+}
+
+@if (TempData["PostSuccess"] is string postSuccess)
+{
+    <div class="alert alert-success">@postSuccess</div>
+}
+
+<p class="text-muted">
+    Prodejní objednávky, na kterých zbývá vydat zboží. Výdej odepíše zboží ze skladu;
+    do účetnictví se nic nezapisuje, to udělá až faktura zákazníkovi.
+</p>
+
+@if (!Model.Any())
+{
+    <p class="cardis-empty">Nic nečeká</p>
+}
+else
+{
+    <table class="table table-striped align-middle">
+        <thead>
+            <tr>
+                <th>Objednávka</th>
+                <th>Zákazník</th>
+                <th>Lokace</th>
+                <th>Stav</th>
+                <th>Řádků</th>
+                <th>K výdeji</th>
+                <th>Termín</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var row in Model)
+            {
+                <tr>
+                    <td>
+                        <a asp-controller="SalesInvoiceHeaders" asp-action="Card"
+                           asp-route-documentType="Order" asp-route-no="@row.Order_No">@row.Order_No</a>
+                    </td>
+                    <td>@row.Customer_No @row.Sell_to_Customer_Name</td>
+                    <td>@row.Location_Code</td>
+                    <td>@row.Status</td>
+                    <td>@row.Line_Count</td>
+                    <td>@row.Outstanding_Quantity.ToString("0.##")</td>
+                    <td>
+                        @if (row.Promised_Delivery_Date.HasValue)
+                        {
+                            <span class="@(row.Promised_Delivery_Date.Value < today ? "text-danger fw-semibold" : "")">
+                                @row.Promised_Delivery_Date.Value.ToString("dd.MM.yyyy")
+                            </span>
+                        }
+                    </td>
+                    <td>
+                        @if (CurrentUser.HasPermission(Permissions.SalesShipmentPost))
+                        {
+                            <a class="btn btn-sm btn-primary" asp-controller="SalesInvoiceHeaders" asp-action="PostOrder"
+                               asp-route-no="@row.Order_No" asp-route-mode="ship">Vydat</a>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}

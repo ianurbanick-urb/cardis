@@ -21,15 +21,17 @@ namespace CARDIS.Controllers
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
         private readonly SalesInvoicePostingService _postingService;
+        private readonly SalesShipmentPostingService _shipmentPostingService;
         private readonly ICurrentUserService _currentUser;
 
         public SalesInvoiceHeadersController(
             CardisDbContext context, NumberSeriesService numberSeriesService, SalesInvoicePostingService postingService,
-            ICurrentUserService currentUser)
+            SalesShipmentPostingService shipmentPostingService, ICurrentUserService currentUser)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
             _postingService = postingService;
+            _shipmentPostingService = shipmentPostingService;
             _currentUser = currentUser;
         }
 
@@ -413,115 +415,6 @@ namespace CARDIS.Controllers
 
             TempData["PostSuccess"] = $"Doklad {no} byl zaúčtován.";
             return RedirectToAction("Index", new { documentType });
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        [HasDocumentPermission("Sales", "Post")]
-        public async Task<IActionResult> ConvertToInvoice(string documentType, string no)
-        {
-            var order = await _context.SalesInvoiceHeaders
-                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
-
-            if (order == null)
-            {
-                return NotFound();
-            }
-
-            if (order.Document_Type != "Order")
-            {
-                TempData["PostError"] = "Na Invoice lze konvertovat jen doklad typu Order.";
-                return RedirectToAction("Card", new { documentType, no });
-            }
-
-            if (order.Status == "Converted")
-            {
-                TempData["PostError"] = $"Order {no} byl již zkonvertován na Invoice.";
-                return RedirectToAction("Card", new { documentType, no });
-            }
-
-            var lines = await _context.SalesInvoiceLines
-                .Where(l => l.Document_Type == documentType && l.Document_No == no)
-                .OrderBy(l => l.Line_No)
-                .ToListAsync();
-
-            if (lines.Count == 0)
-            {
-                TempData["PostError"] = "Order nemá žádné řádky.";
-                return RedirectToAction("Card", new { documentType, no });
-            }
-
-            // The invoice is made where the order was, so it draws from that location's series.
-            var (invoiceNo, invoiceError) = await _numberSeriesService.GetNextNoAsync(
-                NoSeriesRegisters.SalesInvoice, order.Branch_ID, order.Location_Code);
-
-            if (string.IsNullOrEmpty(invoiceNo))
-            {
-                TempData["PostError"] = "Nepodařilo se přidělit číslo dokladu (No. Series pro Sales Invoice není nastavena).";
-                return RedirectToAction("Card", new { documentType, no });
-            }
-
-            await using var transaction = await _context.Database.BeginTransactionAsync();
-
-            try
-            {
-                _context.SalesInvoiceHeaders.Add(new SalesInvoiceHeader
-                {
-                    Document_Type = "Invoice",
-                    Document_No = invoiceNo,
-                    Order_No = order.Document_No,
-                    Posting_Date = order.Posting_Date,
-                    Document_Date = order.Document_Date,
-                    Due_Date = order.Due_Date,
-                    Promised_Delivery_Date = order.Promised_Delivery_Date,
-                    Customer_No = order.Customer_No,
-                    Sell_to_Customer_Name = order.Sell_to_Customer_Name,
-                    General_Group_Code = order.General_Group_Code,
-                    VAT_Group_Code = order.VAT_Group_Code,
-                    Currency_Code = order.Currency_Code,
-                    Payment_Terms_Code = order.Payment_Terms_Code,
-                    Payment_Method_Code = order.Payment_Method_Code,
-                    Location_Code = order.Location_Code,
-                    Status = "Draft",
-                    Amount = order.Amount,
-                    Amount_Including_VAT = order.Amount_Including_VAT
-                });
-
-                foreach (var line in lines)
-                {
-                    _context.SalesInvoiceLines.Add(new SalesInvoiceLine
-                    {
-                        Document_Type = "Invoice",
-                        Document_No = invoiceNo,
-                        Line_No = line.Line_No,
-                        Type = line.Type,
-                        No_ = line.No_,
-                        Location_Code = line.Location_Code,
-                        Description = line.Description,
-                        Unit_of_Measure = line.Unit_of_Measure,
-                        Quantity = line.Quantity,
-                        Unit_Price = line.Unit_Price,
-                        Product_Group_Code = line.Product_Group_Code,
-                        Line_Amount = line.Line_Amount,
-                        VAT_Percent = line.VAT_Percent,
-                        Amount_Including_VAT = line.Amount_Including_VAT
-                    });
-                }
-
-                order.Status = "Converted";
-
-                await _context.SaveChangesAsync();
-                await transaction.CommitAsync();
-            }
-            catch (Exception ex)
-            {
-                await transaction.RollbackAsync();
-                TempData["PostError"] = $"Konverze na Invoice selhala, transakce byla vrácena zpět: {ex.Message}";
-                return RedirectToAction("Card", new { documentType, no });
-            }
-
-            TempData["PostSuccess"] = $"Order {no} byl zkonvertován na Invoice {invoiceNo}.";
-            return RedirectToAction("Card", new { documentType = "Invoice", no = invoiceNo });
         }
 
         [HttpPost]
@@ -1020,5 +913,575 @@ namespace CARDIS.Controllers
 
             ViewBag.LocationList = new SelectList(locations, "Code", "Description", selectedCode);
         }
+
+        // ==================================================================
+        // Sales Order -> Sales Shipment -> Sales Invoice
+        //
+        // "Účtovat" on an order no longer copies it into an invoice wholesale. It opens the
+        // dialog below, which either sends the goods out, bills what already went out, or
+        // does both in that order.
+        // ==================================================================
+
+        /// <summary>The "Účtovat" dialog of a sales order: ship, invoice, or both.</summary>
+        [HttpGet]
+        public async Task<IActionResult> PostOrder(string no, string? mode = null)
+        {
+            var header = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == "Order" && h.Document_No == no);
+
+            if (header == null)
+            {
+                return NotFound();
+            }
+
+            var canShip = _currentUser.HasPermission(Permissions.SalesShipmentPost);
+            var canInvoice = _currentUser.HasPermission(Permissions.SalesInvoicePost);
+
+            // Neither half of the dialog would be usable - that is the 403 page, not an
+            // empty form.
+            if (!canShip && !canInvoice)
+            {
+                return Forbid();
+            }
+
+            if (SalesOrderStatus.IsLocked(header.Status))
+            {
+                TempData["PostError"] = $"Objednávka {no} je ve stavu '{header.Status}' a nelze ji dále účtovat.";
+                return RedirectToAction("Card", new { documentType = "Order", no });
+            }
+
+            var vm = await BuildPostOrderViewModelAsync(header, mode, canShip, canInvoice);
+
+            return View(vm);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> PostOrder(string no, string mode, DateOnly postingDate,
+            int[] lineNos, decimal?[] quantities)
+        {
+            var header = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == "Order" && h.Document_No == no);
+
+            if (header == null)
+            {
+                return NotFound();
+            }
+
+            var shipping = mode is SalesPostOrderViewModel.ModeShip or SalesPostOrderViewModel.ModeShipAndInvoice;
+            var invoicing = mode is SalesPostOrderViewModel.ModeInvoice or SalesPostOrderViewModel.ModeShipAndInvoice;
+
+            if (!shipping && !invoicing)
+            {
+                TempData["PostError"] = "Vyberte, co se má s objednávkou udělat.";
+                return RedirectToAction("PostOrder", new { no });
+            }
+
+            // The same rights the dialog hides its options by, checked again here - a hidden
+            // button is a convenience, not the guard.
+            if (shipping && !_currentUser.HasPermission(Permissions.SalesShipmentPost))
+            {
+                return Forbid();
+            }
+
+            if (invoicing && !_currentUser.HasPermission(Permissions.SalesInvoicePost))
+            {
+                return Forbid();
+            }
+
+            string? shipmentNo = null;
+
+            if (shipping)
+            {
+                if (lineNos.Length != quantities.Length)
+                {
+                    TempData["PostError"] = "Formulář výdeje přišel poškozený, zkuste to znovu.";
+                    return RedirectToAction("PostOrder", new { no, mode });
+                }
+
+                var requested = new Dictionary<int, decimal>();
+
+                for (var i = 0; i < lineNos.Length; i++)
+                {
+                    var quantity = quantities[i] ?? 0m;
+
+                    if (quantity != 0m)
+                    {
+                        requested[lineNos[i]] = quantity;
+                    }
+                }
+
+                if (requested.Count == 0)
+                {
+                    TempData["PostError"] = "Není zadán žádný řádek k výdeji.";
+                    return RedirectToAction("PostOrder", new { no, mode });
+                }
+
+                var shipResult = await _shipmentPostingService.ShipAsync(no, postingDate, requested);
+
+                if (!shipResult.Success)
+                {
+                    TempData["PostError"] = shipResult.ErrorMessage;
+                    return RedirectToAction("PostOrder", new { no, mode });
+                }
+
+                shipmentNo = shipResult.ShipmentNo;
+            }
+
+            if (!invoicing)
+            {
+                TempData["PostSuccess"] = $"Výdej {shipmentNo} byl zaúčtován, zboží je vyskladněno.";
+                return RedirectToAction("Card", "SalesShipments", new { no = shipmentNo });
+            }
+
+            // The shipment above moved quantities the invoice is about to read, so the order
+            // is taken fresh rather than from what was loaded before it ran.
+            _context.ChangeTracker.Clear();
+
+            var orderForInvoice = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == "Order" && h.Document_No == no);
+
+            if (orderForInvoice == null)
+            {
+                return NotFound();
+            }
+
+            var (invoiceNo, invoiceError) = await CreateInvoiceFromShipmentsAsync(orderForInvoice);
+
+            if (invoiceError != null)
+            {
+                // A shipment that went through stays posted - it is a physical fact. Only the
+                // invoicing half failed, and the message says so.
+                TempData["PostError"] = shipmentNo == null
+                    ? invoiceError
+                    : $"Výdej {shipmentNo} byl zaúčtován, ale fakturu se založit nepodařilo: {invoiceError}";
+
+                return RedirectToAction("PostOrder", new { no });
+            }
+
+            TempData["PostSuccess"] = shipmentNo == null
+                ? $"Faktura {invoiceNo} byla založena z výdejů objednávky {no}."
+                : $"Výdej {shipmentNo} byl zaúčtován a faktura {invoiceNo} založena.";
+
+            return RedirectToAction("Card", new { documentType = "Invoice", no = invoiceNo });
+        }
+
+        /// <summary>
+        /// The "Načíst řádky výdejů" picker for an invoice: this customer's shipped-but-
+        /// unbilled shipment lines.
+        /// </summary>
+        [HttpGet]
+        [HasPermission(Permissions.SalesInvoiceEdit)]
+        public async Task<IActionResult> ShipmentLines(string no)
+        {
+            var invoice = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == "Invoice" && h.Document_No == no);
+
+            if (invoice == null)
+            {
+                return NotFound();
+            }
+
+            return View(await BuildShipmentLinesViewModelAsync(invoice));
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.SalesInvoiceEdit)]
+        public async Task<IActionResult> ShipmentLines(string no, int[] include, string[] shipmentNos,
+            int[] shipmentLineNos, decimal?[] quantities, decimal?[] unitPrices)
+        {
+            var invoice = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == "Invoice" && h.Document_No == no);
+
+            if (invoice == null)
+            {
+                return NotFound();
+            }
+
+            if (shipmentNos.Length != shipmentLineNos.Length
+                || shipmentNos.Length != quantities.Length
+                || shipmentNos.Length != unitPrices.Length)
+            {
+                TempData["PostError"] = "Formulář výběru výdejů přišel poškozený, zkuste to znovu.";
+                return RedirectToAction("ShipmentLines", new { no });
+            }
+
+            var chosen = include.ToHashSet();
+            var added = 0;
+
+            var lastLineNo = await _context.SalesInvoiceLines
+                .Where(l => l.Document_Type == "Invoice" && l.Document_No == no)
+                .Select(l => (int?)l.Line_No)
+                .MaxAsync() ?? 0;
+
+            for (var i = 0; i < shipmentNos.Length; i++)
+            {
+                if (!chosen.Contains(i))
+                {
+                    continue;
+                }
+
+                var quantity = quantities[i] ?? 0m;
+
+                if (quantity <= 0m)
+                {
+                    continue;
+                }
+
+                var shipmentLine = await _context.SalesShipmentLines
+                    .FirstOrDefaultAsync(l => l.Shipment_No == shipmentNos[i] && l.Line_No == shipmentLineNos[i]);
+
+                if (shipmentLine == null)
+                {
+                    TempData["PostError"] = $"Výdej {shipmentNos[i]} řádek {shipmentLineNos[i]} nebyl nalezen.";
+                    return RedirectToAction("ShipmentLines", new { no });
+                }
+
+                var open = (shipmentLine.Quantity ?? 0m) - shipmentLine.Quantity_Invoiced;
+
+                if (quantity > open)
+                {
+                    TempData["PostError"] =
+                        $"Výdej {shipmentLine.Shipment_No}/{shipmentLine.Line_No}: k fakturaci zbývá {open}, " +
+                        $"nelze načíst {quantity}.";
+                    return RedirectToAction("ShipmentLines", new { no });
+                }
+
+                var orderLine = await FindOrderLineAsync(shipmentLine.Order_No, shipmentLine.Order_Line_No);
+
+                var unitPrice = unitPrices[i] ?? orderLine?.Unit_Price;
+                var lineAmount = unitPrice.HasValue ? quantity * unitPrice.Value : (decimal?)null;
+
+                var (_, productGroupCode, vatGroupCode, unitOfMeasure) =
+                    await ResolveLineMasterDataAsync(shipmentLine.Type, shipmentLine.No_);
+
+                var vatPercent = orderLine?.VAT_Percent
+                    ?? await ResolveVatPercentAsync(invoice.General_Group_Code, vatGroupCode);
+
+                lastLineNo += 10000;
+
+                _context.SalesInvoiceLines.Add(new SalesInvoiceLine
+                {
+                    Document_Type = "Invoice",
+                    Document_No = no,
+                    Line_No = lastLineNo,
+                    Type = shipmentLine.Type,
+                    No_ = shipmentLine.No_,
+                    Location_Code = shipmentLine.Location_Code,
+                    Description = shipmentLine.Description,
+                    Unit_of_Measure = shipmentLine.Unit_of_Measure ?? unitOfMeasure,
+                    Quantity = quantity,
+                    Unit_Price = unitPrice,
+                    Product_Group_Code = orderLine?.Product_Group_Code ?? productGroupCode,
+                    Line_Amount = lineAmount,
+                    VAT_Percent = vatPercent,
+                    Amount_Including_VAT = lineAmount.HasValue ? lineAmount * (1 + vatPercent / 100m) : null,
+                    Shipment_No = shipmentLine.Shipment_No,
+                    Shipment_Line_No = shipmentLine.Line_No,
+                    Order_No = shipmentLine.Order_No,
+                    Order_Line_No = shipmentLine.Order_Line_No
+                });
+
+                added++;
+            }
+
+            if (added == 0)
+            {
+                TempData["PostError"] = "Nebyl vybrán žádný řádek výdeje.";
+                return RedirectToAction("ShipmentLines", new { no });
+            }
+
+            await _context.SaveChangesAsync();
+            await RecalculateHeaderTotalsAsync("Invoice", no);
+
+            TempData["PostSuccess"] = $"Načteno {added} řádků z výdejů.";
+            return RedirectToAction("Card", new { documentType = "Invoice", no });
+        }
+
+        /// <summary>
+        /// Builds a draft invoice out of everything this order has shipped but not billed,
+        /// plus the lines that never ship (Account, Labor, Vehicle) and so are invoiced
+        /// straight off the order. Replaces the old "Convert to Invoice", which copied the
+        /// order wholesale whether the goods had gone out or not.
+        /// </summary>
+        private async Task<(string? InvoiceNo, string? Error)> CreateInvoiceFromShipmentsAsync(SalesInvoiceHeader order)
+        {
+            var orderLines = await _context.SalesInvoiceLines
+                .Where(l => l.Document_Type == "Order" && l.Document_No == order.Document_No)
+                .OrderBy(l => l.Line_No)
+                .ToListAsync();
+
+            var openShipmentLines = await _context.SalesShipmentLines
+                .Where(l => l.Order_No == order.Document_No && (l.Quantity ?? 0m) - l.Quantity_Invoiced > 0m)
+                .OrderBy(l => l.Shipment_No)
+                .ThenBy(l => l.Line_No)
+                .ToListAsync();
+
+            var directLines = orderLines
+                .Where(l => !SalesShipmentPostingService.IsShippableType(l.Type) && l.Type != "Comment")
+                .Where(l => (l.Quantity ?? 0m) - (l.Quantity_Invoiced ?? 0m) > 0m)
+                .ToList();
+
+            if (openShipmentLines.Count == 0 && directLines.Count == 0)
+            {
+                return (null, $"Objednávka {order.Document_No} nemá nic k fakturaci - " +
+                              "zboží buď ještě nebylo vydáno, nebo už je vyfakturované.");
+            }
+
+            var (invoiceNo, invoiceError) = await _numberSeriesService.GetNextNoAsync(
+                NoSeriesRegisters.SalesInvoice, order.Branch_ID, order.Location_Code);
+
+            if (string.IsNullOrEmpty(invoiceNo))
+            {
+                return (null, invoiceError ?? "Nepodařilo se přidělit číslo faktury.");
+            }
+
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+
+            try
+            {
+                _context.SalesInvoiceHeaders.Add(new SalesInvoiceHeader
+                {
+                    Document_Type = "Invoice",
+                    Document_No = invoiceNo,
+                    Order_No = order.Document_No,
+                    Posting_Date = order.Posting_Date,
+                    Document_Date = order.Document_Date,
+                    Due_Date = order.Due_Date,
+                    Promised_Delivery_Date = order.Promised_Delivery_Date,
+                    Customer_No = order.Customer_No,
+                    Sell_to_Customer_Name = order.Sell_to_Customer_Name,
+                    General_Group_Code = order.General_Group_Code,
+                    VAT_Group_Code = order.VAT_Group_Code,
+                    Currency_Code = order.Currency_Code,
+                    Payment_Terms_Code = order.Payment_Terms_Code,
+                    Payment_Method_Code = order.Payment_Method_Code,
+                    Branch_ID = order.Branch_ID,
+                    Location_Code = order.Location_Code,
+                    Status = "Draft"
+                });
+
+                var lineNo = 0;
+
+                foreach (var shipmentLine in openShipmentLines)
+                {
+                    var orderLine = orderLines.FirstOrDefault(l => l.Line_No == shipmentLine.Order_Line_No);
+                    var quantity = (shipmentLine.Quantity ?? 0m) - shipmentLine.Quantity_Invoiced;
+                    var unitPrice = orderLine?.Unit_Price;
+                    var lineAmount = unitPrice.HasValue ? quantity * unitPrice.Value : (decimal?)null;
+                    var vatPercent = orderLine?.VAT_Percent ?? 0m;
+
+                    lineNo += 10000;
+
+                    _context.SalesInvoiceLines.Add(new SalesInvoiceLine
+                    {
+                        Document_Type = "Invoice",
+                        Document_No = invoiceNo,
+                        Line_No = lineNo,
+                        Type = shipmentLine.Type,
+                        No_ = shipmentLine.No_,
+                        Location_Code = shipmentLine.Location_Code,
+                        Description = shipmentLine.Description,
+                        Unit_of_Measure = shipmentLine.Unit_of_Measure,
+                        Quantity = quantity,
+                        Unit_Price = unitPrice,
+                        Product_Group_Code = orderLine?.Product_Group_Code,
+                        Line_Amount = lineAmount,
+                        VAT_Percent = vatPercent,
+                        Amount_Including_VAT = lineAmount.HasValue ? lineAmount * (1 + vatPercent / 100m) : null,
+                        Shipment_No = shipmentLine.Shipment_No,
+                        Shipment_Line_No = shipmentLine.Line_No,
+                        Order_No = shipmentLine.Order_No,
+                        Order_Line_No = shipmentLine.Order_Line_No
+                    });
+                }
+
+                foreach (var orderLine in directLines)
+                {
+                    var quantity = (orderLine.Quantity ?? 0m) - (orderLine.Quantity_Invoiced ?? 0m);
+                    var lineAmount = orderLine.Unit_Price.HasValue ? quantity * orderLine.Unit_Price.Value : (decimal?)null;
+                    var vatPercent = orderLine.VAT_Percent ?? 0m;
+
+                    lineNo += 10000;
+
+                    _context.SalesInvoiceLines.Add(new SalesInvoiceLine
+                    {
+                        Document_Type = "Invoice",
+                        Document_No = invoiceNo,
+                        Line_No = lineNo,
+                        Type = orderLine.Type,
+                        No_ = orderLine.No_,
+                        Location_Code = orderLine.Location_Code,
+                        Description = orderLine.Description,
+                        Unit_of_Measure = orderLine.Unit_of_Measure,
+                        Quantity = quantity,
+                        Unit_Price = orderLine.Unit_Price,
+                        Product_Group_Code = orderLine.Product_Group_Code,
+                        Line_Amount = lineAmount,
+                        VAT_Percent = vatPercent,
+                        Amount_Including_VAT = lineAmount.HasValue ? lineAmount * (1 + vatPercent / 100m) : null,
+                        Order_No = order.Document_No,
+                        Order_Line_No = orderLine.Line_No
+                    });
+                }
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch (Exception ex)
+            {
+                await transaction.RollbackAsync();
+                return (null, $"Založení faktury selhalo, transakce byla vrácena zpět: {ex.Message}");
+            }
+
+            await RecalculateHeaderTotalsAsync("Invoice", invoiceNo);
+
+            return (invoiceNo, null);
+        }
+
+        private async Task<SalesPostOrderViewModel> BuildPostOrderViewModelAsync(
+            SalesInvoiceHeader header, string? mode, bool canShip, bool canInvoice)
+        {
+            var lines = await _context.SalesInvoiceLines
+                .Where(l => l.Document_Type == "Order" && l.Document_No == header.Document_No)
+                .OrderBy(l => l.Line_No)
+                .ToListAsync();
+
+            var shippedNotInvoiced = await _context.SalesShipmentLines
+                .Where(l => l.Order_No == header.Document_No)
+                .SumAsync(l => (decimal?)((l.Quantity ?? 0m) - l.Quantity_Invoiced)) ?? 0m;
+
+            var vm = new SalesPostOrderViewModel
+            {
+                Order_No = header.Document_No,
+                Customer_No = header.Customer_No,
+                Sell_to_Customer_Name = header.Sell_to_Customer_Name,
+                Location_Code = header.Location_Code,
+                Status = header.Status,
+                Posting_Date = DateOnly.FromDateTime(DateTime.Today),
+                CanShip = canShip,
+                CanInvoice = canInvoice,
+                ShippedNotInvoiced = shippedNotInvoiced
+            };
+
+            foreach (var line in lines)
+            {
+                if (SalesShipmentPostingService.IsShippableType(line.Type))
+                {
+                    var location = SalesShipmentPostingService.LocationOf(line, header);
+                    var outstanding = SalesShipmentPostingService.OutstandingQuantity(line);
+                    var available = await _shipmentPostingService.AvailableStockAsync(line.No_, location);
+
+                    vm.Lines.Add(new SalesShipLineViewModel
+                    {
+                        Line_No = line.Line_No,
+                        Type = line.Type,
+                        No_ = line.No_,
+                        Description = line.Description,
+                        Location_Code = location,
+                        Unit_of_Measure = line.Unit_of_Measure,
+                        Quantity = line.Quantity,
+                        Quantity_Shipped = line.Quantity_Shipped,
+                        Outstanding = outstanding,
+                        Available = available,
+                        // Never offer more than the location actually holds - the posting
+                        // would only reject it.
+                        Qty_to_Ship = Math.Max(Math.Min(outstanding, available), 0m)
+                    });
+                }
+                else if (line.Type != "Comment")
+                {
+                    var outstanding = (line.Quantity ?? 0m) - (line.Quantity_Invoiced ?? 0m);
+
+                    if (outstanding > 0m)
+                    {
+                        vm.DirectLines.Add(new SalesDirectLineViewModel
+                        {
+                            Line_No = line.Line_No,
+                            Type = line.Type,
+                            No_ = line.No_,
+                            Description = line.Description,
+                            Quantity = line.Quantity,
+                            Quantity_Invoiced = line.Quantity_Invoiced,
+                            Outstanding = outstanding
+                        });
+                    }
+                }
+            }
+
+            // What the dialog opens on: what was asked for, else the first thing that can
+            // actually be done.
+            vm.Mode = mode switch
+            {
+                SalesPostOrderViewModel.ModeShip when canShip => SalesPostOrderViewModel.ModeShip,
+                SalesPostOrderViewModel.ModeInvoice when canInvoice => SalesPostOrderViewModel.ModeInvoice,
+                SalesPostOrderViewModel.ModeShipAndInvoice when canShip && canInvoice =>
+                    SalesPostOrderViewModel.ModeShipAndInvoice,
+                _ => canShip && vm.HasAnythingToShip
+                    ? SalesPostOrderViewModel.ModeShip
+                    : canInvoice
+                        ? SalesPostOrderViewModel.ModeInvoice
+                        : SalesPostOrderViewModel.ModeShip
+            };
+
+            return vm;
+        }
+
+        private async Task<SalesInvoiceShipmentLinesViewModel> BuildShipmentLinesViewModelAsync(SalesInvoiceHeader invoice)
+        {
+            var vm = new SalesInvoiceShipmentLinesViewModel
+            {
+                Invoice_No = invoice.Document_No,
+                Customer_No = invoice.Customer_No,
+                Sell_to_Customer_Name = invoice.Sell_to_Customer_Name
+            };
+
+            vm.ShipmentLines = await (
+                from shipmentLine in _context.SalesShipmentLines
+                join shipment in _context.SalesShipmentHeaders
+                    on shipmentLine.Shipment_No equals shipment.Shipment_No
+                where shipment.Sell_to_Customer_No == invoice.Customer_No
+                      && (shipmentLine.Quantity ?? 0m) - shipmentLine.Quantity_Invoiced > 0m
+                orderby shipment.Posting_Date, shipmentLine.Shipment_No, shipmentLine.Line_No
+                select new SalesOpenShipmentLineViewModel
+                {
+                    Shipment_No = shipmentLine.Shipment_No,
+                    Line_No = shipmentLine.Line_No,
+                    Posting_Date = shipment.Posting_Date,
+                    Order_No = shipmentLine.Order_No,
+                    Order_Line_No = shipmentLine.Order_Line_No,
+                    Type = shipmentLine.Type,
+                    No_ = shipmentLine.No_,
+                    Description = shipmentLine.Description,
+                    Unit_of_Measure = shipmentLine.Unit_of_Measure,
+                    Location_Code = shipmentLine.Location_Code,
+                    Quantity = shipmentLine.Quantity ?? 0m,
+                    Quantity_Invoiced = shipmentLine.Quantity_Invoiced,
+                    Open_Quantity = (shipmentLine.Quantity ?? 0m) - shipmentLine.Quantity_Invoiced,
+                    Unit_Price = (from orderLine in _context.SalesInvoiceLines
+                                  where orderLine.Document_Type == "Order"
+                                        && orderLine.Document_No == shipmentLine.Order_No
+                                        && orderLine.Line_No == shipmentLine.Order_Line_No
+                                  select orderLine.Unit_Price).FirstOrDefault()
+                })
+                .ToListAsync();
+
+            return vm;
+        }
+
+        private async Task<SalesInvoiceLine?> FindOrderLineAsync(string? orderNo, int? orderLineNo)
+        {
+            if (string.IsNullOrWhiteSpace(orderNo) || orderLineNo == null)
+            {
+                return null;
+            }
+
+            return await _context.SalesInvoiceLines
+                .FirstOrDefaultAsync(l => l.Document_Type == "Order"
+                    && l.Document_No == orderNo
+                    && l.Line_No == orderLineNo);
+        }
+
     }
 }

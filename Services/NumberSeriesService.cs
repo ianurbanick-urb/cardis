@@ -50,9 +50,26 @@ namespace CARDIS.Services
 
             var lastNo = line.LastNoUsed ?? line.StartingNo;
 
-            var prefix = new string(lastNo.TakeWhile(c => !char.IsDigit(c)).ToArray());
+            // The counter is the trailing run of digits, not the first one: a series whose
+            // name carries a location (SH-SKLAD1-000, SI-SKLAD2-000) has digits in the middle
+            // too, and splitting at the first of them would try to parse "1-000".
+            var splitAt = lastNo.Length;
 
-            var numericPart = lastNo.Substring(prefix.Length);
+            while (splitAt > 0 && char.IsDigit(lastNo[splitAt - 1]))
+            {
+                splitAt--;
+            }
+
+            var prefix = lastNo.Substring(0, splitAt);
+
+            var numericPart = lastNo.Substring(splitAt);
+
+            if (numericPart.Length == 0)
+            {
+                return (null,
+                    $"Číselná řada {assignment.No_Series_Code} má poslední číslo '{lastNo}' bez číselné části, " +
+                    "další číslo z něj nejde odvodit.");
+            }
 
             var nextNumber = int.Parse(numericPart) + line.IncrementByNo;
 

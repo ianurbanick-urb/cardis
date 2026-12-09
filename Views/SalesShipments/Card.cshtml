@@ -1,0 +1,123 @@
+@model CARDIS.Models.SalesShipmentHeader
+
+@{
+    ViewData["Title"] = $"Sales Shipment {Model.Shipment_No}";
+    var lines = ViewBag.Lines as List<CARDIS.Models.SalesShipmentLine> ?? new List<CARDIS.Models.SalesShipmentLine>();
+    var ledgerEntries = ViewBag.LedgerEntries as List<CARDIS.Models.ItemLedgerEntry> ?? new List<CARDIS.Models.ItemLedgerEntry>();
+}
+
+<div class="d-flex justify-content-between align-items-center">
+    <h1>Sales Shipment @Model.Shipment_No</h1>
+    <a class="btn btn-secondary" asp-controller="SalesShipments" asp-action="Index">Zpět na seznam</a>
+</div>
+
+@if (TempData["PostSuccess"] is string postSuccess)
+{
+    <div class="alert alert-success">@postSuccess</div>
+}
+
+<p class="text-muted">
+    Zaúčtovaný výdej. Je to záznam o tom, co odešlo - needituje se a storno zatím není.
+</p>
+
+<div class="card mb-3">
+    <div class="card-header"><strong>General</strong></div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-3">
+                <label class="form-label">Posting Date</label>
+                <input class="form-control" value="@Model.Posting_Date" readonly />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Zákazník</label>
+                <input class="form-control" value="@Model.Sell_to_Customer_No" readonly />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Order No.</label>
+                <input class="form-control" value="@Model.Order_No" readonly />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Pobočka</label>
+                <input class="form-control" value="@Model.Branch_ID" readonly />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Location</label>
+                <input class="form-control" value="@Model.Location_Code" readonly />
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header"><strong>Řádky</strong></div>
+    <div class="card-body">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr>
+                    <th>Line No.</th>
+                    <th>Objednávka</th>
+                    <th>Type</th>
+                    <th>No.</th>
+                    <th>Description</th>
+                    <th>Location</th>
+                    <th>Unit of Measure</th>
+                    <th>Quantity</th>
+                    <th>Náklad (FIFO)</th>
+                    <th>Vyfakturováno</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var line in lines)
+                {
+                    <tr>
+                        <td>@line.Line_No</td>
+                        <td>@line.Order_No / @line.Order_Line_No</td>
+                        <td>@line.Type</td>
+                        <td>@line.No_</td>
+                        <td>@line.Description</td>
+                        <td>@line.Location_Code</td>
+                        <td>@line.Unit_of_Measure</td>
+                        <td>@line.Quantity</td>
+                        <td>@line.Cost_Amount.ToString("0.00")</td>
+                        <td>@line.Quantity_Invoiced.ToString("0.##")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header"><strong>Pohyb skladu</strong></div>
+    <div class="card-body">
+        <table class="table table-sm table-striped align-middle">
+            <thead>
+                <tr>
+                    <th>Entry No.</th>
+                    <th>Entry Type</th>
+                    <th>Item</th>
+                    <th>Location</th>
+                    <th>Řádek dokladu</th>
+                    <th>Posting Date</th>
+                    <th>Quantity</th>
+                    <th>Cost Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var entry in ledgerEntries)
+                {
+                    <tr>
+                        <td>@entry.Entry_No</td>
+                        <td>@entry.Entry_Type</td>
+                        <td>@entry.Item_No</td>
+                        <td>@entry.Location_Code</td>
+                        <td>@entry.Document_Line_No</td>
+                        <td>@entry.Posting_Date</td>
+                        <td>@entry.Quantity</td>
+                        <td>@entry.Cost_Amount.ToString("0.00")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

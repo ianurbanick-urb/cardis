@@ -14,7 +14,8 @@ namespace CARDIS.Services
     {
         public static async Task<(bool Success, string? ErrorMessage, decimal TotalCost)> ConsumeAsync(
             CardisDbContext context, string entryType, string itemNo, string locationCode,
-            decimal quantityToConsume, string documentNo, DateOnly postingDate)
+            decimal quantityToConsume, string documentNo, DateOnly postingDate,
+            int? documentLineNo = null, string? branchId = null)
         {
             var layers = await context.ItemLedgerEntries
                 .FromSqlInterpolated($@"
@@ -75,7 +76,9 @@ namespace CARDIS.Services
                 Cost_Amount = -totalCost,
                 Unit_Cost = quantityToConsume == 0m ? 0m : Math.Round(totalCost / quantityToConsume, 2),
                 Remaining_Quantity = 0m,
-                Is_Open = false
+                Is_Open = false,
+                Document_Line_No = documentLineNo,
+                Branch_ID = branchId
             };
 
             context.ItemLedgerEntries.Add(outboundEntry);

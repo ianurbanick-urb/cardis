@@ -1,4 +1,6 @@
 @model CARDIS.ViewModels.SalesInvoiceHeaderCardViewModel
+@using CARDIS.Services
+@inject ICurrentUserService CurrentUser
 
 @{
     // Same template as Views/PurchaseHeaders/Card.cshtml: Document_Type is not shown
@@ -48,24 +50,34 @@
         }
         else if (Model.Document_Type == "Order")
         {
-            documentActions.Actions.Add(new CARDIS.ViewModels.DocumentActionViewModel
+            // Účtovat is no longer one irreversible step: it opens the dialog that chooses
+            // between shipping the goods, billing what already went out, or both. Drawn for
+            // anyone who may do either half - the dialog hides the half they may not.
+            if (CurrentUser.HasAnyPermission(
+                    CARDIS.Models.Permissions.SalesShipmentPost,
+                    CARDIS.Models.Permissions.SalesInvoicePost))
             {
-                Text = "Účtovat",
-                Style = "btn-success",
-                Controller = "SalesInvoiceHeaders",
-                Action = "ConvertToInvoice",
-                RequiredPermission = CARDIS.Models.Permissions.SalesOrderPost,
-                Confirm = $"Zkonvertovat Order {Model.Document_No} na Invoice? Order zůstane zachován se stavem Converted a nebude dále editovatelný.",
-                WaitsForSave = true,
-                FormValues = new Dictionary<string, string?>
+                documentActions.Actions.Add(new CARDIS.ViewModels.DocumentActionViewModel
                 {
-                    ["documentType"] = Model.Document_Type,
-                    ["no"] = Model.Document_No
-                }
-            });
+                    Text = "Účtovat",
+                    Style = "btn-success",
+                    Url = Url.Action("PostOrder", "SalesInvoiceHeaders", new { no = Model.Document_No })
+                });
+            }
         }
         else
         {
+            if (Model.Document_Type == "Invoice")
+            {
+                documentActions.Actions.Add(new CARDIS.ViewModels.DocumentActionViewModel
+                {
+                    Text = "Načíst řádky výdejů",
+                    Style = "btn-outline-primary",
+                    RequiredPermission = CARDIS.Models.Permissions.SalesInvoiceEdit,
+                    Url = Url.Action("ShipmentLines", "SalesInvoiceHeaders", new { no = Model.Document_No })
+                });
+            }
+
             documentActions.Actions.Add(new CARDIS.ViewModels.DocumentActionViewModel
             {
                 Text = "Post",

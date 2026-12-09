@@ -18,6 +18,9 @@ namespace CARDIS.Models
         public const string SalesInvoiceEdit = "Sales.Invoice.Edit";
         public const string SalesInvoicePost = "Sales.Invoice.Post";
         public const string SalesInvoiceDelete = "Sales.Invoice.Delete";
+        /// <summary>Shipping goods out is its own right, not part of invoicing.</summary>
+        public const string SalesShipmentPost = "Sales.Shipment.Post";
+
         public const string SalesCreditMemoView = "Sales.CreditMemo.View";
         public const string SalesCreditMemoEdit = "Sales.CreditMemo.Edit";
         public const string SalesCreditMemoPost = "Sales.CreditMemo.Post";

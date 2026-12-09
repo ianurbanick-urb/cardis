@@ -71,6 +71,8 @@ namespace CARDIS.Data
         public DbSet<RoleHomeWidget> RoleHomeWidgets { get; set; }
         public DbSet<PurchaseReceiptHeader> PurchaseReceiptHeaders { get; set; }
         public DbSet<PurchaseReceiptLine> PurchaseReceiptLines { get; set; }
+        public DbSet<SalesShipmentHeader> SalesShipmentHeaders { get; set; }
+        public DbSet<SalesShipmentLine> SalesShipmentLines { get; set; }
         public DbSet<ServiceHeader> ServiceHeaders { get; set; }
         public DbSet<ServiceLine> ServiceLines { get; set; }
         public DbSet<PostedServiceHeader> PostedServiceHeaders { get; set; }
@@ -723,6 +725,29 @@ namespace CARDIS.Data
                 .HasPrincipalKey(h => h.Receipt_No);
 
             modelBuilder.Entity<PurchaseReceiptLine>()
+                .HasOne(l => l.Location)
+                .WithMany()
+                .HasForeignKey(l => l.Location_Code)
+                .HasPrincipalKey(l => l.Code);
+
+            // The goods shipment mirrors the receipt: header keyed by Shipment_No, lines by
+            // (Shipment_No, Line_No).
+            modelBuilder.Entity<SalesShipmentHeader>()
+                .HasOne(s => s.Location)
+                .WithMany()
+                .HasForeignKey(s => s.Location_Code)
+                .HasPrincipalKey(l => l.Code);
+
+            modelBuilder.Entity<SalesShipmentLine>()
+                .HasKey(l => new { l.Shipment_No, l.Line_No });
+
+            modelBuilder.Entity<SalesShipmentLine>()
+                .HasOne(l => l.SalesShipmentHeader)
+                .WithMany()
+                .HasForeignKey(l => l.Shipment_No)
+                .HasPrincipalKey(h => h.Shipment_No);
+
+            modelBuilder.Entity<SalesShipmentLine>()
                 .HasOne(l => l.Location)
                 .WithMany()
                 .HasForeignKey(l => l.Location_Code)

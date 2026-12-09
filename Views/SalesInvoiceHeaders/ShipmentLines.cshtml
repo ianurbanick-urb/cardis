@@ -1,0 +1,95 @@
+@model CARDIS.ViewModels.SalesInvoiceShipmentLinesViewModel
+
+@{
+    ViewData["Title"] = $"Načíst řádky výdejů - {Model.Invoice_No}";
+    var invariant = System.Globalization.CultureInfo.InvariantCulture;
+}
+
+<h1>Načíst řádky výdejů do @Model.Invoice_No</h1>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger">@postError</div>
+}
+
+<p class="text-muted">
+    Výdeje zákazníka @Model.Customer_No @Model.Sell_to_Customer_Name, u kterých ještě zbývá
+    něco vyfakturovat. Cena se bere z řádku objednávky a jde přepsat.
+</p>
+
+@if (Model.ShipmentLines.Count == 0)
+{
+    <p class="cardis-empty">Žádný nevyfakturovaný výdej</p>
+
+    <a class="btn btn-secondary" asp-controller="SalesInvoiceHeaders" asp-action="Card"
+       asp-route-documentType="Invoice" asp-route-no="@Model.Invoice_No">Zpět na fakturu</a>
+}
+else
+{
+    <form asp-controller="SalesInvoiceHeaders" asp-action="ShipmentLines" method="post">
+        <input type="hidden" name="no" value="@Model.Invoice_No" />
+
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr>
+                    <th></th>
+                    <th>Výdej</th>
+                    <th>Datum</th>
+                    <th>Objednávka</th>
+                    <th>No.</th>
+                    <th>Description</th>
+                    <th>Location</th>
+                    <th>Vydáno</th>
+                    <th>Vyfakturováno</th>
+                    <th>Zbývá</th>
+                    <th>Quantity</th>
+                    <th>Unit Price</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (var i = 0; i < Model.ShipmentLines.Count; i++)
+                {
+                    var line = Model.ShipmentLines[i];
+
+                    <tr>
+                        <td>
+                            <input class="form-check-input" type="checkbox" name="include" value="@i" checked />
+                            <input type="hidden" name="shipmentNos" value="@line.Shipment_No" />
+                            <input type="hidden" name="shipmentLineNos" value="@line.Line_No" />
+                        </td>
+                        <td>
+                            <a asp-controller="SalesShipments" asp-action="Card" asp-route-no="@line.Shipment_No">
+                                @line.Shipment_No
+                            </a>
+                            <span class="text-muted small">/ @line.Line_No</span>
+                        </td>
+                        <td>@line.Posting_Date?.ToString("dd.MM.yyyy")</td>
+                        <td>@line.Order_No</td>
+                        <td>@line.No_</td>
+                        <td>@line.Description</td>
+                        <td>@line.Location_Code</td>
+                        <td>@line.Quantity.ToString("0.##")</td>
+                        <td>@line.Quantity_Invoiced.ToString("0.##")</td>
+                        <td>@line.Open_Quantity.ToString("0.##")</td>
+                        <td>
+                            <input name="quantities" type="number" step="any" min="0"
+                                   max="@line.Open_Quantity.ToString(invariant)"
+                                   class="form-control form-control-sm" style="max-width:120px"
+                                   value="@line.Open_Quantity.ToString(invariant)" />
+                        </td>
+                        <td>
+                            <input name="unitPrices" type="number" step="any"
+                                   class="form-control form-control-sm" style="max-width:140px"
+                                   value="@(line.Unit_Price?.ToString(invariant))" />
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <a class="btn btn-secondary" asp-controller="SalesInvoiceHeaders" asp-action="Card"
+           asp-route-documentType="Invoice" asp-route-no="@Model.Invoice_No">Zpět na fakturu</a>
+
+        <button type="submit" class="btn btn-primary">Načíst vybrané</button>
+    </form>
+}

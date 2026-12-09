@@ -117,6 +117,12 @@ namespace CARDIS.Services
 
             try
             {
+                // Locked for the rest of the transaction: the invoiced quantities on the
+                // shipment and on the order behind it move below, and two invoices billing
+                // the same shipment at once would otherwise both see it as fully open.
+                var shipmentLines = await LockShipmentLinesAsync(lines);
+                var orderLines = await LockOrderLinesAsync(lines, shipmentLines);
+
                 var entries = new List<GLEntry>();
 
                 foreach (var line in lines)
@@ -259,10 +265,29 @@ namespace CARDIS.Services
                                         Branch_ID = header.Branch_ID
                                     });
                                 }
+                                else if (!string.IsNullOrWhiteSpace(line.Shipment_No))
+                                {
+                                    // Billed from a shipment: the goods left stock when that
+                                    // shipment was posted, so nothing moves on the ledger here.
+                                    // Only the invoiced quantities advance, and the cost is the
+                                    // share of what the shipment actually consumed.
+                                    var (shipmentError, shippedCost) = ApplyShipmentInvoicing(
+                                        line, quantity, shipmentLines, orderLines);
+
+                                    if (shipmentError != null)
+                                    {
+                                        return new PostingResult(false, shipmentError);
+                                    }
+
+                                    costAmount = shippedCost;
+                                }
                                 else
                                 {
+                                    // A direct invoice - no order, no shipment - still has to
+                                    // take the goods off stock, so it consumes FIFO itself.
                                     var (success, errorMessage, totalCost) = await InventoryFifoConsumer.ConsumeAsync(
-                                        _context, "Sale", line.No_!, line.Location_Code!, quantity, documentNo, postingDate);
+                                        _context, "Sale", line.No_!, line.Location_Code!, quantity, documentNo, postingDate,
+                                        line.Line_No, header.Branch_ID);
 
                                     if (!success)
                                     {
@@ -304,6 +329,16 @@ namespace CARDIS.Services
                                 Description = $"Sklad - {line.Type} {line.No_}"
                             });
                         }
+                    }
+
+                    // Lines that never go through a shipment (Account, Service, Labor) are
+                    // invoiced straight off the order, so only the order line's invoiced
+                    // quantity moves.
+                    if (!isCreditMemo
+                        && string.IsNullOrWhiteSpace(line.Shipment_No)
+                        && !string.IsNullOrWhiteSpace(line.Order_No))
+                    {
+                        ApplyOrderInvoicing(line.Order_No, line.Order_Line_No, line.Quantity ?? 0m, orderLines);
                     }
                 }
 
@@ -381,7 +416,11 @@ namespace CARDIS.Services
                         Amount_Including_VAT = line.Amount_Including_VAT
                             ?? (line.Line_Amount.HasValue
                                 ? line.Line_Amount * (1 + (line.VAT_Percent ?? 0m) / 100m)
-                                : null)
+                                : null),
+                        Shipment_No = line.Shipment_No,
+                        Shipment_Line_No = line.Shipment_Line_No,
+                        Order_No = line.Order_No,
+                        Order_Line_No = line.Order_Line_No
                     });
 
                     if (!isCreditMemo && line.Type == "Vehicle" && !string.IsNullOrWhiteSpace(line.No_))
@@ -408,6 +447,11 @@ namespace CARDIS.Services
                     _context.GLEntries.Add(entry);
                 }
 
+                if (!isCreditMemo)
+                {
+                    await CloseFinishedOrdersAsync(orderLines);
+                }
+
                 _context.SalesInvoiceLines.RemoveRange(lines);
                 _context.SalesInvoiceHeaders.Remove(header);
 
@@ -422,5 +466,166 @@ namespace CARDIS.Services
                 return new PostingResult(false, $"Zaúčtování selhalo, transakce byla vrácena zpět: {ex.Message}");
             }
         }
+
+        /// <summary>
+        /// Bills a quantity against the shipment line it came from: the shipment's invoiced
+        /// quantity and the order line behind it move, and the cost of the goods is the share
+        /// of what that shipment took out of stock. No ledger entry is written - the goods
+        /// left when the shipment was posted.
+        /// </summary>
+        private static (string? Error, decimal Cost) ApplyShipmentInvoicing(
+            SalesInvoiceLine line,
+            decimal quantity,
+            List<SalesShipmentLine> shipmentLines,
+            List<SalesInvoiceLine> orderLines)
+        {
+            var shipmentLine = shipmentLines.FirstOrDefault(s =>
+                s.Shipment_No == line.Shipment_No && s.Line_No == line.Shipment_Line_No);
+
+            if (shipmentLine == null)
+            {
+                return ($"Řádek {line.Line_No}: výdej '{line.Shipment_No}' řádek {line.Shipment_Line_No} " +
+                        "nebyl nalezen.", 0m);
+            }
+
+            var shipped = shipmentLine.Quantity ?? 0m;
+            var openQuantity = shipped - shipmentLine.Quantity_Invoiced;
+
+            if (quantity > openQuantity)
+            {
+                return ($"Řádek {line.Line_No} (výdej {shipmentLine.Shipment_No}/{shipmentLine.Line_No}): " +
+                        $"k fakturaci zbývá {openQuantity}, nelze fakturovat {quantity}.", 0m);
+            }
+
+            // Pro rata, so billing a shipment in parts splits exactly the cost that shipment
+            // consumed - and the parts add up to it, never to a re-valued amount.
+            var cost = shipped == 0m
+                ? 0m
+                : Math.Round(shipmentLine.Cost_Amount * quantity / shipped, 2);
+
+            shipmentLine.Quantity_Invoiced += quantity;
+
+            ApplyOrderInvoicing(shipmentLine.Order_No, shipmentLine.Order_Line_No, quantity, orderLines);
+
+            return (null, cost);
+        }
+
+        /// <summary>Moves an order line's invoiced quantities; silent when there is no order.</summary>
+        private static void ApplyOrderInvoicing(
+            string? orderNo, int? orderLineNo, decimal quantity, List<SalesInvoiceLine> orderLines)
+        {
+            if (string.IsNullOrWhiteSpace(orderNo) || orderLineNo == null)
+            {
+                return;
+            }
+
+            var orderLine = orderLines.FirstOrDefault(o =>
+                o.Document_No == orderNo && o.Line_No == orderLineNo);
+
+            if (orderLine == null)
+            {
+                return;
+            }
+
+            orderLine.Quantity_Invoiced = (orderLine.Quantity_Invoiced ?? 0m) + quantity;
+            orderLine.Qty_Shipped_Not_Invoiced =
+                Math.Max((orderLine.Qty_Shipped_Not_Invoiced ?? 0m) - quantity, 0m);
+            orderLine.Qty_to_Invoice = orderLine.Qty_Shipped_Not_Invoiced;
+        }
+
+        private async Task<List<SalesShipmentLine>> LockShipmentLinesAsync(List<SalesInvoiceLine> invoiceLines)
+        {
+            var locked = new List<SalesShipmentLine>();
+
+            var shipmentNos = invoiceLines
+                .Where(l => !string.IsNullOrWhiteSpace(l.Shipment_No))
+                .Select(l => l.Shipment_No!)
+                .Distinct()
+                .ToList();
+
+            foreach (var shipmentNo in shipmentNos)
+            {
+                locked.AddRange(await _context.SalesShipmentLines
+                    .FromSqlInterpolated($@"
+                        SELECT * FROM dbo.Sales_Shipment_Line WITH (UPDLOCK, ROWLOCK)
+                        WHERE Shipment_No = {shipmentNo}")
+                    .ToListAsync());
+            }
+
+            return locked;
+        }
+
+        private async Task<List<SalesInvoiceLine>> LockOrderLinesAsync(
+            List<SalesInvoiceLine> invoiceLines, List<SalesShipmentLine> shipmentLines)
+        {
+            var locked = new List<SalesInvoiceLine>();
+
+            // An invoice line names its order directly; a line billed from a shipment reaches
+            // the order through that shipment.
+            var orderNos = invoiceLines
+                .Select(l => l.Order_No)
+                .Concat(shipmentLines.Select(s => s.Order_No))
+                .Where(no => !string.IsNullOrWhiteSpace(no))
+                .Select(no => no!)
+                .Distinct()
+                .ToList();
+
+            foreach (var orderNo in orderNos)
+            {
+                locked.AddRange(await _context.SalesInvoiceLines
+                    .FromSqlInterpolated($@"
+                        SELECT * FROM dbo.Sales_Invoice_Line WITH (UPDLOCK, ROWLOCK)
+                        WHERE Document_Type = {"Order"} AND Document_No = {orderNo}")
+                    .ToListAsync());
+            }
+
+            return locked;
+        }
+
+        /// <summary>
+        /// An order with nothing left to ship or invoice has nothing left to track, so it goes
+        /// in the same transaction as the invoice that finished it - the same way the invoice
+        /// draft itself does. Orders still carrying something open only get their status
+        /// refreshed.
+        /// </summary>
+        private async Task CloseFinishedOrdersAsync(List<SalesInvoiceLine> orderLines)
+        {
+            foreach (var orderNo in orderLines.Select(o => o.Document_No).Distinct().ToList())
+            {
+                var linesOfOrder = orderLines.Where(o => o.Document_No == orderNo).ToList();
+
+                var orderHeader = await _context.SalesInvoiceHeaders
+                    .FirstOrDefaultAsync(h => h.Document_Type == "Order" && h.Document_No == orderNo);
+
+                if (orderHeader == null)
+                {
+                    continue;
+                }
+
+                if (linesOfOrder.All(IsOrderLineFinished))
+                {
+                    _context.SalesInvoiceLines.RemoveRange(linesOfOrder);
+                    _context.SalesInvoiceHeaders.Remove(orderHeader);
+                }
+                else
+                {
+                    orderHeader.Status = SalesShipmentPostingService.DeriveOrderStatus(linesOfOrder);
+                }
+            }
+        }
+
+        private static bool IsOrderLineFinished(SalesInvoiceLine line)
+        {
+            var quantity = line.Quantity ?? 0m;
+            var invoiced = line.Quantity_Invoiced ?? 0m;
+
+            if (!SalesShipmentPostingService.IsShippableType(line.Type))
+            {
+                return invoiced >= quantity;
+            }
+
+            return (line.Quantity_Shipped ?? 0m) >= quantity && invoiced >= quantity;
+        }
+
     }
 }

@@ -33,5 +33,16 @@ namespace CARDIS.Models
         public decimal? Line_Amount { get; set; }
         public decimal? VAT_Percent { get; set; }
         public decimal? Amount_Including_VAT { get; set; }
+
+        /// <summary>Which shipment line this invoiced line billed, when it came from one.</summary>
+        [StringLength(20)]
+        public string? Shipment_No { get; set; }
+
+        public int? Shipment_Line_No { get; set; }
+
+        [StringLength(20)]
+        public string? Order_No { get; set; }
+
+        public int? Order_Line_No { get; set; }
     }
 }

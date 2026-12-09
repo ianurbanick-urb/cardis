@@ -21,6 +21,7 @@ builder.Services.AddScoped<NumberSeriesService>();
 builder.Services.AddScoped<SalesInvoicePostingService>();
 builder.Services.AddScoped<PurchaseInvoicePostingService>();
 builder.Services.AddScoped<PurchaseReceiptPostingService>();
+builder.Services.AddScoped<SalesShipmentPostingService>();
 builder.Services.AddScoped<ServiceInvoicePostingService>();
 
 // Sign-in. Identity carries the accounts and the password hashes only - what a user may do is
@@ -84,6 +85,7 @@ builder.Services.AddScoped<IHomeWidget, PurchaseOverdueWidget>();
 builder.Services.AddScoped<IHomeWidget, SalesReadyWidget>();
 builder.Services.AddScoped<IHomeWidget, SalesWaitingWidget>();
 builder.Services.AddScoped<IHomeWidget, SalesOverdueWidget>();
+builder.Services.AddScoped<IHomeWidget, SalesShippedWidget>();
 builder.Services.AddScoped<IHomeWidget, ServicePlaceholderWidget>();
 var app = builder.Build();
 

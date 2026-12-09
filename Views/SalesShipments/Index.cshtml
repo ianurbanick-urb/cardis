@@ -1,0 +1,63 @@
+@model IEnumerable<CARDIS.Models.SalesShipmentHeader>
+
+@{
+    ViewData["Title"] = "Sales Shipments";
+    var openQuantities = ViewBag.OpenQuantities as Dictionary<string, decimal> ?? new Dictionary<string, decimal>();
+}
+
+<h1>Sales Shipments</h1>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger">@postError</div>
+}
+
+@if (TempData["PostSuccess"] is string postSuccess)
+{
+    <div class="alert alert-success">@postSuccess</div>
+}
+
+<p class="text-muted">
+    Co fyzicky odešlo zákazníkům. Doklad výdeje je nezměnitelný; „Nevyfakturováno“ je
+    množství, které ještě čeká na fakturu.
+</p>
+
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>Shipment No.</th>
+            <th>Posting Date</th>
+            <th>Zákazník</th>
+            <th>Order No.</th>
+            <th>Pobočka</th>
+            <th>Location</th>
+            <th>Nevyfakturováno</th>
+            <th>Posted At</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var shipment in Model)
+        {
+            <tr>
+                <td>@shipment.Shipment_No</td>
+                <td>@shipment.Posting_Date</td>
+                <td>@shipment.Sell_to_Customer_No</td>
+                <td>
+                    @if (!string.IsNullOrEmpty(shipment.Order_No))
+                    {
+                        <a asp-controller="SalesInvoiceHeaders" asp-action="Card"
+                           asp-route-documentType="Order" asp-route-no="@shipment.Order_No">@shipment.Order_No</a>
+                    }
+                </td>
+                <td>@shipment.Branch_ID</td>
+                <td>@shipment.Location_Code</td>
+                <td>@(openQuantities.TryGetValue(shipment.Shipment_No, out var open) ? open : 0m)</td>
+                <td>@shipment.Posted_At</td>
+                <td>
+                    <a asp-controller="SalesShipments" asp-action="Card" asp-route-no="@shipment.Shipment_No">Open</a>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

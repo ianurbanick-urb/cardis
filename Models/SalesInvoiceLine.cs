@@ -42,5 +42,35 @@ namespace CARDIS.Models
         public decimal? Line_Amount { get; set; }
         public decimal? VAT_Percent { get; set; }
         public decimal? Amount_Including_VAT { get; set; }
+
+        // ------------------------------------------------------------------
+        // Shipping and invoicing, in the same meaning Purchase_Line gives them for
+        // receiving. One table carries orders and invoices alike: the tracking fields below
+        // are kept on the Order rows, the back-references further down on the Invoice rows.
+        // ------------------------------------------------------------------
+
+        /// <summary>What the next shipment would take, defaulted to everything outstanding.</summary>
+        public decimal? Qty_to_Ship { get; set; }
+
+        public decimal? Quantity_Shipped { get; set; }
+
+        public decimal? Qty_to_Invoice { get; set; }
+
+        public decimal? Quantity_Invoiced { get; set; }
+
+        /// <summary>Shipped but not yet billed - what an invoice drawn from shipments may take.</summary>
+        public decimal? Qty_Shipped_Not_Invoiced { get; set; }
+
+        /// <summary>On an invoice line: the shipment line it bills, if it came from one.</summary>
+        [StringLength(20)]
+        public string? Shipment_No { get; set; }
+
+        public int? Shipment_Line_No { get; set; }
+
+        /// <summary>On an invoice line: the order line behind the shipment.</summary>
+        [StringLength(20)]
+        public string? Order_No { get; set; }
+
+        public int? Order_Line_No { get; set; }
     }
 }

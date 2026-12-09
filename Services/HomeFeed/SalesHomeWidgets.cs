@@ -186,6 +186,10 @@ namespace CARDIS.Services
 
         public static string Url(SalesOpenLine line) =>
             $"/SalesInvoiceHeaders/Card?documentType=Order&no={Uri.EscapeDataString(line.DocumentNo)}";
+
+        /// <summary>The Účtovat dialog of the order, opened on the "Vydat" choice.</summary>
+        public static string ShipUrl(SalesOpenLine line) =>
+            $"/SalesInvoiceHeaders/PostOrder?no={Uri.EscapeDataString(line.DocumentNo)}&mode=ship";
     }
 
     /// <summary>
@@ -219,8 +223,10 @@ namespace CARDIS.Services
                     Meta: SalesHomeItems.ReadyMeta(line),
                     StatusKind: HomeStatusKind.Ready,
                     StatusText: "K vydání",
-                    ActionText: "Otevřít",
-                    ActionUrl: SalesHomeItems.Url(line),
+                    // The one thing this line is waiting for, so the button does it rather
+                    // than only opening the order: the Účtovat dialog, preset to "Vydat".
+                    ActionText: "Vydat",
+                    ActionUrl: SalesHomeItems.ShipUrl(line),
                     IsOverdue: false))
                 .ToList();
         }
@@ -314,4 +320,70 @@ namespace CARDIS.Services
         public Task<IReadOnlyList<HomeFeedItem>> GetItemsAsync(DateOnly date) =>
             Task.FromResult<IReadOnlyList<HomeFeedItem>>(Array.Empty<HomeFeedItem>());
     }
+
+    /// <summary>What was shipped on the selected day - the mirror of PURCH_RECEIVED.</summary>
+    public class SalesShippedWidget : IHomeWidget
+    {
+        private readonly CardisDbContext _context;
+        private readonly ICurrentUserService _currentUser;
+
+        public SalesShippedWidget(CardisDbContext context, ICurrentUserService currentUser)
+        {
+            _context = context;
+            _currentUser = currentUser;
+        }
+
+        public string Code => "SALES_SHIPPED";
+        public string Category => "Prodej";
+
+        public async Task<IReadOnlyList<HomeFeedItem>> GetItemsAsync(DateOnly date)
+        {
+            var shipments = await (
+                from header in _context.SalesShipmentHeaders
+                where header.Posting_Date == date
+                      && _currentUser.GetLocationCodes().Contains(header.Location_Code)
+                orderby header.Shipment_No
+                select new
+                {
+                    header.Shipment_No,
+                    header.Sell_to_Customer_No,
+                    header.Order_No,
+                    LineCount = _context.SalesShipmentLines.Count(l => l.Shipment_No == header.Shipment_No),
+                    OpenQuantity = _context.SalesShipmentLines
+                        .Where(l => l.Shipment_No == header.Shipment_No)
+                        .Sum(l => (l.Quantity ?? 0m) - l.Quantity_Invoiced)
+                })
+                .ToListAsync();
+
+            return shipments
+                .Select(shipment =>
+                {
+                    var meta = $"Zákazník {shipment.Sell_to_Customer_No}";
+
+                    if (!string.IsNullOrWhiteSpace(shipment.Order_No))
+                    {
+                        meta += $" · objednávka {shipment.Order_No}";
+                    }
+
+                    meta += $" · {CzechCounts.Rows(shipment.LineCount)}";
+
+                    if (shipment.OpenQuantity > 0m)
+                    {
+                        meta += $" · nevyfakturováno {shipment.OpenQuantity:0.##}";
+                    }
+
+                    return new HomeFeedItem(
+                        Icon: "bi-box-arrow-up",
+                        Title: $"Výdej {shipment.Shipment_No}",
+                        Meta: meta,
+                        StatusKind: HomeStatusKind.Received,
+                        StatusText: "Vydáno",
+                        ActionText: "Otevřít",
+                        ActionUrl: $"/SalesShipments/Card?no={Uri.EscapeDataString(shipment.Shipment_No)}",
+                        IsOverdue: false);
+                })
+                .ToList();
+        }
+    }
+
 }

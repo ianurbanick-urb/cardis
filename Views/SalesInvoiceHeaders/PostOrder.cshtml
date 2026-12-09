@@ -1,0 +1,231 @@
+@model CARDIS.ViewModels.SalesPostOrderViewModel
+@using CARDIS.ViewModels
+
+@{
+    ViewData["Title"] = $"Účtovat - {Model.Order_No}";
+    var invariant = System.Globalization.CultureInfo.InvariantCulture;
+}
+
+<h1>Účtovat objednávku @Model.Order_No</h1>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger">@postError</div>
+}
+
+<p class="text-muted">
+    Výdej zapíše zboží ze skladu a založí nezměnitelný doklad výdeje; do účetnictví se
+    nezapisuje nic. Fakturace vezme vydané a dosud nevyfakturované řádky a založí
+    rozpracovanou fakturu - teprve její zaúčtování jde do účetnictví.
+</p>
+
+<form asp-controller="SalesInvoiceHeaders" asp-action="PostOrder" method="post">
+    <input type="hidden" name="no" value="@Model.Order_No" />
+
+    <div class="card mb-3">
+        <div class="card-header"><strong>Co se má stát</strong></div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-6">
+                    @if (Model.CanShip)
+                    {
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="mode" id="mode-ship"
+                                   value="@SalesPostOrderViewModel.ModeShip" data-shows-lines="true"
+                                   checked="@(Model.Mode == SalesPostOrderViewModel.ModeShip)"
+                                   disabled="@(!Model.HasAnythingToShip)" />
+                            <label class="form-check-label" for="mode-ship">
+                                <strong>Vydat</strong>
+                                <span class="text-muted">- zboží jde ze skladu, faktura zatím ne</span>
+                                @if (!Model.HasAnythingToShip)
+                                {
+                                    <span class="badge text-bg-secondary">není co vydat</span>
+                                }
+                            </label>
+                        </div>
+                    }
+
+                    @if (Model.CanInvoice)
+                    {
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="mode" id="mode-invoice"
+                                   value="@SalesPostOrderViewModel.ModeInvoice" data-shows-lines="false"
+                                   checked="@(Model.Mode == SalesPostOrderViewModel.ModeInvoice)"
+                                   disabled="@(!Model.HasAnythingToInvoice)" />
+                            <label class="form-check-label" for="mode-invoice">
+                                <strong>Vyfakturovat</strong>
+                                <span class="text-muted">- z toho, co už bylo vydáno</span>
+                                @if (!Model.HasAnythingToInvoice)
+                                {
+                                    <span class="badge text-bg-secondary">není co fakturovat</span>
+                                }
+                            </label>
+                        </div>
+                    }
+
+                    @if (Model.CanShip && Model.CanInvoice)
+                    {
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="mode" id="mode-shipinvoice"
+                                   value="@SalesPostOrderViewModel.ModeShipAndInvoice" data-shows-lines="true"
+                                   checked="@(Model.Mode == SalesPostOrderViewModel.ModeShipAndInvoice)"
+                                   disabled="@(!Model.HasAnythingToShip)" />
+                            <label class="form-check-label" for="mode-shipinvoice">
+                                <strong>Vydat a vyfakturovat</strong>
+                                <span class="text-muted">- výdej a hned z něj faktura</span>
+                            </label>
+                        </div>
+                    }
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Posting Date</label>
+                    <input name="postingDate" type="date" class="form-control"
+                           value="@Model.Posting_Date.ToString("yyyy-MM-dd")" required />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Zákazník</label>
+                    <input class="form-control" value="@Model.Customer_No @Model.Sell_to_Customer_Name" readonly />
+                </div>
+            </div>
+
+            @if (Model.ShippedNotInvoiced > 0m)
+            {
+                <p class="mb-0 text-muted">
+                    Vydáno a dosud nevyfakturováno: <strong>@Model.ShippedNotInvoiced.ToString("0.##")</strong> ks.
+                </p>
+            }
+        </div>
+    </div>
+
+    <div class="card mb-3" id="ship-lines">
+        <div class="card-header"><strong>Řádky k výdeji</strong></div>
+
+        <div class="card-body">
+            @if (Model.Lines.Count == 0)
+            {
+                <p class="cardis-empty mb-0">Objednávka nemá žádný řádek typu Item.</p>
+            }
+            else
+            {
+                <table class="table table-striped align-middle">
+                    <thead>
+                        <tr>
+                            <th>Line No.</th>
+                            <th>No.</th>
+                            <th>Description</th>
+                            <th>Location</th>
+                            <th>Unit of Measure</th>
+                            <th>Quantity</th>
+                            <th>Už vydáno</th>
+                            <th>Zbývá</th>
+                            <th>Na skladě</th>
+                            <th>Qty to Ship</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var line in Model.Lines)
+                        {
+                            <tr>
+                                <td>
+                                    @line.Line_No
+                                    <input type="hidden" name="lineNos" value="@line.Line_No" />
+                                </td>
+                                <td>@line.No_</td>
+                                <td>@line.Description</td>
+                                <td>@line.Location_Code</td>
+                                <td>@line.Unit_of_Measure</td>
+                                <td>@line.Quantity</td>
+                                <td>@line.Quantity_Shipped</td>
+                                <td>@line.Outstanding.ToString("0.##")</td>
+                                <td class="@(line.IsShort ? "text-danger fw-semibold" : "")">
+                                    @line.Available.ToString("0.##")
+                                </td>
+                                <td>
+                                    <input name="quantities" type="number" step="any" min="0"
+                                           max="@line.Outstanding.ToString(invariant)"
+                                           class="form-control form-control-sm" style="max-width:120px"
+                                           value="@(line.Qty_to_Ship == 0m ? null : line.Qty_to_Ship.ToString(invariant))" />
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+
+                <small class="text-muted">
+                    Předvyplněno je to, co na řádku zbývá, nejvýš však kolik je na lokaci na skladě.
+                    Nechte 0 (nebo prázdné) u řádku, který teď nevydáváte.
+                </small>
+            }
+        </div>
+    </div>
+
+    @if (Model.DirectLines.Count > 0)
+    {
+        <div class="card mb-3">
+            <div class="card-header"><strong>Řádky bez výdeje</strong></div>
+
+            <div class="card-body">
+                <p class="text-muted">
+                    Tyhle řádky se nevydávají - při fakturaci se na fakturu načtou přímo z objednávky.
+                </p>
+
+                <table class="table table-sm table-striped align-middle">
+                    <thead>
+                        <tr>
+                            <th>Line No.</th>
+                            <th>Type</th>
+                            <th>No.</th>
+                            <th>Description</th>
+                            <th>Quantity</th>
+                            <th>Už vyfakturováno</th>
+                            <th>Zbývá</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var line in Model.DirectLines)
+                        {
+                            <tr>
+                                <td>@line.Line_No</td>
+                                <td>@line.Type</td>
+                                <td>@line.No_</td>
+                                <td>@line.Description</td>
+                                <td>@line.Quantity</td>
+                                <td>@line.Quantity_Invoiced</td>
+                                <td>@line.Outstanding.ToString("0.##")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    <a class="btn btn-secondary" asp-controller="SalesInvoiceHeaders" asp-action="Card"
+       asp-route-documentType="Order" asp-route-no="@Model.Order_No">
+        Zpět na objednávku
+    </a>
+
+    <button type="submit" class="btn btn-success">Provést</button>
+</form>
+
+@section Scripts {
+    <script>
+        // The line grid only matters when goods are going out; billing what already left
+        // has nothing to fill in.
+        (function () {
+            var lines = document.getElementById('ship-lines');
+            var radios = Array.prototype.slice.call(document.querySelectorAll('input[name="mode"]'));
+
+            function sync() {
+                var selected = radios.filter(function (r) { return r.checked; })[0];
+                lines.hidden = !selected || selected.dataset.showsLines !== 'true';
+            }
+
+            radios.forEach(function (radio) { radio.addEventListener('change', sync); });
+            sync();
+        })();
+    </script>
+}
