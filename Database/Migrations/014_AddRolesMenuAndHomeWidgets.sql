@@ -174,7 +174,7 @@ USING (VALUES
     ('SERVICE_INVOICE',    N'Servis',     N'Faktury',               'ServiceHeaders',      'Index',  'documentType=Invoice',        'bi-receipt',            580),
     ('SERVICE_CREDIT_MEMO',N'Servis',     N'Dobropisy',             'ServiceHeaders',      'Index',  'documentType=Credit Memo',    'bi-arrow-return-left',  590),
     -- Setup
-    ('SETUP',              N'Setup',      N'Setup',                 'Setup',               'Index',  NULL,                          'bi-gear',               710),
+    ('SETUP',              NULL,          N'Setup',                 'Setup',               'Index',  NULL,                          'bi-gear',               710),
     ('NO_SERIES',          N'Setup',      N'Číselné řady',          'NumberSeries',        'Index',  NULL,                          'bi-123',                720),
     ('NO_SERIES_SETUP',    N'Setup',      N'Nastavení číselných řad','NoSeriesSetup',      'Index',  NULL,                          'bi-sliders',            730),
     ('ROLE_MENU',          N'Setup',      N'Role a menu',           'RoleMenu',            'Index',  NULL,                          'bi-person-badge',       740)

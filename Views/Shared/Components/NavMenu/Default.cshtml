@@ -10,7 +10,10 @@
 @foreach (var group in Model)
 {
     <div class="cardis-menu-group">
-        <div class="cardis-menu-group-title">@group.GroupName</div>
+        @if (!string.IsNullOrWhiteSpace(group.GroupName))
+        {
+            <div class="cardis-menu-group-title">@group.GroupName</div>
+        }
         <ul class="cardis-menu-list">
             @foreach (var item in group.Items)
             {

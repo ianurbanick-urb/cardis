@@ -54,6 +54,7 @@ namespace CARDIS.Data
         public DbSet<PostedPurchaseInvoiceLine> PostedPurchaseInvoiceLines { get; set; }
         public DbSet<Role> Roles { get; set; }
         public DbSet<MenuItem> MenuItems { get; set; }
+        public DbSet<SetupItem> SetupItems { get; set; }
         public DbSet<RoleMenuItem> RoleMenuItems { get; set; }
         public DbSet<HomeWidget> HomeWidgets { get; set; }
         public DbSet<RoleHomeWidget> RoleHomeWidgets { get; set; }

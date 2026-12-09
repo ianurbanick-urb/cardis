@@ -50,6 +50,7 @@ namespace CARDIS.Controllers
                                 Title = item.Title ?? item.Code,
                                 Controller = item.Controller,
                                 Action = item.Action,
+                                Hidden = item.Hidden,
                                 AssignedRoles = assignments
                                     .Where(a => a.Menu_Item_Code == item.Code)
                                     .Select(a => a.Role_Code)

@@ -162,6 +162,21 @@ Fyzický příjem je oddělený od faktury dodavatele (skript 013):
   Index + Card). **Storno příjmu zatím není implementované.** 
 - No. Series: registr `PURCH_RECEIPT` → řada `PR-PRAHA-001`. 
 
+## Setup: rozcestník a skrývání položek menu
+- Setup je v levém menu jediná položka bez skupiny, která vede na 
+  rozcestník `Setup/Index`: dlaždice seskupené po oblastech (Obecné, 
+  Účetnictví, Prodej, Nákup, Sklad, Vozidla, Systém – pořadí drží 
+  `SetupItem.Areas`) a nahoře filtr, který skládá diakritiku, takže 
+  „rady“ najde „Číselné řady“. Oblast bez dlaždice se nezobrazuje. 
+- Dlaždice jsou v tabulce `Setup_Item` (Code, Area, Title, 
+  Description, Controller, Action, Sort_Order). Novou stránku 
+  nastavení přidáš řádkem, ne úpravou view; zpátky na rozcestník 
+  vede z každé setup stránky tlačítko „Back to Setup“. 
+- `Menu_Item.Hidden` znamená „stránka má svůj řádek i přiřazení 
+  rolím, ale menu ji nekreslí“ – tak ze Setup skupiny zmizely 
+  jednotlivé položky, aniž by se cokoliv mazalo. V matici Setup → 
+  Role a menu jsou poznané textem „(jen přes Setup)“. 
+
 ## Dokladová karta: akční lišta a automatické ukládání
 - Tlačítka dokladu jsou nahoře v jedné liště (sdílený partial 
   `Views/Shared/_DocumentActions.cshtml`, model 

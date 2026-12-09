@@ -361,3 +361,57 @@ body {
     color: #dc3545;
     font-weight: 600;
 }
+
+/* ===================================================================
+   Rozcestník nastavení (Setup/Index)
+   =================================================================== */
+
+.setup-filter {
+    max-width: 420px;
+    margin-bottom: 1.5rem;
+}
+
+.setup-area + .setup-area {
+    margin-top: 1.75rem;
+}
+
+.setup-area-title {
+    font-size: 1rem;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: #6c757d;
+    margin-bottom: .75rem;
+}
+
+.setup-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: .75rem;
+}
+
+.setup-tile {
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+    padding: .85rem 1rem;
+    border: 1px solid #dee2e6;
+    border-radius: .5rem;
+    background-color: #fff;
+    text-decoration: none;
+    color: inherit;
+}
+
+.setup-tile:hover {
+    border-color: #0d6efd;
+    box-shadow: 0 .125rem .35rem rgba(13, 110, 253, .15);
+}
+
+.setup-tile-title {
+    font-weight: 600;
+    color: #0d6efd;
+}
+
+.setup-tile-description {
+    font-size: .85rem;
+    color: #6c757d;
+}

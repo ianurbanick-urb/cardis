@@ -36,5 +36,11 @@ namespace CARDIS.Models
         public string? Icon { get; set; }
 
         public int Sort_Order { get; set; }
+
+        /// <summary>
+        /// The page keeps its row and its role assignments, but the left menu does not draw
+        /// it - it is reached somewhere else, the settings pages from the Setup hub.
+        /// </summary>
+        public bool Hidden { get; set; }
     }
 }

@@ -25,6 +25,10 @@ namespace CARDIS.ViewModels
         public string Title { get; set; } = "";
         public string? Controller { get; set; }
         public string? Action { get; set; }
+
+        /// <summary>Not drawn in the left menu (the settings pages live in the Setup hub).</summary>
+        public bool Hidden { get; set; }
+
         public HashSet<string> AssignedRoles { get; set; } = new();
     }
 }

@@ -28,7 +28,7 @@ namespace CARDIS.ViewComponents
             var items = await (
                 from assignment in _context.RoleMenuItems
                 join item in _context.MenuItems on assignment.Menu_Item_Code equals item.Code
-                where roleCodes.Contains(assignment.Role_Code)
+                where roleCodes.Contains(assignment.Role_Code) && !item.Hidden
                 orderby item.Sort_Order, item.Code
                 select new
                 {

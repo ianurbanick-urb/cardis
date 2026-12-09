@@ -1,17 +1,93 @@
+@model CARDIS.ViewModels.SetupHubViewModel
+
 @{
     ViewData["Title"] = "Setup";
 }
 
 <h1>Setup</h1>
 
-<div class="list-group" style="max-width: 400px;">
-    <a asp-controller="NumberSeries" asp-action="Index" class="list-group-item list-group-item-action">
-        No. Series
-    </a>
-    <a asp-controller="NoSeriesSetup" asp-action="Index" class="list-group-item list-group-item-action">
-        No. Series Setup
-    </a>
-    <a asp-controller="RoleMenu" asp-action="Index" class="list-group-item list-group-item-action">
-        Role a menu
-    </a>
+<p class="text-muted">
+    Nastavení aplikace po oblastech. Dlaždice jsou v tabulce Setup_Item - nová stránka
+    nastavení se sem přidá řádkem, ne úpravou této stránky.
+</p>
+
+<div class="setup-filter">
+    <input id="setupFilter" class="form-control" type="search" autocomplete="off"
+           placeholder="Filtrovat nastavení" aria-label="Filtrovat nastavení" />
 </div>
+
+<div id="setupAreas">
+    @foreach (var area in Model.Areas)
+    {
+        <section class="setup-area" data-area="@area.Area">
+            <h2 class="setup-area-title">@area.Area</h2>
+
+            <div class="setup-tiles">
+                @foreach (var tile in area.Tiles)
+                {
+                    <a class="setup-tile" data-search="@($"{tile.Title} {tile.Description} {area.Area}".ToLowerInvariant())"
+                       asp-controller="@tile.Controller" asp-action="@tile.Action">
+                        <span class="setup-tile-title">@tile.Title</span>
+                        <span class="setup-tile-description">@tile.Description</span>
+                    </a>
+                }
+            </div>
+        </section>
+    }
+</div>
+
+<p id="setupNoMatch" class="cardis-empty" hidden>Nic nenalezeno</p>
+
+@if (Model.TileCount == 0)
+{
+    <p class="cardis-empty">Zatím tu nic není</p>
+}
+
+@section Scripts {
+    <script>
+        (function () {
+            var filter = document.getElementById('setupFilter');
+            var noMatch = document.getElementById('setupNoMatch');
+
+            if (!filter) {
+                return;
+            }
+
+            var areas = Array.prototype.slice.call(document.querySelectorAll('.setup-area'));
+
+            // Typing "rady" has to find "Číselné řady" - hardly anyone reaches for the
+            // diacritics when searching, so both sides are folded down to plain letters.
+            function fold(value) {
+                return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+            }
+
+            var tiles = Array.prototype.slice.call(document.querySelectorAll('.setup-tile'))
+                .map(function (tile) {
+                    return { element: tile, text: fold(tile.dataset.search) };
+                });
+
+            filter.addEventListener('input', function () {
+                var needle = fold(filter.value.trim());
+                var shown = 0;
+
+                tiles.forEach(function (entry) {
+                    var tile = entry.element;
+                    var matches = needle === '' || entry.text.indexOf(needle) >= 0;
+                    tile.hidden = !matches;
+
+                    if (matches) {
+                        shown++;
+                    }
+                });
+
+                // An area whose tiles are all filtered out goes away with its heading.
+                areas.forEach(function (area) {
+                    var visible = area.querySelectorAll('.setup-tile:not([hidden])').length;
+                    area.hidden = visible === 0;
+                });
+
+                noMatch.hidden = shown > 0;
+            });
+        })();
+    </script>
+}
