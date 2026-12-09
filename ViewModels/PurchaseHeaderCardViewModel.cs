@@ -20,6 +20,9 @@ namespace CARDIS.ViewModels
         public DateOnly? Document_Date { get; set; }
         public DateOnly? Due_Date { get; set; }
 
+        /// <summary>When the goods are due; copied onto every line created on this document.</summary>
+        public DateOnly? Expected_Receipt_Date { get; set; }
+
         public string? Vendor_Invoice_No { get; set; }
         public string? Currency_Code { get; set; }
         public string? Payment_Terms_Code { get; set; }

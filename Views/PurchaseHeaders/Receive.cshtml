@@ -1,0 +1,118 @@
+@model CARDIS.ViewModels.PurchaseReceiveViewModel
+
+@{
+    ViewData["Title"] = $"Přijmout zboží - {Model.Order_No}";
+}
+
+<h1>Přijmout zboží @Model.Order_No</h1>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger">@postError</div>
+}
+
+<p class="text-muted">
+    Příjem zapíše zboží na sklad a založí nezměnitelný doklad příjmu. Do účetnictví se nic
+    nezapisuje - to udělá až faktura dodavatele.
+</p>
+
+<form asp-controller="PurchaseHeaders" asp-action="Receive" method="post">
+    <input type="hidden" name="no" value="@Model.Order_No" />
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Příjem</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Posting Date</label>
+                    <input name="postingDate" type="date" class="form-control" value="@Model.Posting_Date.ToString("yyyy-MM-dd")" required />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Vendor Shipment No.</label>
+                    <input name="vendorShipmentNo" class="form-control" value="@Model.Vendor_Shipment_No" />
+                    <small class="text-muted">Číslo dodacího listu, nepovinné</small>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Buy-from Vendor</label>
+                    <input class="form-control" value="@Model.Buy_from_Vendor_No @Model.Buy_from_Vendor_Name" readonly />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Status objednávky</label>
+                    <input class="form-control" value="@Model.Status" readonly />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Řádky k příjmu</strong>
+        </div>
+
+        <div class="card-body">
+            <table class="table table-striped align-middle">
+                <thead>
+                    <tr>
+                        <th>Line No.</th>
+                        <th>No.</th>
+                        <th>Description</th>
+                        <th>Location</th>
+                        <th>Unit of Measure</th>
+                        <th>Expected Receipt Date</th>
+                        <th>Quantity</th>
+                        <th>Already Received</th>
+                        <th>Outstanding</th>
+                        <th>Direct Unit Cost</th>
+                        <th>Qty to Receive</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var line in Model.Lines)
+                    {
+                        <tr>
+                            <td>
+                                @line.Line_No
+                                <input type="hidden" name="lineNos" value="@line.Line_No" />
+                            </td>
+                            <td>@line.No_</td>
+                            <td>@line.Description</td>
+                            <td>@line.Location_Code</td>
+                            <td>@line.Unit_of_Measure</td>
+                            <td>@line.Expected_Receipt_Date</td>
+                            <td>@line.Quantity</td>
+                            <td>@line.Quantity_Received</td>
+                            <td>@line.Outstanding</td>
+                            <td>@line.Direct_Unit_Cost</td>
+                            <td>
+                                <input name="quantities" type="number" step="any" min="0" max="@line.Outstanding"
+                                       class="form-control form-control-sm" style="max-width:120px"
+                                       value="@(line.Qty_to_Receive == 0m ? null : line.Qty_to_Receive.ToString(System.Globalization.CultureInfo.InvariantCulture))" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <small class="text-muted">
+                Nechte 0 (nebo prázdné) u řádku, který teď nepřijímáte. Přijmout lze nejvýš to,
+                co na řádku zbývá.
+            </small>
+        </div>
+    </div>
+
+    <a class="btn btn-secondary" asp-controller="PurchaseHeaders" asp-action="Card"
+       asp-route-documentType="Order" asp-route-no="@Model.Order_No">
+        Zpět na objednávku
+    </a>
+
+    <button type="submit" class="btn btn-success"
+            onsubmit="return confirm('Zaúčtovat příjem? Doklad příjmu nelze dodatečně upravit.');">
+        Přijmout zboží
+    </button>
+</form>

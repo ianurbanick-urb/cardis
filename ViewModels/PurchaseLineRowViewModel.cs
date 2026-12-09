@@ -14,5 +14,15 @@ namespace CARDIS.ViewModels
         public decimal? VAT_Percent { get; set; }
         public decimal? Amount { get; set; }
         public decimal? Amount_Including_VAT { get; set; }
+
+        public DateOnly? Expected_Receipt_Date { get; set; }
+
+        // Receipt tracking, in the BC sense: how much of the line has physically arrived, how
+        // much the vendor has billed, and what is received but not invoiced yet.
+        public decimal? Quantity_Received { get; set; }
+        public decimal? Quantity_Invoiced { get; set; }
+        public decimal? Qty_Rcd_Not_Invoiced { get; set; }
+        public string? Receipt_No { get; set; }
+        public int? Receipt_Line_No { get; set; }
     }
 }

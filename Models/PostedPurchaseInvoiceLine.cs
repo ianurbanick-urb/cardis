@@ -38,5 +38,11 @@ namespace CARDIS.Models
         public decimal? Amount { get; set; }
         public decimal? Amount_Including_VAT { get; set; }
         public decimal? VAT_Percent { get; set; }
+
+        /// <summary>Which receipt line this invoiced quantity came from, when invoiced from a receipt.</summary>
+        [StringLength(20)]
+        public string? Receipt_No { get; set; }
+
+        public int? Receipt_Line_No { get; set; }
     }
 }

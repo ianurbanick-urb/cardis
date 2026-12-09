@@ -84,6 +84,12 @@
                     <label class="form-label">Due Date</label>
                     <input asp-for="Due_Date" type="date" class="form-control" />
                 </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Expected Receipt Date</label>
+                    <input asp-for="Expected_Receipt_Date" type="date" class="form-control" />
+                    <small class="text-muted">Dotahuje se na nově zadané řádky</small>
+                </div>
             </div>
         </div>
     </div>
@@ -241,6 +247,20 @@
     }
 }
 
+@if (Model.Document_Type == "Order" && Model.Status != "Converted")
+{
+    <a class="btn btn-primary mb-3" asp-controller="PurchaseHeaders" asp-action="Receive" asp-route-no="@Model.No_">
+        Přijmout zboží
+    </a>
+}
+
+@if (Model.Document_Type == "Invoice")
+{
+    <a class="btn btn-primary mb-3" asp-controller="PurchaseHeaders" asp-action="ReceiptLines" asp-route-no="@Model.No_">
+        Načíst řádky příjmů
+    </a>
+}
+
 @if (Model.Document_Type == "Invoice" || Model.Document_Type == "Credit Memo")
 {
     <form asp-controller="PurchaseHeaders" asp-action="Post" method="post" class="d-inline"
@@ -272,6 +292,11 @@
                     <th>VAT %</th>
                     <th>Amount</th>
                     <th>Amount Incl. VAT</th>
+                    <th>Expected Receipt</th>
+                    <th>Received</th>
+                    <th>Invoiced</th>
+                    <th>Rcd. Not Inv.</th>
+                    <th>Receipt No.</th>
                     <th></th>
                 </tr>
             </thead>
@@ -291,6 +316,18 @@
                         <td>@line.VAT_Percent</td>
                         <td>@line.Amount</td>
                         <td>@line.Amount_Including_VAT</td>
+                        <td>@line.Expected_Receipt_Date</td>
+                        <td>@line.Quantity_Received</td>
+                        <td>@line.Quantity_Invoiced</td>
+                        <td>@line.Qty_Rcd_Not_Invoiced</td>
+                        <td>
+                            @if (!string.IsNullOrEmpty(line.Receipt_No))
+                            {
+                                <a asp-controller="PurchaseReceipts" asp-action="Card" asp-route-no="@line.Receipt_No">@line.Receipt_No</a>
+                                @("/")
+                                @line.Receipt_Line_No
+                            }
+                        </td>
                         <td>
                             @if (Model.Status != "Converted")
                             {
@@ -308,7 +345,7 @@
                 @if (Model.Status != "Converted")
                 {
                 <tr>
-                    <td colspan="12">
+                    <td colspan="17">
                         <form asp-controller="PurchaseHeaders" asp-action="AddLine" method="post" class="d-flex gap-2 flex-wrap align-items-center">
                             <input type="hidden" name="documentType" value="@Model.Document_Type" />
                             <input type="hidden" name="no" value="@Model.No_" />

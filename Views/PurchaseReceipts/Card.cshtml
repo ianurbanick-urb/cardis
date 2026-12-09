@@ -1,0 +1,148 @@
+@model CARDIS.Models.PurchaseReceiptHeader
+
+@{
+    ViewData["Title"] = $"Purchase Receipt {Model.Receipt_No}";
+    var lines = ViewBag.Lines as List<CARDIS.Models.PurchaseReceiptLine> ?? new List<CARDIS.Models.PurchaseReceiptLine>();
+    var ledgerEntries = ViewBag.LedgerEntries as List<CARDIS.Models.ItemLedgerEntry> ?? new List<CARDIS.Models.ItemLedgerEntry>();
+}
+
+<h1>Purchase Receipt @Model.Receipt_No</h1>
+
+<div class="alert alert-info">
+    Zaúčtovaný příjem je nezměnitelný. Storno příjmu zatím není implementované.
+</div>
+
+<div class="card mb-3">
+    <div class="card-header">
+        <strong>General</strong>
+    </div>
+
+    <div class="card-body">
+        <div class="row mb-3">
+            <div class="col-md-3">
+                <label class="form-label">Receipt No.</label>
+                <input class="form-control" value="@Model.Receipt_No" readonly />
+            </div>
+
+            <div class="col-md-3">
+                <label class="form-label">Posting Date</label>
+                <input class="form-control" value="@Model.Posting_Date" readonly />
+            </div>
+
+            <div class="col-md-3">
+                <label class="form-label">Vendor Shipment No.</label>
+                <input class="form-control" value="@Model.Vendor_Shipment_No" readonly />
+            </div>
+
+            <div class="col-md-3">
+                <label class="form-label">Location</label>
+                <input class="form-control" value="@Model.Location_Code" readonly />
+            </div>
+        </div>
+
+        <div class="row mb-3">
+            <div class="col-md-3">
+                <label class="form-label">Buy-from Vendor</label>
+                <input class="form-control" value="@Model.Buy_from_Vendor_No" readonly />
+            </div>
+
+            <div class="col-md-3">
+                <label class="form-label">Order No.</label>
+                <input class="form-control" value="@Model.Order_No" readonly />
+            </div>
+
+            <div class="col-md-3">
+                <label class="form-label">Posted At</label>
+                <input class="form-control" value="@Model.Posted_At" readonly />
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header">
+        <strong>Lines</strong>
+    </div>
+
+    <div class="card-body">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr>
+                    <th>Line No.</th>
+                    <th>Order Line</th>
+                    <th>Type</th>
+                    <th>No.</th>
+                    <th>Description</th>
+                    <th>Location</th>
+                    <th>Unit of Measure</th>
+                    <th>Quantity</th>
+                    <th>Direct Unit Cost</th>
+                    <th>Invoiced</th>
+                    <th>Open</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var line in lines)
+                {
+                    <tr>
+                        <td>@line.Line_No</td>
+                        <td>@line.Order_Line_No</td>
+                        <td>@line.Type</td>
+                        <td>@line.No_</td>
+                        <td>@line.Description</td>
+                        <td>@line.Location_Code</td>
+                        <td>@line.Unit_of_Measure</td>
+                        <td>@line.Quantity</td>
+                        <td>@line.Direct_Unit_Cost</td>
+                        <td>@line.Quantity_Invoiced</td>
+                        <td>@((line.Quantity ?? 0m) - line.Quantity_Invoiced)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header">
+        <strong>Skladové pohyby z tohoto příjmu</strong>
+    </div>
+
+    <div class="card-body">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr>
+                    <th>Entry No.</th>
+                    <th>Entry Type</th>
+                    <th>Item No.</th>
+                    <th>Location</th>
+                    <th>Receipt Line</th>
+                    <th>Quantity</th>
+                    <th>Unit Cost</th>
+                    <th>Cost Amount</th>
+                    <th>Remaining</th>
+                    <th>Open</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var entry in ledgerEntries)
+                {
+                    <tr>
+                        <td>@entry.Entry_No</td>
+                        <td>@entry.Entry_Type</td>
+                        <td>@entry.Item_No</td>
+                        <td>@entry.Location_Code</td>
+                        <td>@entry.Document_Line_No</td>
+                        <td>@entry.Quantity</td>
+                        <td>@entry.Unit_Cost</td>
+                        <td>@entry.Cost_Amount</td>
+                        <td>@entry.Remaining_Quantity</td>
+                        <td>@(entry.Is_Open ? "Ano" : "Ne")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<a class="btn btn-secondary" asp-controller="PurchaseReceipts" asp-action="Index">Back to list</a>

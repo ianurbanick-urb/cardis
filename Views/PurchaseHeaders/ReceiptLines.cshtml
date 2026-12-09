@@ -1,0 +1,165 @@
+@model CARDIS.ViewModels.PurchaseInvoiceReceiptLinesViewModel
+
+@{
+    ViewData["Title"] = $"Načíst řádky příjmů - {Model.Invoice_No}";
+}
+
+<h1>Načíst řádky příjmů @Model.Invoice_No</h1>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger">@postError</div>
+}
+
+<p class="text-muted">
+    Dodavatel @Model.Buy_from_Vendor_No @Model.Buy_from_Vendor_Name.
+    Zboží je už na skladě z příjmu - faktura ho jen vyúčtuje. Cenu můžete přepsat podle
+    faktury dodavatele; dokud zboží z příjmu nikdo nevyskladnil, přecení se i skladová vrstva.
+</p>
+
+<form asp-controller="PurchaseHeaders" asp-action="ReceiptLines" method="post">
+    <input type="hidden" name="no" value="@Model.Invoice_No" />
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Nevyfakturované příjmy</strong>
+        </div>
+
+        <div class="card-body">
+            @if (Model.ReceiptLines.Count == 0)
+            {
+                <p class="text-muted mb-0">Pro tohoto dodavatele není žádný nevyfakturovaný příjem.</p>
+            }
+            else
+            {
+                <table class="table table-striped align-middle">
+                    <thead>
+                        <tr>
+                            <th></th>
+                            <th>Receipt No.</th>
+                            <th>Line</th>
+                            <th>Posting Date</th>
+                            <th>Vendor Shipment No.</th>
+                            <th>Order No.</th>
+                            <th>No.</th>
+                            <th>Description</th>
+                            <th>Location</th>
+                            <th>Received</th>
+                            <th>Invoiced</th>
+                            <th>Open</th>
+                            <th>Qty to Invoice</th>
+                            <th>Direct Unit Cost</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (var i = 0; i < Model.ReceiptLines.Count; i++)
+                        {
+                            var line = Model.ReceiptLines[i];
+
+                            <tr>
+                                <td>
+                                    <input type="checkbox" name="include" value="@i" checked />
+                                    <input type="hidden" name="receiptNos" value="@line.Receipt_No" />
+                                    <input type="hidden" name="receiptLineNos" value="@line.Line_No" />
+                                </td>
+                                <td>@line.Receipt_No</td>
+                                <td>@line.Line_No</td>
+                                <td>@line.Posting_Date</td>
+                                <td>@line.Vendor_Shipment_No</td>
+                                <td>@line.Order_No</td>
+                                <td>@line.No_</td>
+                                <td>@line.Description</td>
+                                <td>@line.Location_Code</td>
+                                <td>@line.Quantity</td>
+                                <td>@line.Quantity_Invoiced</td>
+                                <td>@line.Open_Quantity</td>
+                                <td>
+                                    <input name="quantities" type="number" step="any" min="0" max="@line.Open_Quantity"
+                                           class="form-control form-control-sm" style="max-width:110px"
+                                           value="@line.Open_Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
+                                </td>
+                                <td>
+                                    <input name="costs" type="number" step="any"
+                                           class="form-control form-control-sm" style="max-width:120px"
+                                           value="@((line.Direct_Unit_Cost ?? 0m).ToString(System.Globalization.CultureInfo.InvariantCulture))" />
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Řádky objednávek bez příjmu (Account)</strong>
+        </div>
+
+        <div class="card-body">
+            @if (Model.DirectOrderLines.Count == 0)
+            {
+                <p class="text-muted mb-0">Žádný otevřený řádek, který se fakturuje bez příjmu.</p>
+            }
+            else
+            {
+                <table class="table table-striped align-middle">
+                    <thead>
+                        <tr>
+                            <th></th>
+                            <th>Order No.</th>
+                            <th>Line</th>
+                            <th>Type</th>
+                            <th>No.</th>
+                            <th>Description</th>
+                            <th>Quantity</th>
+                            <th>Invoiced</th>
+                            <th>Open</th>
+                            <th>Qty to Invoice</th>
+                            <th>Direct Unit Cost</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (var i = 0; i < Model.DirectOrderLines.Count; i++)
+                        {
+                            var line = Model.DirectOrderLines[i];
+
+                            <tr>
+                                <td>
+                                    <input type="checkbox" name="includeOrder" value="@i" />
+                                    <input type="hidden" name="orderNos" value="@line.Order_No" />
+                                    <input type="hidden" name="orderLineNos" value="@line.Line_No" />
+                                </td>
+                                <td>@line.Order_No</td>
+                                <td>@line.Line_No</td>
+                                <td>@line.Type</td>
+                                <td>@line.No_</td>
+                                <td>@line.Description</td>
+                                <td>@line.Quantity</td>
+                                <td>@line.Quantity_Invoiced</td>
+                                <td>@line.Open_Quantity</td>
+                                <td>
+                                    <input name="orderQuantities" type="number" step="any" min="0" max="@line.Open_Quantity"
+                                           class="form-control form-control-sm" style="max-width:110px"
+                                           value="@line.Open_Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
+                                </td>
+                                <td>
+                                    <input name="orderCosts" type="number" step="any"
+                                           class="form-control form-control-sm" style="max-width:120px"
+                                           value="@((line.Direct_Unit_Cost ?? 0m).ToString(System.Globalization.CultureInfo.InvariantCulture))" />
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+
+    <a class="btn btn-secondary" asp-controller="PurchaseHeaders" asp-action="Card"
+       asp-route-documentType="Invoice" asp-route-no="@Model.Invoice_No">
+        Zpět na fakturu
+    </a>
+
+    <button type="submit" class="btn btn-success">Načíst vybrané řádky</button>
+</form>

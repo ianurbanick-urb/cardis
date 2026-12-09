@@ -52,6 +52,8 @@ namespace CARDIS.Data
         public DbSet<VendorPostingGroup> VendorPostingGroups { get; set; }
         public DbSet<PostedPurchaseInvoiceHeader> PostedPurchaseInvoiceHeaders { get; set; }
         public DbSet<PostedPurchaseInvoiceLine> PostedPurchaseInvoiceLines { get; set; }
+        public DbSet<PurchaseReceiptHeader> PurchaseReceiptHeaders { get; set; }
+        public DbSet<PurchaseReceiptLine> PurchaseReceiptLines { get; set; }
         public DbSet<ServiceHeader> ServiceHeaders { get; set; }
         public DbSet<ServiceLine> ServiceLines { get; set; }
         public DbSet<PostedServiceHeader> PostedServiceHeaders { get; set; }
@@ -583,6 +585,35 @@ namespace CARDIS.Data
                 .WithMany()
                 .HasForeignKey(l => l.Product_Group_Code)
                 .HasPrincipalKey(pg => pg.Code);
+
+            // The goods receipt: header keyed by Receipt_No, lines by (Receipt_No, Line_No),
+            // the same shape the posted invoice pair uses.
+            modelBuilder.Entity<PurchaseReceiptHeader>()
+                .HasOne(r => r.BuyFromVendor)
+                .WithMany()
+                .HasForeignKey(r => r.Buy_from_Vendor_No)
+                .HasPrincipalKey(v => v.No_);
+
+            modelBuilder.Entity<PurchaseReceiptHeader>()
+                .HasOne(r => r.Location)
+                .WithMany()
+                .HasForeignKey(r => r.Location_Code)
+                .HasPrincipalKey(l => l.Code);
+
+            modelBuilder.Entity<PurchaseReceiptLine>()
+                .HasKey(l => new { l.Receipt_No, l.Line_No });
+
+            modelBuilder.Entity<PurchaseReceiptLine>()
+                .HasOne(l => l.PurchaseReceiptHeader)
+                .WithMany()
+                .HasForeignKey(l => l.Receipt_No)
+                .HasPrincipalKey(h => h.Receipt_No);
+
+            modelBuilder.Entity<PurchaseReceiptLine>()
+                .HasOne(l => l.Location)
+                .WithMany()
+                .HasForeignKey(l => l.Location_Code)
+                .HasPrincipalKey(l => l.Code);
 
             // Service documents are shaped like the sales ones: the open pair keyed by
             // (Document_Type, Document_No), the posted pair by Document_No. VIN is what they

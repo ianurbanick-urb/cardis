@@ -124,7 +124,48 @@ pro Invoice / Credit Memo. Rozdíly proti prodeji:
   „Service“) – bez nastavené řady se doklad nezaloží a seznam to 
   řekne chybovou hláškou. 
 
+## Příjem zboží (Order → Receipt → Invoice) 
+Fyzický příjem je oddělený od faktury dodavatele (skript 013): 
+- **Sklad se plní při příjmu**, ne při fakturaci. 
+  `PurchaseReceiptPostingService` zapíše `Purchase_Receipt_Header` / 
+  `Purchase_Receipt_Line` a otevřené vrstvy do `Item_Ledger_Entry` 
+  (`Document_No` = Receipt_No, `Document_Line_No` = řádek příjmu, 
+  `Receipt_No`). **Do GL se při příjmu nezapisuje nic** – účtuje se 
+  až faktura. 
+- Příjmem se zpracovávají jen řádky `Type = 'Item'` s položkou 
+  `Item_Type = 'Inventory'`. Account se fakturuje přímo, Model 
+  (vozidla) má vlastní tok. 
+- Řádek objednávky nese BC tracking: `Quantity_Received`, 
+  `Qty_to_Receive`, `Qty_Rcd_Not_Invoiced`, `Amt_Rcd_Not_Invoiced`, 
+  `Qty_to_Invoice`, `Quantity_Invoiced`. Stav objednávky je `Draft` 
+  (otevřená) → `Partially Received` → `Received`; 
+  `PurchaseOrderStatus` ty hodnoty drží na jednom místě. 
+- Celý příjem je jedna transakce a řádky objednávky se čtou 
+  s `UPDLOCK` (`FromSqlInterpolated`), aby dva souběžné příjmy 
+  nepřijaly totéž množství dvakrát. Číslo příjmu se přiděluje až po 
+  validaci, aby neúspěch nespálil číslo z řady. 
+- Faktura se plní přes „Načíst řádky příjmů“ (`ReceiptLines`): řádek 
+  dostane `Receipt_No`/`Receipt_Line_No` a `Purch_Order_No`/ 
+  `Order_Line_No`. Řádek s `Receipt_No` **nezapisuje skladový 
+  pohyb** – jen posune `Quantity_Invoiced` na příjmu i na 
+  objednávce. Přímá faktura bez objednávky funguje dál a sklad si 
+  zapisuje sama. 
+- Jiná cena na faktuře než na příjmu: netknutá vrstva 
+  (`Remaining_Quantity = Quantity`) se přecení na fakturovanou cenu, 
+  jinak se účtování zastaví s hláškou – rozdíl u vyskladněného zboží 
+  se řeší ručně. 
+- Objednávka, na které je všechno přijaté i vyfakturované, se maže 
+  v téže transakci jako faktura. Řádek, který už byl přijat, nelze 
+  smazat a objednávku s příjmem nelze konvertovat na fakturu 
+  „celou“ (zdvojila by sklad). 
+- Příjem je nezměnitelný archiv (`PurchaseReceiptsController`, jen 
+  Index + Card). **Storno příjmu zatím není implementované.** 
+- No. Series: registr `PURCH_RECEIPT` → řada `PR-PRAHA-001`. 
+
 ## Práce s DB
+- Ruční SQL skripty jsou v `Database/Migrations/NNN_*.sql`, každý 
+  začíná `USE [CARDIS_test]; GO` (pro jinou databázi se ta řádka 
+  přepíše), je idempotentní a jen zakládá/rozšiřuje – nic nemaže.
 - Migrace přes `dotnet ef migrations add <Nazev>`
 - Update databáze přes `dotnet ef database update`
 - Connection string: klíč `ConnectionStrings:CardisDb`, definovaný v 

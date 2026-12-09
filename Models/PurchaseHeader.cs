@@ -29,6 +29,9 @@ namespace CARDIS.Models
         public DateOnly? Document_Date { get; set; }
         public DateOnly? Due_Date { get; set; }
 
+        /// <summary>When the goods are due; seeded onto every line created on this document.</summary>
+        public DateOnly? Expected_Receipt_Date { get; set; }
+
         [StringLength(35)]
         public string? Vendor_Invoice_No { get; set; }
 

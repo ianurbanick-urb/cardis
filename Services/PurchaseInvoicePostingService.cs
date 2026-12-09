@@ -105,6 +105,13 @@ namespace CARDIS.Services
                 var entries = new List<GLEntry>();
                 var itemLedgerEntries = new List<ItemLedgerEntry>();
 
+                // Lines that came from a goods receipt bill stock that is already in - this
+                // posting must not move it a second time. Their receipt lines and the order
+                // lines behind them are locked for the whole transaction, because the invoiced
+                // quantities on both are read-modify-written below.
+                var receiptLines = await LockReceiptLinesAsync(lines);
+                var orderLines = await LockOrderLinesAsync(lines);
+
                 foreach (var line in lines)
                 {
                     string? debitAccount;
@@ -166,6 +173,7 @@ namespace CARDIS.Services
                     }
 
                     var lineAmount = line.Amount ?? 0m;
+                    var lineQuantity = line.Quantity ?? 0m;
 
                     if (line.Type == "Item")
                     {
@@ -202,6 +210,19 @@ namespace CARDIS.Services
                                     return new PostingResult(false, errorMessage);
                                 }
                             }
+                            else if (!string.IsNullOrWhiteSpace(line.Receipt_No))
+                            {
+                                // Invoiced from a receipt: the goods are on stock since the
+                                // receipt was posted, so nothing is added here - only the
+                                // invoiced quantities move, and the receipt's valuation is
+                                // corrected if the vendor billed a different price.
+                                var receiptError = await ApplyReceiptInvoicingAsync(line, quantity, receiptLines, orderLines);
+
+                                if (receiptError != null)
+                                {
+                                    return new PostingResult(false, receiptError);
+                                }
+                            }
                             else
                             {
                                 itemLedgerEntries.Add(new ItemLedgerEntry
@@ -218,6 +239,20 @@ namespace CARDIS.Services
                                     Is_Open = true
                                 });
                             }
+                        }
+                    }
+
+                    // Lines that are never received (Account, and anything else outside the
+                    // receipt flow) are invoiced straight off the order, so only the order
+                    // line's invoiced quantity moves.
+                    if (!isCreditMemo && line.Type != "Item" && !string.IsNullOrWhiteSpace(line.Purch_Order_No))
+                    {
+                        var orderLine = FindOrderLine(orderLines, line.Purch_Order_No, line.Order_Line_No);
+
+                        if (orderLine != null)
+                        {
+                            orderLine.Quantity_Invoiced = (orderLine.Quantity_Invoiced ?? 0m) + lineQuantity;
+                            orderLine.Qty_to_Invoice = 0m;
                         }
                     }
 
@@ -322,7 +357,9 @@ namespace CARDIS.Services
                         VAT_Prod_Posting_Group = await ResolveVatGroupCodeAsync(line.Type, line.No_),
                         Amount = line.Amount,
                         Amount_Including_VAT = line.Amount_Including_VAT,
-                        VAT_Percent = line.VAT_Percent
+                        VAT_Percent = line.VAT_Percent,
+                        Receipt_No = line.Receipt_No,
+                        Receipt_Line_No = line.Receipt_Line_No
                     });
 
                     if (!isCreditMemo && line.Type == "Model" && !string.IsNullOrWhiteSpace(line.VIN))
@@ -354,6 +391,8 @@ namespace CARDIS.Services
 
                 _context.ItemLedgerEntries.AddRange(itemLedgerEntries);
 
+                await CloseFinishedOrdersAsync(orderLines);
+
                 _context.PurchaseLines.RemoveRange(lines);
                 _context.PurchaseHeaders.Remove(header);
 
@@ -367,6 +406,170 @@ namespace CARDIS.Services
                 await transaction.RollbackAsync();
                 return new PostingResult(false, $"Zaúčtování selhalo, transakce byla vrácena zpět: {ex.Message}");
             }
+        }
+
+        private static PurchaseLine? FindOrderLine(List<PurchaseLine> orderLines, string? orderNo, int? orderLineNo) =>
+            string.IsNullOrWhiteSpace(orderNo) || orderLineNo == null
+                ? null
+                : orderLines.FirstOrDefault(o => o.Document_No == orderNo && o.Line_No == orderLineNo);
+
+        private async Task<List<PurchaseReceiptLine>> LockReceiptLinesAsync(List<PurchaseLine> invoiceLines)
+        {
+            var locked = new List<PurchaseReceiptLine>();
+
+            var receiptNos = invoiceLines
+                .Where(l => !string.IsNullOrWhiteSpace(l.Receipt_No))
+                .Select(l => l.Receipt_No!)
+                .Distinct()
+                .ToList();
+
+            foreach (var receiptNo in receiptNos)
+            {
+                locked.AddRange(await _context.PurchaseReceiptLines
+                    .FromSqlInterpolated($@"
+                        SELECT * FROM dbo.Purchase_Receipt_Line WITH (UPDLOCK, ROWLOCK)
+                        WHERE Receipt_No = {receiptNo}")
+                    .ToListAsync());
+            }
+
+            return locked;
+        }
+
+        private async Task<List<PurchaseLine>> LockOrderLinesAsync(List<PurchaseLine> invoiceLines)
+        {
+            var locked = new List<PurchaseLine>();
+
+            var orderNos = invoiceLines
+                .Where(l => !string.IsNullOrWhiteSpace(l.Purch_Order_No))
+                .Select(l => l.Purch_Order_No!)
+                .Distinct()
+                .ToList();
+
+            foreach (var orderNo in orderNos)
+            {
+                locked.AddRange(await _context.PurchaseLines
+                    .FromSqlInterpolated($@"
+                        SELECT * FROM dbo.Purchase_Line WITH (UPDLOCK, ROWLOCK)
+                        WHERE Document_Type = {"Order"} AND Document_No = {orderNo}")
+                    .ToListAsync());
+            }
+
+            return locked;
+        }
+
+        /// <summary>
+        /// Bills a quantity that is already on stock: checks it against what the receipt line
+        /// still has open, corrects the receipt's inbound layer when the vendor's price differs
+        /// from the one the goods were received at, and moves the invoiced quantities on both
+        /// the receipt line and the order line behind it.
+        /// </summary>
+        private async Task<string?> ApplyReceiptInvoicingAsync(
+            PurchaseLine line, decimal quantity, List<PurchaseReceiptLine> receiptLines, List<PurchaseLine> orderLines)
+        {
+            var receiptLine = receiptLines.FirstOrDefault(r =>
+                r.Receipt_No == line.Receipt_No && r.Line_No == line.Receipt_Line_No);
+
+            if (receiptLine == null)
+            {
+                return $"Řádek {line.Line_No}: příjem '{line.Receipt_No}' řádek {line.Receipt_Line_No} nebyl nalezen.";
+            }
+
+            var openQuantity = (receiptLine.Quantity ?? 0m) - receiptLine.Quantity_Invoiced;
+
+            if (quantity > openQuantity)
+            {
+                return $"Řádek {line.Line_No} (příjem {receiptLine.Receipt_No}/{receiptLine.Line_No}): " +
+                       $"nevyfakturováno zůstává {openQuantity}, nelze fakturovat {quantity}.";
+            }
+
+            var invoicedUnitCost = line.Direct_Unit_Cost ?? 0m;
+            var receiptUnitCost = receiptLine.Direct_Unit_Cost ?? 0m;
+
+            if (invoicedUnitCost != receiptUnitCost)
+            {
+                var layer = await _context.ItemLedgerEntries.FirstOrDefaultAsync(e =>
+                    e.Receipt_No == receiptLine.Receipt_No && e.Document_Line_No == receiptLine.Line_No);
+
+                if (layer == null)
+                {
+                    return $"Řádek {line.Line_No}: k příjmu {receiptLine.Receipt_No}/{receiptLine.Line_No} " +
+                           "nebyla nalezena skladová vrstva, cenový rozdíl nelze opravit.";
+                }
+
+                // Only an untouched layer can be revalued: once part of it has been sold, the
+                // old cost is already in someone else's COGS.
+                if (layer.Remaining_Quantity != layer.Quantity)
+                {
+                    return $"Řádek {line.Line_No}: fakturovaná cena {invoicedUnitCost} se liší od ceny příjmu " +
+                           $"{receiptUnitCost}, ale zboží z příjmu {receiptLine.Receipt_No} už bylo vyskladněno - " +
+                           "cenový rozdíl je potřeba vyřešit ručně.";
+                }
+
+                layer.Unit_Cost = invoicedUnitCost;
+                layer.Cost_Amount = Math.Round(layer.Quantity * invoicedUnitCost, 2);
+            }
+
+            receiptLine.Quantity_Invoiced += quantity;
+
+            var orderLine = FindOrderLine(orderLines, line.Purch_Order_No, line.Order_Line_No)
+                ?? FindOrderLine(orderLines, receiptLine.Order_No, receiptLine.Order_Line_No);
+
+            if (orderLine != null)
+            {
+                orderLine.Quantity_Invoiced = (orderLine.Quantity_Invoiced ?? 0m) + quantity;
+                orderLine.Qty_Rcd_Not_Invoiced = Math.Max((orderLine.Qty_Rcd_Not_Invoiced ?? 0m) - quantity, 0m);
+                orderLine.Amt_Rcd_Not_Invoiced = orderLine.Qty_Rcd_Not_Invoiced == 0m
+                    ? 0m
+                    : Math.Max((orderLine.Amt_Rcd_Not_Invoiced ?? 0m) - quantity * receiptUnitCost, 0m);
+                orderLine.Qty_to_Invoice = orderLine.Qty_Rcd_Not_Invoiced;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// An order with nothing left to receive or invoice has nothing left to track, so it
+        /// goes in the same transaction as the invoice that finished it - the same way the
+        /// invoice draft itself does. Orders still carrying something open only get their
+        /// status refreshed.
+        /// </summary>
+        private async Task CloseFinishedOrdersAsync(List<PurchaseLine> orderLines)
+        {
+            foreach (var orderNo in orderLines.Select(o => o.Document_No).Distinct().ToList())
+            {
+                var linesOfOrder = orderLines.Where(o => o.Document_No == orderNo).ToList();
+
+                var orderHeader = await _context.PurchaseHeaders
+                    .FirstOrDefaultAsync(h => h.Document_Type == "Order" && h.No_ == orderNo);
+
+                if (orderHeader == null)
+                {
+                    continue;
+                }
+
+                if (linesOfOrder.All(IsOrderLineFinished))
+                {
+                    _context.PurchaseLines.RemoveRange(linesOfOrder);
+                    _context.PurchaseHeaders.Remove(orderHeader);
+                }
+                else
+                {
+                    orderHeader.Status = PurchaseReceiptPostingService.DeriveOrderStatus(linesOfOrder);
+                }
+            }
+        }
+
+        private static bool IsOrderLineFinished(PurchaseLine line)
+        {
+            var quantity = line.Quantity ?? 0m;
+            var invoiced = line.Quantity_Invoiced ?? 0m;
+
+            if (!PurchaseReceiptPostingService.IsReceivableType(line.Type))
+            {
+                return invoiced >= quantity;
+            }
+
+            return (line.Quantity_Received ?? 0m) >= quantity && invoiced >= quantity;
         }
     }
 }

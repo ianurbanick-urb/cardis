@@ -40,6 +40,9 @@ namespace CARDIS.Models
         public decimal? Quantity { get; set; }
         public decimal? Qty_to_Invoice { get; set; }
         public decimal? Qty_to_Receive { get; set; }
+
+        /// <summary>Copied from the header when the line is created; editable per line.</summary>
+        public DateOnly? Expected_Receipt_Date { get; set; }
         public decimal? Direct_Unit_Cost { get; set; }
         public decimal? VAT_Percent { get; set; }
         public decimal? Quantity_Disc_Percent { get; set; }

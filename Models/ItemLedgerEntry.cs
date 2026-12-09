@@ -26,6 +26,17 @@ namespace CARDIS.Models
         [StringLength(20)]
         public string Document_No { get; set; } = "";
 
+        /// <summary>Line of the document named by Document_No (the receipt line, for a receipt).</summary>
+        public int? Document_Line_No { get; set; }
+
+        /// <summary>
+        /// Set on an inbound layer created by a goods receipt. The purchase invoice looks the
+        /// layer up by Receipt_No + Document_Line_No when the vendor bills a different price
+        /// than the receipt was valued at.
+        /// </summary>
+        [StringLength(20)]
+        public string? Receipt_No { get; set; }
+
         public DateOnly Posting_Date { get; set; }
 
         public decimal Quantity { get; set; }

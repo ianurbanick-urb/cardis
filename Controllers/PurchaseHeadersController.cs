@@ -19,12 +19,18 @@ namespace CARDIS.Controllers
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
         private readonly PurchaseInvoicePostingService _postingService;
+        private readonly PurchaseReceiptPostingService _receiptPostingService;
 
-        public PurchaseHeadersController(CardisDbContext context, NumberSeriesService numberSeriesService, PurchaseInvoicePostingService postingService)
+        public PurchaseHeadersController(
+            CardisDbContext context,
+            NumberSeriesService numberSeriesService,
+            PurchaseInvoicePostingService postingService,
+            PurchaseReceiptPostingService receiptPostingService)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
             _postingService = postingService;
+            _receiptPostingService = receiptPostingService;
         }
 
         private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
@@ -110,6 +116,7 @@ namespace CARDIS.Controllers
                 Posting_Date = header.Posting_Date,
                 Document_Date = header.Document_Date,
                 Due_Date = header.Due_Date,
+                Expected_Receipt_Date = header.Expected_Receipt_Date,
                 Vendor_Invoice_No = header.Vendor_Invoice_No,
                 Currency_Code = header.Currency_Code,
                 Payment_Terms_Code = header.Payment_Terms_Code,
@@ -160,7 +167,13 @@ namespace CARDIS.Controllers
                     Unit_of_Measure = pl.Unit_of_Measure,
                     VAT_Percent = pl.VAT_Percent,
                     Amount = pl.Amount,
-                    Amount_Including_VAT = pl.Amount_Including_VAT
+                    Amount_Including_VAT = pl.Amount_Including_VAT,
+                    Expected_Receipt_Date = pl.Expected_Receipt_Date,
+                    Quantity_Received = pl.Quantity_Received,
+                    Quantity_Invoiced = pl.Quantity_Invoiced,
+                    Qty_Rcd_Not_Invoiced = pl.Qty_Rcd_Not_Invoiced,
+                    Receipt_No = pl.Receipt_No,
+                    Receipt_Line_No = pl.Receipt_Line_No
                 })
                 .ToListAsync();
 
@@ -226,6 +239,7 @@ namespace CARDIS.Controllers
             header.Posting_Date = vm.Posting_Date;
             header.Document_Date = vm.Document_Date;
             header.Due_Date = vm.Due_Date;
+            header.Expected_Receipt_Date = vm.Expected_Receipt_Date;
             header.Vendor_Invoice_No = vm.Vendor_Invoice_No;
             header.Currency_Code = vm.Currency_Code;
             header.Payment_Terms_Code = vm.Payment_Terms_Code;
@@ -277,6 +291,17 @@ namespace CARDIS.Controllers
             if (order.Status == "Converted")
             {
                 TempData["PostError"] = $"Order {no} byl již zkonvertován na Invoice.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            // Convert-to-Invoice copies the order wholesale and the invoice then writes the
+            // stock itself - which would double anything already received. Such an order has
+            // to be invoiced from its receipts instead.
+            if (await _context.PurchaseLines.AnyAsync(l =>
+                    l.Document_Type == documentType && l.Document_No == no && (l.Quantity_Received ?? 0m) > 0m))
+            {
+                TempData["PostError"] =
+                    $"Na objednávce {no} je už přijaté zboží - fakturu vytvořte přes „Načíst řádky příjmů“ na nákupní faktuře.";
                 return RedirectToAction("Card", new { documentType, no });
             }
 
@@ -480,6 +505,387 @@ namespace CARDIS.Controllers
             return RedirectToAction("Card", new { documentType = "Order", no = orderNo });
         }
 
+        /// <summary>The "Přijmout zboží" form for an order: what is still outstanding, per line.</summary>
+        public async Task<IActionResult> Receive(string no)
+        {
+            var header = await _context.PurchaseHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == "Order" && h.No_ == no);
+
+            if (header == null)
+            {
+                return NotFound();
+            }
+
+            if (PurchaseOrderStatus.IsLocked(header.Status))
+            {
+                TempData["PostError"] = $"Objednávka {no} je ve stavu '{header.Status}' a nelze na ni přijímat zboží.";
+                return RedirectToAction("Card", new { documentType = "Order", no });
+            }
+
+            var lines = await _context.PurchaseLines
+                .Where(l => l.Document_Type == "Order" && l.Document_No == no)
+                .OrderBy(l => l.Line_No)
+                .ToListAsync();
+
+            var vm = new PurchaseReceiveViewModel
+            {
+                Order_No = header.No_,
+                Buy_from_Vendor_No = header.Buy_from_Vendor_No,
+                Buy_from_Vendor_Name = header.Buy_from_Vendor_Name,
+                Location_Code = header.Location_Code,
+                Status = header.Status,
+                Posting_Date = DateOnly.FromDateTime(DateTime.Today)
+            };
+
+            foreach (var line in lines.Where(l => PurchaseReceiptPostingService.IsReceivableType(l.Type)))
+            {
+                var outstanding = PurchaseReceiptPostingService.OutstandingQuantity(line);
+
+                vm.Lines.Add(new PurchaseReceiveLineViewModel
+                {
+                    Line_No = line.Line_No,
+                    Type = line.Type,
+                    No_ = line.No_,
+                    Description = line.Description,
+                    Location_Code = line.Location_Code,
+                    Unit_of_Measure = line.Unit_of_Measure,
+                    Quantity = line.Quantity,
+                    Quantity_Received = line.Quantity_Received,
+                    Outstanding = outstanding,
+                    Direct_Unit_Cost = line.Direct_Unit_Cost,
+                    Expected_Receipt_Date = line.Expected_Receipt_Date,
+                    Qty_to_Receive = outstanding > 0m ? outstanding : 0m
+                });
+            }
+
+            if (vm.Lines.Count == 0)
+            {
+                TempData["PostError"] = $"Objednávka {no} nemá žádný řádek typu Item k příjmu.";
+                return RedirectToAction("Card", new { documentType = "Order", no });
+            }
+
+            return View(vm);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Receive(string no, DateOnly postingDate, string? vendorShipmentNo,
+            int[] lineNos, decimal?[] quantities)
+        {
+            if (lineNos.Length != quantities.Length)
+            {
+                TempData["PostError"] = "Formulář příjmu přišel poškozený, zkuste to znovu.";
+                return RedirectToAction("Receive", new { no });
+            }
+
+            var requested = new Dictionary<int, decimal>();
+
+            for (var i = 0; i < lineNos.Length; i++)
+            {
+                var quantity = quantities[i] ?? 0m;
+
+                if (quantity != 0m)
+                {
+                    requested[lineNos[i]] = quantity;
+                }
+            }
+
+            if (requested.Count == 0)
+            {
+                TempData["PostError"] = "Není zadán žádný řádek k příjmu.";
+                return RedirectToAction("Receive", new { no });
+            }
+
+            var result = await _receiptPostingService.ReceiveAsync(no, postingDate, vendorShipmentNo, requested);
+
+            if (!result.Success)
+            {
+                TempData["PostError"] = result.ErrorMessage;
+                return RedirectToAction("Receive", new { no });
+            }
+
+            TempData["PostSuccess"] = $"Příjem {result.ReceiptNo} byl zaúčtován, zboží je na skladě.";
+            return RedirectToAction("Card", "PurchaseReceipts", new { no = result.ReceiptNo });
+        }
+
+        /// <summary>
+        /// The "Načíst řádky příjmů" picker for an invoice: this vendor's received-but-unbilled
+        /// receipt lines, plus the order lines that are never received (Account) and so are
+        /// invoiced straight off the order.
+        /// </summary>
+        public async Task<IActionResult> ReceiptLines(string no)
+        {
+            var invoice = await _context.PurchaseHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == "Invoice" && h.No_ == no);
+
+            if (invoice == null)
+            {
+                return NotFound();
+            }
+
+            if (string.IsNullOrWhiteSpace(invoice.Buy_from_Vendor_No))
+            {
+                TempData["PostError"] = "Na faktuře není vyplněný Buy-from Vendor, podle kterého se příjmy vybírají.";
+                return RedirectToAction("Card", new { documentType = "Invoice", no });
+            }
+
+            var vm = await BuildReceiptLinesViewModelAsync(invoice);
+
+            return View(vm);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ReceiptLines(string no, int[] include, string[] receiptNos,
+            int[] receiptLineNos, decimal?[] quantities, decimal?[] costs,
+            int[] includeOrder, string[] orderNos, int[] orderLineNos, decimal?[] orderQuantities, decimal?[] orderCosts)
+        {
+            var invoice = await _context.PurchaseHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == "Invoice" && h.No_ == no);
+
+            if (invoice == null)
+            {
+                return NotFound();
+            }
+
+            var added = 0;
+
+            var lastLineNo = await _context.PurchaseLines
+                .Where(l => l.Document_Type == "Invoice" && l.Document_No == no)
+                .Select(l => (int?)l.Line_No)
+                .MaxAsync() ?? 0;
+
+            foreach (var index in include.Distinct().OrderBy(i => i))
+            {
+                if (index < 0 || index >= receiptNos.Length)
+                {
+                    continue;
+                }
+
+                var receiptNo = receiptNos[index];
+                var receiptLineNo = receiptLineNos[index];
+
+                var receiptLine = await _context.PurchaseReceiptLines
+                    .FirstOrDefaultAsync(r => r.Receipt_No == receiptNo && r.Line_No == receiptLineNo);
+
+                if (receiptLine == null)
+                {
+                    continue;
+                }
+
+                var open = (receiptLine.Quantity ?? 0m) - receiptLine.Quantity_Invoiced;
+                var quantity = quantities.Length > index ? quantities[index] ?? open : open;
+
+                if (quantity <= 0m)
+                {
+                    continue;
+                }
+
+                if (quantity > open)
+                {
+                    TempData["PostError"] =
+                        $"Příjem {receiptNo}/{receiptLineNo}: nevyfakturováno zůstává {open}, nelze načíst {quantity}.";
+                    return RedirectToAction("ReceiptLines", new { no });
+                }
+
+                var unitCost = (costs.Length > index ? costs[index] : null) ?? receiptLine.Direct_Unit_Cost ?? 0m;
+
+                lastLineNo += 10000;
+                added++;
+
+                await AddInvoiceLineFromReceiptAsync(invoice, lastLineNo, receiptLine, quantity, unitCost);
+            }
+
+            foreach (var index in includeOrder.Distinct().OrderBy(i => i))
+            {
+                if (index < 0 || index >= orderNos.Length)
+                {
+                    continue;
+                }
+
+                var orderNo = orderNos[index];
+                var orderLineNo = orderLineNos[index];
+
+                var orderLine = await _context.PurchaseLines
+                    .FirstOrDefaultAsync(l => l.Document_Type == "Order" && l.Document_No == orderNo && l.Line_No == orderLineNo);
+
+                if (orderLine == null)
+                {
+                    continue;
+                }
+
+                var open = (orderLine.Quantity ?? 0m) - (orderLine.Quantity_Invoiced ?? 0m);
+                var quantity = orderQuantities.Length > index ? orderQuantities[index] ?? open : open;
+
+                if (quantity <= 0m)
+                {
+                    continue;
+                }
+
+                if (quantity > open)
+                {
+                    TempData["PostError"] =
+                        $"Objednávka {orderNo} řádek {orderLineNo}: nevyfakturováno zůstává {open}, nelze načíst {quantity}.";
+                    return RedirectToAction("ReceiptLines", new { no });
+                }
+
+                var unitCost = (orderCosts.Length > index ? orderCosts[index] : null) ?? orderLine.Direct_Unit_Cost ?? 0m;
+
+                lastLineNo += 10000;
+                added++;
+
+                await AddInvoiceLineFromOrderAsync(invoice, lastLineNo, orderLine, quantity, unitCost);
+            }
+
+            if (added == 0)
+            {
+                TempData["PostError"] = "Nebyl vybrán žádný řádek.";
+                return RedirectToAction("ReceiptLines", new { no });
+            }
+
+            await _context.SaveChangesAsync();
+            await RecalculateHeaderTotalsAsync("Invoice", no);
+
+            TempData["PostSuccess"] = $"Na fakturu bylo načteno {added} řádků.";
+            return RedirectToAction("Card", new { documentType = "Invoice", no });
+        }
+
+        private async Task<PurchaseInvoiceReceiptLinesViewModel> BuildReceiptLinesViewModelAsync(PurchaseHeader invoice)
+        {
+            var vendorNo = invoice.Buy_from_Vendor_No;
+
+            var vm = new PurchaseInvoiceReceiptLinesViewModel
+            {
+                Invoice_No = invoice.No_,
+                Buy_from_Vendor_No = vendorNo,
+                Buy_from_Vendor_Name = invoice.Buy_from_Vendor_Name
+            };
+
+            var openReceiptLines = await (
+                from receiptLine in _context.PurchaseReceiptLines
+                join receiptHeader in _context.PurchaseReceiptHeaders
+                    on receiptLine.Receipt_No equals receiptHeader.Receipt_No
+                where receiptHeader.Buy_from_Vendor_No == vendorNo
+                      && (receiptLine.Quantity ?? 0m) - receiptLine.Quantity_Invoiced > 0m
+                orderby receiptLine.Receipt_No, receiptLine.Line_No
+                select new OpenReceiptLineViewModel
+                {
+                    Receipt_No = receiptLine.Receipt_No,
+                    Line_No = receiptLine.Line_No,
+                    Posting_Date = receiptHeader.Posting_Date,
+                    Vendor_Shipment_No = receiptHeader.Vendor_Shipment_No,
+                    Order_No = receiptLine.Order_No,
+                    Order_Line_No = receiptLine.Order_Line_No,
+                    No_ = receiptLine.No_,
+                    Description = receiptLine.Description,
+                    Unit_of_Measure = receiptLine.Unit_of_Measure,
+                    Location_Code = receiptLine.Location_Code,
+                    Quantity = receiptLine.Quantity,
+                    Quantity_Invoiced = receiptLine.Quantity_Invoiced,
+                    Open_Quantity = (receiptLine.Quantity ?? 0m) - receiptLine.Quantity_Invoiced,
+                    Direct_Unit_Cost = receiptLine.Direct_Unit_Cost
+                }).ToListAsync();
+
+            vm.ReceiptLines = openReceiptLines;
+
+            // Lines that never go through a receipt: billed straight off the order.
+            var directOrderLines = await (
+                from orderLine in _context.PurchaseLines
+                join orderHeader in _context.PurchaseHeaders
+                    on new { Type = orderLine.Document_Type, No = orderLine.Document_No }
+                    equals new { Type = orderHeader.Document_Type, No = orderHeader.No_ }
+                where orderLine.Document_Type == "Order"
+                      && orderHeader.Buy_from_Vendor_No == vendorNo
+                      && orderHeader.Status != "Converted"
+                      && orderLine.Type != "Item"
+                      && orderLine.Type != "Model"
+                      && (orderLine.Quantity ?? 0m) - (orderLine.Quantity_Invoiced ?? 0m) > 0m
+                orderby orderLine.Document_No, orderLine.Line_No
+                select new OpenOrderLineViewModel
+                {
+                    Order_No = orderLine.Document_No,
+                    Line_No = orderLine.Line_No,
+                    Type = orderLine.Type,
+                    No_ = orderLine.No_,
+                    Description = orderLine.Description,
+                    Unit_of_Measure = orderLine.Unit_of_Measure,
+                    Quantity = orderLine.Quantity,
+                    Quantity_Invoiced = orderLine.Quantity_Invoiced ?? 0m,
+                    Open_Quantity = (orderLine.Quantity ?? 0m) - (orderLine.Quantity_Invoiced ?? 0m),
+                    Direct_Unit_Cost = orderLine.Direct_Unit_Cost
+                }).ToListAsync();
+
+            vm.DirectOrderLines = directOrderLines;
+
+            return vm;
+        }
+
+        private async Task AddInvoiceLineFromReceiptAsync(
+            PurchaseHeader invoice, int lineNo, PurchaseReceiptLine receiptLine, decimal quantity, decimal unitCost)
+        {
+            var (resolvedDescription, resolvedProductGroupCode, vatGroupCode, resolvedUnitOfMeasure, _) =
+                await ResolvePurchaseLineMasterDataAsync(receiptLine.Type, receiptLine.No_);
+
+            var vatPercent = await ResolveVatPercentAsync(invoice.General_Group_Code, vatGroupCode);
+            var amount = quantity * unitCost;
+
+            _context.PurchaseLines.Add(new PurchaseLine
+            {
+                Document_Type = "Invoice",
+                Document_No = invoice.No_,
+                Line_No = lineNo,
+                Buy_from_Vendor_No = invoice.Buy_from_Vendor_No,
+                Type = receiptLine.Type,
+                No_ = receiptLine.No_,
+                Description = string.IsNullOrWhiteSpace(receiptLine.Description) ? resolvedDescription : receiptLine.Description,
+                Location_Code = receiptLine.Location_Code,
+                Unit_of_Measure = receiptLine.Unit_of_Measure ?? resolvedUnitOfMeasure,
+                Product_Group_Code = resolvedProductGroupCode,
+                VAT_Prod_Posting_Group = vatGroupCode,
+                Quantity = quantity,
+                Direct_Unit_Cost = unitCost,
+                Amount = amount,
+                VAT_Percent = vatPercent,
+                Amount_Including_VAT = amount * (1 + vatPercent / 100m),
+                Receipt_No = receiptLine.Receipt_No,
+                Receipt_Line_No = receiptLine.Line_No,
+                Purch_Order_No = receiptLine.Order_No,
+                Order_Line_No = receiptLine.Order_Line_No
+            });
+        }
+
+        private async Task AddInvoiceLineFromOrderAsync(
+            PurchaseHeader invoice, int lineNo, PurchaseLine orderLine, decimal quantity, decimal unitCost)
+        {
+            var vatGroupCode = orderLine.VAT_Prod_Posting_Group
+                ?? await _postingService.ResolveVatGroupCodeAsync(orderLine.Type, orderLine.No_);
+
+            var vatPercent = orderLine.VAT_Percent ?? await ResolveVatPercentAsync(invoice.General_Group_Code, vatGroupCode);
+            var amount = quantity * unitCost;
+
+            _context.PurchaseLines.Add(new PurchaseLine
+            {
+                Document_Type = "Invoice",
+                Document_No = invoice.No_,
+                Line_No = lineNo,
+                Buy_from_Vendor_No = invoice.Buy_from_Vendor_No,
+                Type = orderLine.Type,
+                No_ = orderLine.No_,
+                Description = orderLine.Description,
+                Location_Code = orderLine.Location_Code,
+                Unit_of_Measure = orderLine.Unit_of_Measure,
+                Product_Group_Code = orderLine.Product_Group_Code,
+                VAT_Prod_Posting_Group = vatGroupCode,
+                Quantity = quantity,
+                Direct_Unit_Cost = unitCost,
+                Amount = amount,
+                VAT_Percent = vatPercent,
+                Amount_Including_VAT = amount * (1 + vatPercent / 100m),
+                Purch_Order_No = orderLine.Document_No,
+                Order_Line_No = orderLine.Line_No
+            });
+        }
+
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddLine(string documentType, string no, string? type, string? itemNo, string? description, string? locationCode, string? productGroupCode, decimal? quantity, decimal? directUnitCost)
@@ -573,6 +979,7 @@ namespace CARDIS.Controllers
                 Unit_of_Measure = resolvedUnitOfMeasure,
                 Quantity = quantity,
                 Direct_Unit_Cost = directUnitCost,
+                Expected_Receipt_Date = header.Expected_Receipt_Date,
                 Amount = amount,
                 VAT_Percent = vatPercent,
                 Amount_Including_VAT = amount.HasValue ? amount * (1 + vatPercent / 100m) : null
@@ -599,6 +1006,15 @@ namespace CARDIS.Controllers
 
             var line = await _context.PurchaseLines.FirstOrDefaultAsync(pl =>
                 pl.Document_Type == documentType && pl.Document_No == no && pl.Line_No == lineNo);
+
+            // Deleting a line that has already been received would strand the receipt archive
+            // and the stock it created.
+            if (line != null && (line.Quantity_Received ?? 0m) > 0m)
+            {
+                TempData["PostError"] =
+                    $"Řádek {lineNo} už byl přijat ({line.Quantity_Received}) a nelze ho smazat.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
 
             if (line != null)
             {
