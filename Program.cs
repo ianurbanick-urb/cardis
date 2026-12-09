@@ -16,6 +16,7 @@ builder.Services.AddHttpClient<AresService>();
 builder.Services.AddScoped<NumberSeriesService>();
 builder.Services.AddScoped<SalesInvoicePostingService>();
 builder.Services.AddScoped<PurchaseInvoicePostingService>();
+builder.Services.AddScoped<ServiceInvoicePostingService>();
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.

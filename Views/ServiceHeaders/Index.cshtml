@@ -1,0 +1,83 @@
+@model IEnumerable<CARDIS.Models.ServiceHeader>
+
+@{
+    var documentTypeFilter = ViewBag.DocumentTypeFilter as string;
+    var documentTypes = ViewBag.DocumentTypes as string[] ?? Array.Empty<string>();
+
+    Func<string?, string> caption = type => type switch
+    {
+        "Quote" => "Service Quote",
+        "Order" => "Service Order",
+        "Invoice" => "Service Invoice",
+        "Credit Memo" => "Service Credit Memo",
+        _ => "Service Document"
+    };
+
+    ViewData["Title"] = documentTypeFilter switch
+    {
+        "Quote" => "Service Quotes",
+        "Order" => "Service Orders",
+        "Invoice" => "Service Invoices",
+        "Credit Memo" => "Service Credit Memos",
+        _ => "Service Documents"
+    };
+
+    // Document_Type is hidden on the card, so a new document gets its type from the route:
+    // one button per type on the unfiltered list, a single button on a filtered one.
+    var newButtonTypes = string.IsNullOrWhiteSpace(documentTypeFilter)
+        ? documentTypes
+        : new[] { documentTypeFilter };
+}
+
+<h1>@ViewData["Title"]</h1>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger">@postError</div>
+}
+
+@if (TempData["PostSuccess"] is string postSuccess)
+{
+    <div class="alert alert-success">@postSuccess</div>
+}
+
+<p>
+    @foreach (var type in newButtonTypes)
+    {
+        <a class="btn btn-primary me-2" asp-controller="ServiceHeaders" asp-action="New" asp-route-documentType="@type">
+            New @caption(type)
+        </a>
+    }
+</p>
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>No.</th>
+            <th>Sell-to Customer</th>
+            <th>VIN</th>
+            <th>Posting Date</th>
+            <th>Status</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var header in Model)
+        {
+            <tr>
+                <td>@header.Document_No</td>
+                <td>@header.Customer_No @header.Sell_to_Customer_Name</td>
+                <td>@header.VIN</td>
+                <td>@header.Posting_Date</td>
+                <td>@header.Status</td>
+                <td>
+                    <a asp-controller="ServiceHeaders"
+                       asp-action="Card"
+                       asp-route-documentType="@header.Document_Type"
+                       asp-route-no="@header.Document_No">
+                        Open
+                    </a>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

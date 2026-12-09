@@ -79,7 +79,7 @@ textový input s našeptáváním z nativního `<datalist>`:
 - Výjimka: PSČ na kartě zákazníka/dodavatele se nevaliduje, protože
   chybějící PSČ se z napsané hodnoty zakládá (`EnsurePostCodeExistsAsync`).
 
-## Doklady (Purchase/Sales)
+## Doklady (Purchase/Sales/Service)
 Všechny doklady (Quote / Order / Invoice / Credit Memo, nákupní i 
 prodejní) jdou podle jedné předlohy – Purchase Order, viz 
 `Views/PurchaseHeaders/Card.cshtml`:
@@ -100,6 +100,28 @@ prodejní) jdou podle jedné předlohy – Purchase Order, viz
   založené před migrací 010 ji mají NULL, takže view i součty 
   hlavičky mají fallback na výpočet z VAT %.
 
+Servisní doklady (`ServiceHeadersController`, `Service_Header` / 
+`Service_Line`, migrace 011) jdou podle stejné předlohy jako 
+prodejní – stejné sekce karty, stejná mřížka řádků, skrytý 
+`Document_Type`, `No.` vždy vidět, Quote → Order → Invoice a Post 
+pro Invoice / Credit Memo. Rozdíly proti prodeji: 
+- Hlavička má navíc **VIN** – servisované vozidlo, našeptávač nad 
+  tabulkou Vehicle, FK na `Vehicle(VIN)`, vedle něj readonly popis 
+  vozidla. Přenáší se konverzemi i do `Posted_Service_Header`. 
+- Řádek nemá typ Vehicle (vozidlo patří dokladu, ne řádku), typy 
+  jsou Item / Labor / Account / Comment. 
+- Účtuje `ServiceInvoicePostingService` – kopie prodejní; zápisy do 
+  GL nesou `Document_Type` „Service Invoice“ / „Service Credit 
+  Memo“ a nic neoznačuje vozidlo jako prodané. 
+- Řádek typu Labor nemá za sebou Product Group (tabulka Labor ji 
+  nezná), takže ji při Add Line musí vyplnit uživatel – jinak 
+  účtování skončí „chybí Product Group Code, nelze určit účet 
+  tržeb“, stejně jako na prodejním dokladu. 
+- No. Series: registry SERVICE_QUOTE / SERVICE_ORDER / 
+  SERVICE_INVOICE / SERVICE_CREDIT_MEMO (`NoSeriesRegisters`, modul 
+  „Service“) – bez nastavené řady se doklad nezaloží a seznam to 
+  řekne chybovou hláškou. 
+
 ## Práce s DB
 - Migrace přes `dotnet ef migrations add <Nazev>`
 - Update databáze přes `dotnet ef database update`
@@ -112,8 +134,7 @@ prodejní) jdou podle jedné předlohy – Purchase Order, viz
 ## Stav modulů
 - Hotovo: Adresy (Address), Zákazníci (Customer) – viz CustomersController 
   jako vzorový CRUD pattern
-- Plánováno: vozidla, servisní zakázky, sklad náhradních dílů, obchodní 
-  případy
+- Plánováno: sklad náhradních dílů, obchodní případy
 
 ## Při přidávání nového modulu
 Drž se stejného patternu jako u Customer: entita v Models/, DbContext 

@@ -1,0 +1,473 @@
+@model CARDIS.ViewModels.ServiceHeaderCardViewModel
+
+@{
+    // Same template as Views/SalesInvoiceHeaders/Card.cshtml (itself taken from the Purchase
+    // Order card): Document_Type is not shown anywhere - it travels in a hidden field and
+    // shows up only as the caption, so the No. is what identifies the document. The one
+    // section a service document has on top of a sales one is Vehicle (VIN).
+    var documentCaption = Model.Document_Type switch
+    {
+        "Quote" => "Service Quote",
+        "Order" => "Service Order",
+        "Invoice" => "Service Invoice",
+        "Credit Memo" => "Service Credit Memo",
+        _ => "Service Document"
+    };
+
+    ViewData["Title"] = $"{documentCaption} {Model.Document_No}";
+}
+
+<h1>@documentCaption @Model.Document_No</h1>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger">@postError</div>
+}
+
+<form asp-controller="ServiceHeaders" asp-action="Card" method="post">
+
+    <input type="hidden" asp-for="OriginalDocumentType" />
+    <input type="hidden" asp-for="OriginalNo" />
+    <input type="hidden" asp-for="Document_Type" />
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>General</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">No.</label>
+                    <input asp-for="Document_No" class="form-control" readonly />
+                    <span asp-validation-for="Document_No" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Status</label>
+                    <input asp-for="Status" class="form-control" readonly="@(Model.Status == "Converted")" />
+                </div>
+
+                @if (Model.Document_Type == "Invoice" && !string.IsNullOrEmpty(Model.Order_No))
+                {
+                    <div class="col-md-3">
+                        <label class="form-label">Order No.</label>
+                        <input asp-for="Order_No" class="form-control" readonly />
+                    </div>
+                }
+
+                @if (Model.Document_Type == "Order" && !string.IsNullOrEmpty(Model.Quote_No))
+                {
+                    <div class="col-md-3">
+                        <label class="form-label">Quote No.</label>
+                        <input asp-for="Quote_No" class="form-control" readonly />
+                    </div>
+                }
+
+                <div class="col-md-3">
+                    <label class="form-label">Location</label>
+                    <input asp-for="Location_Code" class="form-control" list="locationOptions" autocomplete="off" />
+                    <span asp-validation-for="Location_Code" class="text-danger"></span>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Posting Date</label>
+                    <input asp-for="Posting_Date" type="date" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Document Date</label>
+                    <input asp-for="Document_Date" type="date" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Due Date</label>
+                    <input asp-for="Due_Date" type="date" class="form-control" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Customer</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Sell-to Customer</label>
+                    <input asp-for="Customer_No" class="form-control" list="customerOptions" autocomplete="off" />
+                    <span asp-validation-for="Customer_No" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Sell-to Customer Name</label>
+                    <input asp-for="Sell_to_Customer_Name" class="form-control" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Vehicle</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">VIN</label>
+                    <input asp-for="VIN" class="form-control" list="vehicleOptions" autocomplete="off" />
+                    <span asp-validation-for="VIN" class="text-danger"></span>
+                    <small class="text-muted">Suggests from the Vehicle table as you type</small>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Vehicle</label>
+                    <input asp-for="VehicleDescription" class="form-control" readonly />
+                    <small class="text-muted">From the Vehicle card</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Posting</strong>
+        </div>
+
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Payment Terms</label>
+                    <input asp-for="Payment_Terms_Code" class="form-control" list="paymentTermOptions" autocomplete="off" />
+                    <span asp-validation-for="Payment_Terms_Code" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Payment Method</label>
+                    <input asp-for="Payment_Method_Code" class="form-control" list="paymentMethodOptions" autocomplete="off" />
+                    <span asp-validation-for="Payment_Method_Code" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Currency</label>
+                    <input asp-for="Currency_Code" class="form-control" />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">General Group</label>
+                    <input asp-for="General_Group_Code" class="form-control" list="generalGroupOptions" autocomplete="off" />
+                    <span asp-validation-for="General_Group_Code" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">VAT Group</label>
+                    <input asp-for="VAT_Group_Code" class="form-control" list="vatGroupOptions" autocomplete="off" />
+                    <span asp-validation-for="VAT_Group_Code" class="text-danger"></span>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Amount</label>
+                    <input asp-for="Amount" class="form-control" readonly />
+                    <small class="text-muted">Computed from lines</small>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Amount Including VAT</label>
+                    <input asp-for="Amount_Including_VAT" class="form-control" readonly />
+                    <small class="text-muted">Computed from lines</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <a class="btn btn-secondary"
+       asp-controller="ServiceHeaders"
+       asp-action="Index"
+       asp-route-documentType="@Model.Document_Type">
+        Back to list
+    </a>
+
+    @if (Model.Status != "Converted")
+    {
+        <button type="submit" class="btn btn-primary">
+            Save
+        </button>
+    }
+
+</form>
+
+@if (Model.Document_Type == "Quote")
+{
+    if (Model.Status == "Converted")
+    {
+        <div class="alert alert-info">
+            Tento Quote byl zkonvertován na Order
+            @if (ViewBag.ConvertedToOrderNo is string convertedOrderNo)
+            {
+                <a asp-controller="ServiceHeaders" asp-action="Card" asp-route-documentType="Order" asp-route-no="@convertedOrderNo">@convertedOrderNo</a>
+            }
+            a nelze dále upravovat ani znovu konvertovat.
+        </div>
+    }
+    else
+    {
+        <form asp-controller="ServiceHeaders" asp-action="ConvertToOrder" method="post" class="d-inline"
+              onsubmit="return confirm('Zkonvertovat Quote @Model.Document_No na Order? Quote zůstane zachován se stavem Converted a nebude dále editovatelný.');">
+            <input type="hidden" name="documentType" value="@Model.Document_Type" />
+            <input type="hidden" name="no" value="@Model.Document_No" />
+            <button type="submit" class="btn btn-success mb-3">Convert to Order</button>
+        </form>
+    }
+}
+
+@if (Model.Document_Type == "Order")
+{
+    if (Model.Status == "Converted")
+    {
+        <div class="alert alert-info">
+            Tento Order byl zkonvertován na Invoice
+            @if (ViewBag.ConvertedToInvoiceNo is string convertedNo)
+            {
+                <a asp-controller="ServiceHeaders" asp-action="Card" asp-route-documentType="Invoice" asp-route-no="@convertedNo">@convertedNo</a>
+            }
+            a nelze dále upravovat ani znovu konvertovat.
+        </div>
+    }
+    else
+    {
+        <form asp-controller="ServiceHeaders" asp-action="ConvertToInvoice" method="post" class="d-inline"
+              onsubmit="return confirm('Zkonvertovat Order @Model.Document_No na Invoice? Order zůstane zachován se stavem Converted a nebude dále editovatelný.');">
+            <input type="hidden" name="documentType" value="@Model.Document_Type" />
+            <input type="hidden" name="no" value="@Model.Document_No" />
+            <button type="submit" class="btn btn-success mb-3">Convert to Invoice</button>
+        </form>
+    }
+}
+
+@if (Model.Document_Type == "Invoice" || Model.Document_Type == "Credit Memo")
+{
+    <form asp-controller="ServiceHeaders" asp-action="Post" method="post" class="d-inline"
+          onsubmit="return confirm('Zaúčtovat doklad @Model.Document_No? Draft bude po zaúčtování smazán a nahrazen trvalým záznamem.');">
+        <input type="hidden" name="documentType" value="@Model.Document_Type" />
+        <input type="hidden" name="no" value="@Model.Document_No" />
+        <button type="submit" class="btn btn-success mb-3">Post</button>
+    </form>
+}
+
+<div class="card mb-3">
+    <div class="card-header">
+        <strong>Lines</strong>
+    </div>
+
+    <div class="card-body">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr>
+                    <th>Line No.</th>
+                    <th>Type</th>
+                    <th>No.</th>
+                    <th>Description</th>
+                    <th>Location</th>
+                    <th>Product Group</th>
+                    <th>Unit of Measure</th>
+                    <th>Quantity</th>
+                    <th>Unit Price</th>
+                    <th>VAT %</th>
+                    <th>Line Amount</th>
+                    <th>Amount Incl. VAT</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var line in Model.Lines)
+                {
+                    var lineAmountInclVat = line.Amount_Including_VAT
+                        ?? (line.Line_Amount.HasValue
+                            ? line.Line_Amount * (1 + (line.VAT_Percent ?? 0m) / 100m)
+                            : null);
+
+                    <tr>
+                        <td>@line.Line_No</td>
+                        <td>@line.Type</td>
+                        <td>@line.No_</td>
+                        <td>@line.Description</td>
+                        <td>@line.Location_Code</td>
+                        <td>@line.Product_Group_Code</td>
+                        <td>@line.Unit_of_Measure</td>
+                        <td>@line.Quantity</td>
+                        <td>@line.Unit_Price</td>
+                        <td>@line.VAT_Percent</td>
+                        <td>@line.Line_Amount</td>
+                        <td>@lineAmountInclVat</td>
+                        <td>
+                            @if (Model.Status != "Converted")
+                            {
+                                <form asp-controller="ServiceHeaders" asp-action="DeleteLine" method="post">
+                                    <input type="hidden" name="documentType" value="@Model.Document_Type" />
+                                    <input type="hidden" name="no" value="@Model.Document_No" />
+                                    <input type="hidden" name="lineNo" value="@line.Line_No" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                </form>
+                            }
+                        </td>
+                    </tr>
+                }
+
+                @if (Model.Status != "Converted")
+                {
+                <tr>
+                    <td colspan="13">
+                        <form asp-controller="ServiceHeaders" asp-action="AddLine" method="post" class="d-flex gap-2 flex-wrap align-items-center">
+                            <input type="hidden" name="documentType" value="@Model.Document_Type" />
+                            <input type="hidden" name="no" value="@Model.Document_No" />
+
+                            <select id="lineType" name="type" class="form-control form-control-sm" style="max-width:120px">
+                                <option value="">-- type --</option>
+                                <option value="Item">Item</option>
+                                <option value="Labor">Labor</option>
+                                <option value="Account">Account</option>
+                                <option value="Comment">Comment</option>
+                            </select>
+
+                            <input id="lineNoPlaceholder" placeholder="No." class="form-control form-control-sm" style="max-width:160px" disabled />
+
+                            <input name="itemNo" class="form-control form-control-sm line-no-input" data-type="Item"
+                                   list="itemOptions" placeholder="Item No." autocomplete="off" style="max-width:180px" hidden disabled />
+
+                            <input name="itemNo" class="form-control form-control-sm line-no-input" data-type="Labor"
+                                   list="laborOptions" placeholder="Labor No." autocomplete="off" style="max-width:180px" hidden disabled />
+
+                            <input name="itemNo" class="form-control form-control-sm line-no-input" data-type="Account"
+                                   list="accountOptions" placeholder="Account No." autocomplete="off" style="max-width:180px" hidden disabled />
+
+                            <input id="lineDescription" name="description" placeholder="Description" class="form-control form-control-sm" style="max-width:200px" />
+
+                            <input name="locationCode" class="form-control form-control-sm" list="locationOptions"
+                                   placeholder="Location" autocomplete="off" style="max-width:120px" />
+
+                            <input name="productGroupCode" class="form-control form-control-sm" list="productGroupOptions"
+                                   placeholder="Product group (optional)" autocomplete="off" style="max-width:180px" />
+
+                            <input name="quantity" type="number" step="any" placeholder="Quantity" class="form-control form-control-sm" style="max-width:100px" />
+                            <input name="unitPrice" type="number" step="any" placeholder="Unit Price" class="form-control form-control-sm" style="max-width:130px" />
+
+                            <button type="submit" class="btn btn-sm btn-success text-nowrap">Add Line</button>
+                        </form>
+                        <small class="text-muted">
+                            No., Location and Product group suggest from their lookup tables as you type.
+                            Description is filled in from the picked record when you leave it empty.
+                            VAT % is looked up automatically from the item/labor/account's VAT group and the document's General Group.
+                            The serviced vehicle belongs to the document (VIN above), not to a line.
+                        </small>
+                    </td>
+                </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@{
+    // One <datalist> per lookup table, rendered once and shared by every field that reads
+    // from it (the header's and the line's Location). Value is the code that lands in the
+    // field, label is the description shown beside it.
+    var cardLookups = new (string Id, object? List)[]
+    {
+        ("customerOptions", ViewBag.CustomerList),
+        ("vehicleOptions", ViewBag.VehicleList),
+        ("locationOptions", ViewBag.LocationList),
+        ("paymentTermOptions", ViewBag.PaymentTermList),
+        ("paymentMethodOptions", ViewBag.PaymentMethodList),
+        ("generalGroupOptions", ViewBag.GeneralGroupList),
+        ("vatGroupOptions", ViewBag.VatGroupList),
+        ("productGroupOptions", ViewBag.ProductGroupList),
+        ("itemOptions", ViewBag.ItemList),
+        ("accountOptions", ViewBag.AccountList),
+        ("laborOptions", ViewBag.LaborList)
+    };
+}
+
+@foreach (var lookup in cardLookups)
+{
+    <datalist id="@lookup.Id">
+        @foreach (var option in lookup.List as IEnumerable<SelectListItem> ?? Enumerable.Empty<SelectListItem>())
+        {
+            <option value="@option.Value">@option.Text</option>
+        }
+    </datalist>
+}
+
+@section Scripts {
+    <script>
+        (function () {
+            var typeSelect = document.getElementById('lineType');
+            var placeholder = document.getElementById('lineNoPlaceholder');
+
+            if (!typeSelect) {
+                return;
+            }
+
+            var noInputs = document.querySelectorAll('.line-no-input');
+            var description = document.getElementById('lineDescription');
+
+            function updateNoField() {
+                var selectedType = typeSelect.value;
+                var anyMatch = false;
+
+                noInputs.forEach(function (input) {
+                    var matches = input.dataset.type === selectedType;
+                    input.hidden = !matches;
+                    input.disabled = !matches;
+
+                    if (matches) {
+                        anyMatch = true;
+                    }
+                });
+
+                placeholder.hidden = anyMatch;
+            }
+
+            // The suggestion's label is the record's description, so once a code is picked
+            // the description can be offered straight away. Only when the user has not
+            // written one - the server does the same fallback for an empty Description.
+            function fillDescriptionFrom(input) {
+                if (!description || description.value.trim() !== '') {
+                    return;
+                }
+
+                var list = input.list;
+
+                if (!list) {
+                    return;
+                }
+
+                var typed = input.value.trim().toLowerCase();
+
+                for (var i = 0; i < list.options.length; i++) {
+                    if (list.options[i].value.toLowerCase() === typed) {
+                        description.value = list.options[i].label || '';
+                        return;
+                    }
+                }
+            }
+
+            noInputs.forEach(function (input) {
+                input.addEventListener('change', function () {
+                    fillDescriptionFrom(input);
+                });
+            });
+
+            typeSelect.addEventListener('change', updateNoField);
+            updateNoField();
+        })();
+    </script>
+}

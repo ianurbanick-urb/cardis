@@ -52,6 +52,10 @@ namespace CARDIS.Data
         public DbSet<VendorPostingGroup> VendorPostingGroups { get; set; }
         public DbSet<PostedPurchaseInvoiceHeader> PostedPurchaseInvoiceHeaders { get; set; }
         public DbSet<PostedPurchaseInvoiceLine> PostedPurchaseInvoiceLines { get; set; }
+        public DbSet<ServiceHeader> ServiceHeaders { get; set; }
+        public DbSet<ServiceLine> ServiceLines { get; set; }
+        public DbSet<PostedServiceHeader> PostedServiceHeaders { get; set; }
+        public DbSet<PostedServiceLine> PostedServiceLines { get; set; }
         public DbSet<ItemLedgerEntry> ItemLedgerEntries { get; set; }
         public DbSet<ItemApplicationEntry> ItemApplicationEntries { get; set; }
 
@@ -575,6 +579,102 @@ namespace CARDIS.Data
                 .HasPrincipalKey(h => h.Document_No);
 
             modelBuilder.Entity<PostedSalesInvoiceLine>()
+                .HasOne(l => l.ProductGroup)
+                .WithMany()
+                .HasForeignKey(l => l.Product_Group_Code)
+                .HasPrincipalKey(pg => pg.Code);
+
+            // Service documents are shaped like the sales ones: the open pair keyed by
+            // (Document_Type, Document_No), the posted pair by Document_No. VIN is what they
+            // have on top of sales - the vehicle being serviced.
+            modelBuilder.Entity<ServiceHeader>()
+                .HasKey(s => new { s.Document_Type, s.Document_No });
+
+            modelBuilder.Entity<ServiceHeader>()
+                .HasOne(s => s.Vehicle)
+                .WithMany()
+                .HasForeignKey(s => s.VIN)
+                .HasPrincipalKey(v => v.VIN);
+
+            modelBuilder.Entity<ServiceHeader>()
+                .HasOne(s => s.Customer)
+                .WithMany()
+                .HasForeignKey(s => s.Customer_No)
+                .HasPrincipalKey(c => c.CustomerNo);
+
+            modelBuilder.Entity<ServiceHeader>()
+                .HasOne(s => s.GeneralGroup)
+                .WithMany()
+                .HasForeignKey(s => s.General_Group_Code)
+                .HasPrincipalKey(g => g.Code);
+
+            modelBuilder.Entity<ServiceHeader>()
+                .HasOne(s => s.VatGroup)
+                .WithMany()
+                .HasForeignKey(s => s.VAT_Group_Code)
+                .HasPrincipalKey(v => v.Code);
+
+            modelBuilder.Entity<ServiceHeader>()
+                .HasOne(s => s.PaymentTerm)
+                .WithMany()
+                .HasForeignKey(s => s.Payment_Terms_Code)
+                .HasPrincipalKey(p => p.Code);
+
+            modelBuilder.Entity<ServiceHeader>()
+                .HasOne(s => s.PaymentMethod)
+                .WithMany()
+                .HasForeignKey(s => s.Payment_Method_Code)
+                .HasPrincipalKey(p => p.Code);
+
+            modelBuilder.Entity<ServiceHeader>()
+                .HasOne(s => s.Location)
+                .WithMany()
+                .HasForeignKey(s => s.Location_Code)
+                .HasPrincipalKey(l => l.Code);
+
+            modelBuilder.Entity<ServiceLine>()
+                .HasKey(l => new { l.Document_Type, l.Document_No, l.Line_No });
+
+            modelBuilder.Entity<ServiceLine>()
+                .HasOne(l => l.ServiceHeader)
+                .WithMany()
+                .HasForeignKey(l => new { l.Document_Type, l.Document_No })
+                .HasPrincipalKey(h => new { h.Document_Type, h.Document_No });
+
+            modelBuilder.Entity<ServiceLine>()
+                .HasOne(l => l.ProductGroup)
+                .WithMany()
+                .HasForeignKey(l => l.Product_Group_Code)
+                .HasPrincipalKey(pg => pg.Code);
+
+            modelBuilder.Entity<PostedServiceHeader>()
+                .HasOne(s => s.Vehicle)
+                .WithMany()
+                .HasForeignKey(s => s.VIN)
+                .HasPrincipalKey(v => v.VIN);
+
+            modelBuilder.Entity<PostedServiceHeader>()
+                .HasOne(s => s.GeneralGroup)
+                .WithMany()
+                .HasForeignKey(s => s.General_Group_Code)
+                .HasPrincipalKey(g => g.Code);
+
+            modelBuilder.Entity<PostedServiceHeader>()
+                .HasOne(s => s.VatGroup)
+                .WithMany()
+                .HasForeignKey(s => s.VAT_Group_Code)
+                .HasPrincipalKey(v => v.Code);
+
+            modelBuilder.Entity<PostedServiceLine>()
+                .HasKey(l => new { l.Document_No, l.Line_No });
+
+            modelBuilder.Entity<PostedServiceLine>()
+                .HasOne(l => l.PostedServiceHeader)
+                .WithMany()
+                .HasForeignKey(l => l.Document_No)
+                .HasPrincipalKey(h => h.Document_No);
+
+            modelBuilder.Entity<PostedServiceLine>()
                 .HasOne(l => l.ProductGroup)
                 .WithMany()
                 .HasForeignKey(l => l.Product_Group_Code)

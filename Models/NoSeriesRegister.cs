@@ -14,6 +14,10 @@ namespace CARDIS.Models
         public const string SalesOrder = "SALES_ORDER";
         public const string SalesQuote = "SALES_QUOTE";
         public const string SalesCreditMemo = "SALES_CREDIT_MEMO";
+        public const string ServiceQuote = "SERVICE_QUOTE";
+        public const string ServiceOrder = "SERVICE_ORDER";
+        public const string ServiceInvoice = "SERVICE_INVOICE";
+        public const string ServiceCreditMemo = "SERVICE_CREDIT_MEMO";
 
         public static readonly IReadOnlyList<NoSeriesRegister> All = new[]
         {
@@ -27,6 +31,10 @@ namespace CARDIS.Models
             new NoSeriesRegister(SalesOrder, "Sales", "Sales Order"),
             new NoSeriesRegister(SalesInvoice, "Sales", "Sales Invoice"),
             new NoSeriesRegister(SalesCreditMemo, "Sales", "Sales Credit Memo"),
+            new NoSeriesRegister(ServiceQuote, "Service", "Service Quote"),
+            new NoSeriesRegister(ServiceOrder, "Service", "Service Order"),
+            new NoSeriesRegister(ServiceInvoice, "Service", "Service Invoice"),
+            new NoSeriesRegister(ServiceCreditMemo, "Service", "Service Credit Memo"),
         };
     }
 }

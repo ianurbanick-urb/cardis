@@ -1,0 +1,856 @@
+using CARDIS.Data;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.EntityFrameworkCore;
+using CARDIS.Models;
+using CARDIS.Services;
+using CARDIS.ViewModels;
+
+namespace CARDIS.Controllers
+{
+    /// <summary>
+    /// Service documents, built from the same template as
+    /// <see cref="SalesInvoiceHeadersController"/>: Quote converts to Order, Order to Invoice,
+    /// and an Invoice or Credit Memo is posted. The one field a service document has beyond a
+    /// sales one is VIN - the vehicle being serviced, looked up from Vehicle.
+    /// </summary>
+    public class ServiceHeadersController : Controller
+    {
+        // The document types a new Service document can be created as - i.e. the ones that
+        // have a No. Series behind them. Document_Type itself is never shown on the card
+        // (it comes from the route and travels in a hidden field), so this list is what
+        // the Index page offers in its "New ..." buttons.
+        private static readonly string[] DocumentTypes = { "Quote", "Order", "Invoice", "Credit Memo" };
+
+        private readonly CardisDbContext _context;
+        private readonly NumberSeriesService _numberSeriesService;
+        private readonly ServiceInvoicePostingService _postingService;
+
+        public ServiceHeadersController(CardisDbContext context, NumberSeriesService numberSeriesService, ServiceInvoicePostingService postingService)
+        {
+            _context = context;
+            _numberSeriesService = numberSeriesService;
+            _postingService = postingService;
+        }
+
+        private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
+        {
+            "Quote" => NoSeriesRegisters.ServiceQuote,
+            "Order" => NoSeriesRegisters.ServiceOrder,
+            "Invoice" => NoSeriesRegisters.ServiceInvoice,
+            "Credit Memo" => NoSeriesRegisters.ServiceCreditMemo,
+            _ => null
+        };
+
+        public async Task<IActionResult> Index(string? documentType = null)
+        {
+            var query = _context.ServiceHeaders.AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(documentType))
+            {
+                query = query.Where(h => h.Document_Type == documentType);
+            }
+
+            var headers = await query
+                .OrderBy(h => h.Document_Type)
+                .ThenBy(h => h.Document_No)
+                .ToListAsync();
+
+            ViewBag.DocumentTypeFilter = documentType;
+            ViewBag.DocumentTypes = DocumentTypes;
+
+            return View(headers);
+        }
+
+        public async Task<IActionResult> New(string documentType = "Order")
+        {
+            if (!DocumentTypes.Contains(documentType))
+            {
+                TempData["PostError"] = $"Typ dokladu '{documentType}' nelze vytvořit.";
+                return RedirectToAction("Index");
+            }
+
+            var registerCode = GetNoSeriesRegisterFor(documentType);
+            var documentNo = registerCode == null ? null : await _numberSeriesService.GetNextNoAsync(registerCode);
+
+            // Every document card shows its No., so there is no point opening one without a
+            // number - send the user back to the list with the reason instead.
+            if (string.IsNullOrEmpty(documentNo))
+            {
+                TempData["PostError"] = $"Nepodařilo se přidělit číslo dokladu (No. Series pro {documentType} není nastavena).";
+                return RedirectToAction("Index", new { documentType });
+            }
+
+            var header = new ServiceHeader
+            {
+                Document_Type = documentType,
+                Document_No = documentNo,
+                Status = "Draft"
+            };
+
+            _context.ServiceHeaders.Add(header);
+            await _context.SaveChangesAsync();
+
+            return RedirectToAction("Card", new { documentType = header.Document_Type, no = header.Document_No });
+        }
+
+        public async Task<IActionResult> Card(string documentType, string no)
+        {
+            var header = await _context.ServiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
+
+            if (header == null)
+            {
+                return NotFound();
+            }
+
+            var vm = new ServiceHeaderCardViewModel
+            {
+                OriginalDocumentType = header.Document_Type,
+                OriginalNo = header.Document_No,
+                Document_Type = header.Document_Type,
+                Document_No = header.Document_No,
+                Order_No = header.Order_No,
+                Quote_No = header.Quote_No,
+                Posting_Date = header.Posting_Date,
+                Document_Date = header.Document_Date,
+                Due_Date = header.Due_Date,
+                Customer_No = header.Customer_No,
+                Sell_to_Customer_Name = header.Sell_to_Customer_Name,
+                VIN = header.VIN,
+                VehicleDescription = await DescribeVehicleAsync(header.VIN),
+                General_Group_Code = header.General_Group_Code,
+                VAT_Group_Code = header.VAT_Group_Code,
+                Currency_Code = header.Currency_Code,
+                Payment_Terms_Code = header.Payment_Terms_Code,
+                Payment_Method_Code = header.Payment_Method_Code,
+                Location_Code = header.Location_Code,
+                Amount = header.Amount,
+                Amount_Including_VAT = header.Amount_Including_VAT,
+                Status = header.Status
+            };
+
+            if (header.Document_Type == "Order" && header.Status == "Converted")
+            {
+                var convertedInvoice = await _context.ServiceHeaders
+                    .Where(h => h.Document_Type == "Invoice" && h.Order_No == header.Document_No)
+                    .Select(h => h.Document_No)
+                    .FirstOrDefaultAsync();
+
+                ViewBag.ConvertedToInvoiceNo = convertedInvoice;
+            }
+
+            if (header.Document_Type == "Quote" && header.Status == "Converted")
+            {
+                var convertedOrder = await _context.ServiceHeaders
+                    .Where(h => h.Document_Type == "Order" && h.Quote_No == header.Document_No)
+                    .Select(h => h.Document_No)
+                    .FirstOrDefaultAsync();
+
+                ViewBag.ConvertedToOrderNo = convertedOrder;
+            }
+
+            vm.Lines = await _context.ServiceLines
+                .Where(l => l.Document_Type == documentType && l.Document_No == no)
+                .OrderBy(l => l.Line_No)
+                .Select(l => new ServiceLineRowViewModel
+                {
+                    Line_No = l.Line_No,
+                    Type = l.Type,
+                    No_ = l.No_,
+                    Description = l.Description,
+                    Location_Code = l.Location_Code,
+                    Product_Group_Code = l.Product_Group_Code,
+                    Unit_of_Measure = l.Unit_of_Measure,
+                    Quantity = l.Quantity,
+                    Unit_Price = l.Unit_Price,
+                    VAT_Percent = l.VAT_Percent,
+                    Line_Amount = l.Line_Amount,
+                    Amount_Including_VAT = l.Amount_Including_VAT
+                })
+                .ToListAsync();
+
+            await PopulateCardListsAsync(header.Customer_No, header.General_Group_Code, header.VAT_Group_Code,
+                header.Location_Code, header.Payment_Terms_Code, header.Payment_Method_Code);
+
+            return View(vm);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Card(ServiceHeaderCardViewModel vm)
+        {
+            var existing = await _context.ServiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == vm.OriginalDocumentType && h.Document_No == vm.OriginalNo);
+
+            if (existing == null)
+            {
+                return NotFound();
+            }
+
+            await ValidateLookupFieldsAsync(vm);
+
+            if (!ModelState.IsValid)
+            {
+                vm.VehicleDescription = await DescribeVehicleAsync(vm.VIN);
+
+                await PopulateCardListsAsync(vm.Customer_No, vm.General_Group_Code, vm.VAT_Group_Code,
+                    vm.Location_Code, vm.Payment_Terms_Code, vm.Payment_Method_Code);
+
+                return View(vm);
+            }
+
+            if (existing.Status == "Converted")
+            {
+                TempData["PostError"] = "Doklad byl již zkonvertován a nelze dále upravovat.";
+                return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.Document_No });
+            }
+
+            existing.Posting_Date = vm.Posting_Date;
+            existing.Document_Date = vm.Document_Date;
+            existing.Due_Date = vm.Due_Date;
+            existing.Customer_No = vm.Customer_No;
+            existing.Sell_to_Customer_Name = vm.Sell_to_Customer_Name;
+            existing.VIN = vm.VIN;
+            existing.General_Group_Code = vm.General_Group_Code;
+            existing.VAT_Group_Code = vm.VAT_Group_Code;
+            existing.Currency_Code = vm.Currency_Code;
+            existing.Payment_Terms_Code = vm.Payment_Terms_Code;
+            existing.Payment_Method_Code = vm.Payment_Method_Code;
+            existing.Location_Code = vm.Location_Code;
+            existing.Status = vm.Status ?? existing.Status;
+
+            await _context.SaveChangesAsync();
+
+            return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.Document_No });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Post(string documentType, string no)
+        {
+            var result = await _postingService.PostAsync(documentType, no);
+
+            if (!result.Success)
+            {
+                TempData["PostError"] = result.ErrorMessage;
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            TempData["PostSuccess"] = $"Doklad {no} byl zaúčtován.";
+            return RedirectToAction("Index", new { documentType });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ConvertToInvoice(string documentType, string no)
+        {
+            var order = await _context.ServiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
+
+            if (order == null)
+            {
+                return NotFound();
+            }
+
+            if (order.Document_Type != "Order")
+            {
+                TempData["PostError"] = "Na Invoice lze konvertovat jen doklad typu Order.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            if (order.Status == "Converted")
+            {
+                TempData["PostError"] = $"Order {no} byl již zkonvertován na Invoice.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            var lines = await _context.ServiceLines
+                .Where(l => l.Document_Type == documentType && l.Document_No == no)
+                .OrderBy(l => l.Line_No)
+                .ToListAsync();
+
+            if (lines.Count == 0)
+            {
+                TempData["PostError"] = "Order nemá žádné řádky.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            var invoiceNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.ServiceInvoice);
+
+            if (string.IsNullOrEmpty(invoiceNo))
+            {
+                TempData["PostError"] = "Nepodařilo se přidělit číslo dokladu (No. Series pro Service Invoice není nastavena).";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+
+            try
+            {
+                _context.ServiceHeaders.Add(new ServiceHeader
+                {
+                    Document_Type = "Invoice",
+                    Document_No = invoiceNo,
+                    Order_No = order.Document_No,
+                    Posting_Date = order.Posting_Date,
+                    Document_Date = order.Document_Date,
+                    Due_Date = order.Due_Date,
+                    Customer_No = order.Customer_No,
+                    Sell_to_Customer_Name = order.Sell_to_Customer_Name,
+                    VIN = order.VIN,
+                    General_Group_Code = order.General_Group_Code,
+                    VAT_Group_Code = order.VAT_Group_Code,
+                    Currency_Code = order.Currency_Code,
+                    Payment_Terms_Code = order.Payment_Terms_Code,
+                    Payment_Method_Code = order.Payment_Method_Code,
+                    Location_Code = order.Location_Code,
+                    Status = "Draft",
+                    Amount = order.Amount,
+                    Amount_Including_VAT = order.Amount_Including_VAT
+                });
+
+                foreach (var line in lines)
+                {
+                    _context.ServiceLines.Add(CopyLine(line, "Invoice", invoiceNo));
+                }
+
+                order.Status = "Converted";
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch (Exception ex)
+            {
+                await transaction.RollbackAsync();
+                TempData["PostError"] = $"Konverze na Invoice selhala, transakce byla vrácena zpět: {ex.Message}";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            TempData["PostSuccess"] = $"Order {no} byl zkonvertován na Invoice {invoiceNo}.";
+            return RedirectToAction("Card", new { documentType = "Invoice", no = invoiceNo });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ConvertToOrder(string documentType, string no)
+        {
+            var quote = await _context.ServiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
+
+            if (quote == null)
+            {
+                return NotFound();
+            }
+
+            if (quote.Document_Type != "Quote")
+            {
+                TempData["PostError"] = "Na Order lze konvertovat jen doklad typu Quote.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            if (quote.Status == "Converted")
+            {
+                TempData["PostError"] = $"Quote {no} byl již zkonvertován na Order.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            var lines = await _context.ServiceLines
+                .Where(l => l.Document_Type == documentType && l.Document_No == no)
+                .OrderBy(l => l.Line_No)
+                .ToListAsync();
+
+            if (lines.Count == 0)
+            {
+                TempData["PostError"] = "Quote nemá žádné řádky.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            var orderNo = await _numberSeriesService.GetNextNoAsync(NoSeriesRegisters.ServiceOrder);
+
+            if (string.IsNullOrEmpty(orderNo))
+            {
+                TempData["PostError"] = "Nepodařilo se přidělit číslo dokladu (No. Series pro Service Order není nastavena).";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+
+            try
+            {
+                _context.ServiceHeaders.Add(new ServiceHeader
+                {
+                    Document_Type = "Order",
+                    Document_No = orderNo,
+                    Quote_No = quote.Document_No,
+                    Posting_Date = quote.Posting_Date,
+                    Document_Date = quote.Document_Date,
+                    Due_Date = quote.Due_Date,
+                    Customer_No = quote.Customer_No,
+                    Sell_to_Customer_Name = quote.Sell_to_Customer_Name,
+                    VIN = quote.VIN,
+                    General_Group_Code = quote.General_Group_Code,
+                    VAT_Group_Code = quote.VAT_Group_Code,
+                    Currency_Code = quote.Currency_Code,
+                    Payment_Terms_Code = quote.Payment_Terms_Code,
+                    Payment_Method_Code = quote.Payment_Method_Code,
+                    Location_Code = quote.Location_Code,
+                    Status = "Draft",
+                    Amount = quote.Amount,
+                    Amount_Including_VAT = quote.Amount_Including_VAT
+                });
+
+                foreach (var line in lines)
+                {
+                    _context.ServiceLines.Add(CopyLine(line, "Order", orderNo));
+                }
+
+                quote.Status = "Converted";
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch (Exception ex)
+            {
+                await transaction.RollbackAsync();
+                TempData["PostError"] = $"Konverze na Order selhala, transakce byla vrácena zpět: {ex.Message}";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            TempData["PostSuccess"] = $"Quote {no} byl zkonvertován na Order {orderNo}.";
+            return RedirectToAction("Card", new { documentType = "Order", no = orderNo });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> AddLine(string documentType, string no, string? type, string? itemNo, string? description, string? locationCode, string? productGroupCode, decimal? quantity, decimal? unitPrice)
+        {
+            var header = await _context.ServiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
+
+            if (header == null)
+            {
+                return NotFound();
+            }
+
+            if (header.Status == "Converted")
+            {
+                TempData["PostError"] = "Doklad byl již zkonvertován a nelze dále upravovat.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            // No. is typed into a type-ahead field, so what arrives here is whatever the user
+            // wrote - it has to be checked against the lookup table and normalised to the
+            // code as that table spells it.
+            var (isKnownNo, resolvedNo) = await ResolveLineNoAsync(type, itemNo);
+
+            if (!isKnownNo)
+            {
+                TempData["PostError"] = $"'{itemNo}' není v číselníku {type} - vyberte hodnotu z nabídky.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            var (isKnownLocation, resolvedLocationCode) = await LookupFields.ResolveAsync(locationCode,
+                t => _context.Locations.Where(l => l.Code == t).Select(l => l.Code).FirstOrDefaultAsync());
+
+            if (!isKnownLocation)
+            {
+                TempData["PostError"] = $"'{locationCode}' není v číselníku Location - vyberte hodnotu z nabídky.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            locationCode = resolvedLocationCode;
+
+            var (isKnownProductGroup, resolvedProductGroup) = await LookupFields.ResolveAsync(productGroupCode,
+                t => _context.ProductGroups.Where(g => g.Code == t).Select(g => g.Code).FirstOrDefaultAsync());
+
+            if (!isKnownProductGroup)
+            {
+                TempData["PostError"] = $"'{productGroupCode}' není v číselníku Product Group - vyberte hodnotu z nabídky.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            productGroupCode = resolvedProductGroup;
+
+            if (type == "Item" && !string.IsNullOrWhiteSpace(resolvedNo))
+            {
+                var selectedItem = await _context.Items.FirstOrDefaultAsync(i => i.Code == resolvedNo);
+
+                if (selectedItem?.Blocked == true)
+                {
+                    TempData["PostError"] = $"Položka '{resolvedNo}' je blokovaná a nelze ji použít.";
+                    return RedirectToAction("Card", new { documentType, no });
+                }
+
+                if (selectedItem?.Item_Type == "Inventory" && string.IsNullOrWhiteSpace(locationCode))
+                {
+                    TempData["PostError"] = $"Položka '{resolvedNo}' je typu Inventory - je nutné zadat Location.";
+                    return RedirectToAction("Card", new { documentType, no });
+                }
+            }
+
+            var lastLineNo = await _context.ServiceLines
+                .Where(l => l.Document_Type == documentType && l.Document_No == no)
+                .Select(l => (int?)l.Line_No)
+                .MaxAsync() ?? 0;
+
+            var (resolvedDescription, resolvedProductGroupCode, vatGroupCode, resolvedUnitOfMeasure) =
+                await ResolveLineMasterDataAsync(type, resolvedNo);
+
+            var vatPercent = await ResolveVatPercentAsync(header.General_Group_Code, vatGroupCode);
+
+            var lineAmount = quantity.HasValue && unitPrice.HasValue ? quantity * unitPrice : null;
+
+            _context.ServiceLines.Add(new ServiceLine
+            {
+                Document_Type = documentType,
+                Document_No = no,
+                Line_No = lastLineNo + 10000,
+                Type = type,
+                No_ = resolvedNo,
+                Description = string.IsNullOrWhiteSpace(description) ? resolvedDescription : description,
+                Location_Code = locationCode,
+                Product_Group_Code = string.IsNullOrWhiteSpace(productGroupCode) ? resolvedProductGroupCode : productGroupCode,
+                Unit_of_Measure = resolvedUnitOfMeasure,
+                Quantity = quantity,
+                Unit_Price = unitPrice,
+                Line_Amount = lineAmount,
+                VAT_Percent = vatPercent,
+                Amount_Including_VAT = lineAmount.HasValue ? lineAmount * (1 + vatPercent / 100m) : null
+            });
+
+            await _context.SaveChangesAsync();
+            await RecalculateHeaderTotalsAsync(documentType, no);
+
+            return RedirectToAction("Card", new { documentType, no });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteLine(string documentType, string no, int lineNo)
+        {
+            var header = await _context.ServiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
+
+            if (header?.Status == "Converted")
+            {
+                TempData["PostError"] = "Doklad byl již zkonvertován a nelze dále upravovat.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            var line = await _context.ServiceLines.FirstOrDefaultAsync(l =>
+                l.Document_Type == documentType && l.Document_No == no && l.Line_No == lineNo);
+
+            if (line != null)
+            {
+                _context.ServiceLines.Remove(line);
+                await _context.SaveChangesAsync();
+                await RecalculateHeaderTotalsAsync(documentType, no);
+            }
+
+            return RedirectToAction("Card", new { documentType, no });
+        }
+
+        private static ServiceLine CopyLine(ServiceLine line, string documentType, string documentNo) => new()
+        {
+            Document_Type = documentType,
+            Document_No = documentNo,
+            Line_No = line.Line_No,
+            Type = line.Type,
+            No_ = line.No_,
+            Description = line.Description,
+            Location_Code = line.Location_Code,
+            Product_Group_Code = line.Product_Group_Code,
+            Unit_of_Measure = line.Unit_of_Measure,
+            Quantity = line.Quantity,
+            Unit_Price = line.Unit_Price,
+            Line_Amount = line.Line_Amount,
+            VAT_Percent = line.VAT_Percent,
+            Amount_Including_VAT = line.Amount_Including_VAT
+        };
+
+        private async Task<string?> DescribeVehicleAsync(string? vin)
+        {
+            if (string.IsNullOrWhiteSpace(vin))
+            {
+                return null;
+            }
+
+            return await _context.Vehicles
+                .Where(v => v.VIN == vin)
+                .Select(v => v.Search_Description)
+                .FirstOrDefaultAsync();
+        }
+
+        // Each of these header fields is a type-ahead over a lookup table, so the posted
+        // value is checked and normalised to the code as that table spells it; an unknown one
+        // lands in ModelState and the card comes back with the error next to the field.
+        private async Task ValidateLookupFieldsAsync(ServiceHeaderCardViewModel vm)
+        {
+            vm.Customer_No = await this.ResolveOrInvalidAsync(vm.Customer_No, nameof(vm.Customer_No),
+                t => _context.Customers.Where(c => c.CustomerNo == t).Select(c => c.CustomerNo).FirstOrDefaultAsync());
+
+            vm.VIN = await this.ResolveOrInvalidAsync(vm.VIN, nameof(vm.VIN),
+                t => _context.Vehicles.Where(v => v.VIN == t).Select(v => v.VIN).FirstOrDefaultAsync());
+
+            vm.Payment_Terms_Code = await this.ResolveOrInvalidAsync(vm.Payment_Terms_Code, nameof(vm.Payment_Terms_Code),
+                t => _context.PaymentTerms.Where(p => p.Code == t).Select(p => p.Code).FirstOrDefaultAsync());
+
+            vm.Payment_Method_Code = await this.ResolveOrInvalidAsync(vm.Payment_Method_Code, nameof(vm.Payment_Method_Code),
+                t => _context.PaymentMethods.Where(p => p.Code == t).Select(p => p.Code).FirstOrDefaultAsync());
+
+            vm.Location_Code = await this.ResolveOrInvalidAsync(vm.Location_Code, nameof(vm.Location_Code),
+                t => _context.Locations.Where(l => l.Code == t).Select(l => l.Code).FirstOrDefaultAsync());
+
+            vm.General_Group_Code = await this.ResolveOrInvalidAsync(vm.General_Group_Code, nameof(vm.General_Group_Code),
+                t => _context.GeneralGroups.Where(g => g.Code == t).Select(g => g.Code).FirstOrDefaultAsync());
+
+            vm.VAT_Group_Code = await this.ResolveOrInvalidAsync(vm.VAT_Group_Code, nameof(vm.VAT_Group_Code),
+                t => _context.VatGroups.Where(g => g.Code == t).Select(g => g.Code).FirstOrDefaultAsync());
+        }
+
+        // Looks the typed No. up in the lookup table that belongs to the line's Type and
+        // gives back the code as that table spells it, so a lowercase or differently cased
+        // entry still ends up stored canonically. IsKnown is false only when something was
+        // typed and no such record exists; an empty No. stays empty, and a Type without a
+        // lookup (Comment) keeps whatever was typed.
+        private async Task<(bool IsKnown, string? Code)> ResolveLineNoAsync(string? type, string? typedNo)
+        {
+            if (string.IsNullOrWhiteSpace(typedNo))
+            {
+                return (true, null);
+            }
+
+            switch (type)
+            {
+                case "Item":
+                    var itemCode = await _context.Items
+                        .Where(i => i.Code == typedNo)
+                        .Select(i => i.Code)
+                        .FirstOrDefaultAsync();
+                    return (itemCode != null, itemCode);
+
+                case "Account":
+                    var accountNo = await _context.ChartOfAccounts
+                        .Where(a => a.Account_No == typedNo)
+                        .Select(a => a.Account_No)
+                        .FirstOrDefaultAsync();
+                    return (accountNo != null, accountNo);
+
+                case "Labor":
+                    var laborCode = await _context.Labors
+                        .Where(l => l.Code == typedNo)
+                        .Select(l => l.Code)
+                        .FirstOrDefaultAsync();
+                    return (laborCode != null, laborCode);
+
+                default:
+                    return (true, typedNo);
+            }
+        }
+
+        private async Task<(string? Description, string? ProductGroupCode, string? VatGroupCode, string? UnitOfMeasure)> ResolveLineMasterDataAsync(string? type, string? itemNo)
+        {
+            if (string.IsNullOrWhiteSpace(itemNo))
+            {
+                return (null, null, null, null);
+            }
+
+            var vatGroupCode = await _postingService.ResolveVatGroupCodeAsync(type, itemNo);
+
+            switch (type)
+            {
+                case "Item":
+                    var item = await _context.Items.FirstOrDefaultAsync(i => i.Code == itemNo);
+                    return (item?.Description, item?.Product_Group, vatGroupCode, item?.Base_Unit_of_Measure);
+
+                case "Account":
+                    var account = await _context.ChartOfAccounts.FirstOrDefaultAsync(a => a.Account_No == itemNo);
+                    return (account?.Description, null, vatGroupCode, null);
+
+                case "Labor":
+                    var labor = await _context.Labors.FirstOrDefaultAsync(l => l.Code == itemNo);
+                    return (labor?.Description, null, vatGroupCode, null);
+
+                default:
+                    return (null, null, vatGroupCode, null);
+            }
+        }
+
+        private async Task<decimal> ResolveVatPercentAsync(string? taxTerritoryCode, string? vatGroupCode)
+        {
+            if (string.IsNullOrWhiteSpace(taxTerritoryCode) || string.IsNullOrWhiteSpace(vatGroupCode))
+            {
+                return 0m;
+            }
+
+            var setup = await _context.VATPostingSetups.FirstOrDefaultAsync(v =>
+                v.Tax_Territory_Code == taxTerritoryCode && v.Product_VAT_Group_Code == vatGroupCode);
+
+            return setup?.VAT_Percent ?? 0m;
+        }
+
+        private async Task RecalculateHeaderTotalsAsync(string documentType, string documentNo)
+        {
+            var header = await _context.ServiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == documentNo);
+
+            if (header == null)
+            {
+                return;
+            }
+
+            var lines = await _context.ServiceLines
+                .Where(l => l.Document_Type == documentType && l.Document_No == documentNo)
+                .Select(l => new { l.Line_Amount, l.VAT_Percent, l.Amount_Including_VAT })
+                .ToListAsync();
+
+            header.Amount = lines.Sum(l => l.Line_Amount ?? 0m);
+            header.Amount_Including_VAT = lines.Sum(l =>
+                l.Amount_Including_VAT ?? (l.Line_Amount ?? 0m) * (1 + (l.VAT_Percent ?? 0m) / 100m));
+
+            await _context.SaveChangesAsync();
+        }
+
+        private async Task PopulateCardListsAsync(string? customerNo, string? generalGroupCode, string? vatGroupCode,
+            string? locationCode, string? paymentTermsCode, string? paymentMethodCode)
+        {
+            await PopulateCustomerListAsync(customerNo);
+            await PopulateVehicleListAsync();
+            await PopulateGeneralGroupListAsync(generalGroupCode);
+            await PopulateVatGroupListAsync(vatGroupCode);
+            await PopulateProductGroupListAsync();
+            await PopulateItemListAsync();
+            await PopulateLaborListAsync();
+            await PopulateAccountListAsync();
+            await PopulateLocationListAsync(locationCode);
+            await PopulatePaymentTermListAsync(paymentTermsCode);
+            await PopulatePaymentMethodListAsync(paymentMethodCode);
+        }
+
+        private async Task PopulateCustomerListAsync(string? selectedNo)
+        {
+            var customers = await _context.Customers
+                .OrderBy(c => c.CustomerNo)
+                .Select(c => new { c.CustomerNo, c.Name })
+                .ToListAsync();
+
+            // Value = the code, Text = the description: the card's fields are type-aheads whose
+            // suggestions carry the code, and the description belongs in its own field.
+            ViewBag.CustomerList = new SelectList(customers, "CustomerNo", "Name", selectedNo);
+        }
+
+        private async Task PopulateVehicleListAsync()
+        {
+            var vehicles = await _context.Vehicles
+                .OrderBy(v => v.VIN)
+                .Select(v => new { v.VIN, v.Make_Code, v.Search_Description, v.License_No })
+                .ToListAsync();
+
+            // Built here rather than in the query: SQL concatenation turns the whole label
+            // into NULL as soon as one part is NULL, so a vehicle with no plate or no
+            // description would suggest a blank line.
+            var vehicleOptions = vehicles
+                .Select(v => new
+                {
+                    v.VIN,
+                    Display = string.Join(" ", new[] { v.Make_Code, v.Search_Description, v.License_No }
+                        .Where(part => !string.IsNullOrWhiteSpace(part)))
+                })
+                .ToList();
+
+            ViewBag.VehicleList = new SelectList(vehicleOptions, "VIN", "Display");
+        }
+
+        private async Task PopulateGeneralGroupListAsync(string? selectedCode)
+        {
+            var groups = await _context.GeneralGroups
+                .OrderBy(g => g.Code)
+                .Select(g => new { g.Code, g.Description })
+                .ToListAsync();
+
+            ViewBag.GeneralGroupList = new SelectList(groups, "Code", "Description", selectedCode);
+        }
+
+        private async Task PopulateVatGroupListAsync(string? selectedCode)
+        {
+            var groups = await _context.VatGroups
+                .OrderBy(g => g.Code)
+                .Select(g => new { g.Code, g.Description })
+                .ToListAsync();
+
+            ViewBag.VatGroupList = new SelectList(groups, "Code", "Description", selectedCode);
+        }
+
+        private async Task PopulateProductGroupListAsync()
+        {
+            var groups = await _context.ProductGroups
+                .OrderBy(g => g.Code)
+                .Select(g => new { g.Code, g.Description })
+                .ToListAsync();
+
+            ViewBag.ProductGroupList = new SelectList(groups, "Code", "Description");
+        }
+
+        private async Task PopulateItemListAsync()
+        {
+            var items = await _context.Items
+                .Where(i => i.Blocked != true)
+                .OrderBy(i => i.Code)
+                .Select(i => new { i.Code, i.Description })
+                .ToListAsync();
+
+            ViewBag.ItemList = new SelectList(items, "Code", "Description");
+        }
+
+        private async Task PopulateLaborListAsync()
+        {
+            var labor = await _context.Labors
+                .OrderBy(l => l.Code)
+                .Select(l => new { l.Code, l.Description })
+                .ToListAsync();
+
+            ViewBag.LaborList = new SelectList(labor, "Code", "Description");
+        }
+
+        private async Task PopulateAccountListAsync()
+        {
+            var accounts = await _context.ChartOfAccounts
+                .OrderBy(a => a.Account_No)
+                .Select(a => new { a.Account_No, a.Description })
+                .ToListAsync();
+
+            ViewBag.AccountList = new SelectList(accounts, "Account_No", "Description");
+        }
+
+        private async Task PopulateLocationListAsync(string? selectedCode)
+        {
+            var locations = await _context.Locations
+                .OrderBy(l => l.Code)
+                .Select(l => new { l.Code, l.Description })
+                .ToListAsync();
+
+            ViewBag.LocationList = new SelectList(locations, "Code", "Description", selectedCode);
+        }
+
+        private async Task PopulatePaymentTermListAsync(string? selectedCode)
+        {
+            var terms = await _context.PaymentTerms
+                .OrderBy(t => t.Code)
+                .Select(t => new { t.Code, t.Description })
+                .ToListAsync();
+
+            ViewBag.PaymentTermList = new SelectList(terms, "Code", "Description", selectedCode);
+        }
+
+        private async Task PopulatePaymentMethodListAsync(string? selectedCode)
+        {
+            var methods = await _context.PaymentMethods
+                .OrderBy(m => m.Code)
+                .Select(m => new { m.Code, m.Description })
+                .ToListAsync();
+
+            ViewBag.PaymentMethodList = new SelectList(methods, "Code", "Description", selectedCode);
+        }
+    }
+}
