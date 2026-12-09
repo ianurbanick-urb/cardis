@@ -1,4 +1,4 @@
-@model CARDIS.ViewModels.VendorCardViewModel
+﻿@model CARDIS.ViewModels.VendorCardViewModel
 
 @{
     ViewData["Title"] = "Vendor Card";
@@ -96,13 +96,7 @@
             <div class="row mb-3">
                 <div class="col-md-3">
                     <label class="form-label">Post Code</label>
-                    <input asp-for="PostCodeCode" class="form-control" list="post_code_list" autocomplete="off" />
-                    <datalist id="post_code_list">
-                        @foreach (var p in ViewBag.PostCodeList)
-                        {
-                            <option value="@p.Code" data-city="@p.City">@p.City</option>
-                        }
-                    </datalist>
+                    <lookup asp-for="PostCodeCode" entity="PostCode" />
                 </div>
 
                 <div class="col-md-6">
@@ -112,7 +106,7 @@
 
                 <div class="col-md-3">
                     <label class="form-label">Country</label>
-                    <input asp-for="CountryCode" class="form-control" list="countryOptions" autocomplete="off" />
+                    <lookup asp-for="CountryCode" entity="Country" />
                     <span asp-validation-for="CountryCode" class="text-danger"></span>
                 </div>
             </div>
@@ -153,13 +147,13 @@
             <div class="row mb-3">
                 <div class="col-md-3">
                     <label class="form-label">Payment Terms</label>
-                    <input asp-for="PaymentTermsCode" class="form-control" list="paymentTermOptions" autocomplete="off" />
+                    <lookup asp-for="PaymentTermsCode" entity="PaymentTerm" />
                     <span asp-validation-for="PaymentTermsCode" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
                     <label class="form-label">Payment Method</label>
-                    <input asp-for="PaymentMethodCode" class="form-control" list="paymentMethodOptions" autocomplete="off" />
+                    <lookup asp-for="PaymentMethodCode" entity="PaymentMethod" />
                     <span asp-validation-for="PaymentMethodCode" class="text-danger"></span>
                 </div>
 
@@ -170,7 +164,7 @@
 
                 <div class="col-md-3">
                     <label class="form-label">Language</label>
-                    <input asp-for="LanguageCode" class="form-control" list="languageOptions" autocomplete="off" />
+                    <lookup asp-for="LanguageCode" entity="Language" />
                     <span asp-validation-for="LanguageCode" class="text-danger"></span>
                 </div>
             </div>
@@ -178,13 +172,13 @@
             <div class="row mb-3">
                 <div class="col-md-3">
                     <label class="form-label">VAT Group</label>
-                    <input asp-for="VATGroupCode" class="form-control" list="vatGroupOptions" autocomplete="off" />
+                    <lookup asp-for="VATGroupCode" entity="VatGroup" />
                     <span asp-validation-for="VATGroupCode" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
                     <label class="form-label">Gen Group</label>
-                    <input asp-for="GeneralGroupCode" class="form-control" list="generalGroupOptions" autocomplete="off" />
+                    <lookup asp-for="GeneralGroupCode" entity="GeneralGroup" />
                     <span asp-validation-for="GeneralGroupCode" class="text-danger"></span>
                 </div>
             </div>
@@ -203,45 +197,15 @@
 
 </form>
 
-@{
-    // One <datalist> per lookup table (číselník), rendered once and shared by every
-    // field that reads from it. Value is the code that lands in the field, the option's
-    // text is the description shown beside it.
-    var cardLookups = new (string Id, object? List)[]
-    {
-        ("countryOptions", ViewBag.CountryList),
-        ("paymentTermOptions", ViewBag.PaymentTermList),
-        ("paymentMethodOptions", ViewBag.PaymentMethodList),
-        ("languageOptions", ViewBag.LanguageList),
-        ("vatGroupOptions", ViewBag.VatGroupList),
-        ("generalGroupOptions", ViewBag.GeneralGroupList)
-    };
-}
-
-@foreach (var lookup in cardLookups)
-{
-    <datalist id="@lookup.Id">
-        @foreach (var option in lookup.List as IEnumerable<SelectListItem> ?? Enumerable.Empty<SelectListItem>())
-        {
-            <option value="@option.Value">@option.Text</option>
-        }
-    </datalist>
-}
-
 @section Scripts {
     <script>
-        document.getElementById('PostCodeCode').addEventListener('input', function () {
+        // A post code carries its town, so picking one writes the town in - and overwrites
+        // it, because the town that came with the old code is no longer the right one.
+        document.getElementById('PostCodeCode').addEventListener('lookup:selected', function (event) {
             const cityInput = document.getElementById('City');
-            const datalist = document.getElementById('post_code_list');
 
-            if (!cityInput || !datalist) {
-                return;
-            }
-
-            const match = Array.from(datalist.options).find(o => o.value === this.value);
-
-            if (match) {
-                cityInput.value = match.dataset.city || '';
+            if (cityInput) {
+                cityInput.value = event.detail.description || '';
             }
         });
 

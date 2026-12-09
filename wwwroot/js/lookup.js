@@ -1,0 +1,696 @@
+// The one behaviour behind every <lookup> field: suggestions as you type, a search window
+// behind F4 or the magnifier, and a check on leaving the field that the code exists.
+//
+// Nothing here knows which table it is driving. The element carries its lookup's key, how
+// much must be typed before suggesting, and any narrowing the page imposes; the server
+// answers all of it from /Lookup/Search.
+(function () {
+    'use strict';
+
+    var DEBOUNCE_MS = 200;
+    var SUGGESTION_LIMIT = 10;
+    var PAGE_SIZE = 50;
+
+    var modal = null;
+
+    function text(value) {
+        return value === null || value === undefined ? '' : String(value);
+    }
+
+    function formatNumber(value) {
+        if (value === null || value === undefined) {
+            return '';
+        }
+
+        return Number(value).toLocaleString('cs-CZ', { maximumFractionDigits: 2 });
+    }
+
+    function cellOf(row, field) {
+        if (field === 'number') {
+            return formatNumber(row.number);
+        }
+
+        return text(row[field.toLowerCase()]);
+    }
+
+    function search(entity, query, skip, take, filter) {
+        var url = '/Lookup/Search?entity=' + encodeURIComponent(entity)
+            + '&q=' + encodeURIComponent(query || '')
+            + '&skip=' + skip + '&take=' + take;
+
+        if (filter) {
+            url += '&filter=' + encodeURIComponent(filter);
+        }
+
+        return fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+            .then(function (response) {
+                if (!response.ok) {
+                    throw new Error('Lookup ' + entity + ' selhal: ' + response.status);
+                }
+
+                return response.json();
+            });
+    }
+
+    // ---------------------------------------------------------------- the field
+
+    function Field(group) {
+        this.group = group;
+        this.input = group.querySelector('.lookup-input');
+        this.description = group.querySelector('[data-lookup-description]');
+        this.list = group.querySelector('.lookup-suggestions');
+        this.button = group.querySelector('.lookup-open');
+
+        this.entity = group.dataset.lookupEntity;
+        this.title = group.dataset.lookupTitle || this.entity;
+        this.minChars = parseInt(group.dataset.lookupMin || '1', 10);
+
+        this.rows = [];
+        this.activeIndex = -1;
+        this.timer = null;
+        this.lastChecked = null;
+        this.searching = false;
+
+        this.bind();
+    }
+
+    Field.prototype.filter = function () {
+        if (this.group.dataset.lookupFilter) {
+            return this.group.dataset.lookupFilter;
+        }
+
+        var selector = this.group.dataset.lookupFilterFrom;
+
+        if (!selector) {
+            return null;
+        }
+
+        var source = document.querySelector(selector);
+
+        return source ? source.value : null;
+    };
+
+    Field.prototype.bind = function () {
+        var self = this;
+
+        this.input.addEventListener('input', function () {
+            self.invalidateCheck();
+            self.scheduleSuggest();
+        });
+
+        this.input.addEventListener('keydown', function (event) {
+            self.onKeyDown(event);
+        });
+
+        this.input.addEventListener('blur', function () {
+            // Let a click on a suggestion land before the field decides it is wrong.
+            window.setTimeout(function () {
+                if (!self.group.contains(document.activeElement)) {
+                    self.close();
+
+                    // Leaving for the search window is not leaving the field unfinished:
+                    // the user is on their way to pick a value, so judging what is typed
+                    // now would flash an error at them for doing the right thing.
+                    if (!self.searching) {
+                        self.validate();
+                    }
+                }
+            }, 150);
+        });
+
+        if (this.button) {
+            this.button.addEventListener('click', function () {
+                self.openModal();
+            });
+        }
+    };
+
+    Field.prototype.scheduleSuggest = function () {
+        var self = this;
+
+        window.clearTimeout(this.timer);
+
+        this.timer = window.setTimeout(function () {
+            self.suggest();
+        }, DEBOUNCE_MS);
+    };
+
+    Field.prototype.suggest = function () {
+        var self = this;
+        var query = this.input.value.trim();
+
+        if (query.length < this.minChars) {
+            this.close();
+            return;
+        }
+
+        search(this.entity, query, 0, SUGGESTION_LIMIT, this.filter())
+            .then(function (data) {
+                // A slower earlier request must not overwrite what the user is on now.
+                if (self.input.value.trim() !== query) {
+                    return;
+                }
+
+                self.rows = data.items || [];
+                self.columns = data.columns || [];
+                self.render();
+            })
+            .catch(function (error) {
+                console.error(error);
+                self.close();
+            });
+    };
+
+    Field.prototype.render = function () {
+        var self = this;
+
+        this.list.innerHTML = '';
+        this.activeIndex = -1;
+
+        if (this.rows.length === 0) {
+            this.close();
+            return;
+        }
+
+        this.rows.forEach(function (row, index) {
+            var item = document.createElement('li');
+            item.className = 'lookup-suggestion';
+            item.id = self.list.id + '__' + index;
+            item.setAttribute('role', 'option');
+            item.setAttribute('aria-selected', 'false');
+            item.dataset.index = String(index);
+
+            var code = document.createElement('span');
+            code.className = 'lookup-suggestion-code';
+            code.textContent = row.code;
+            item.appendChild(code);
+
+            var description = document.createElement('span');
+            description.className = 'lookup-suggestion-description';
+            description.textContent = text(row.description);
+            item.appendChild(description);
+
+            var second = self.columns.length > 0 ? cellOf(row, self.columns[0].field) : '';
+
+            if (second) {
+                var extra = document.createElement('span');
+                extra.className = 'lookup-suggestion-extra';
+                extra.textContent = second;
+                item.appendChild(extra);
+            }
+
+            item.addEventListener('mousedown', function (event) {
+                // mousedown, not click: blur would close the list first.
+                event.preventDefault();
+                self.choose(row);
+            });
+
+            self.list.appendChild(item);
+        });
+
+        var all = document.createElement('li');
+        all.className = 'lookup-suggestion lookup-suggestion-all';
+        all.setAttribute('role', 'option');
+        all.setAttribute('aria-selected', 'false');
+        all.id = this.list.id + '__all';
+        all.dataset.index = String(this.rows.length);
+        all.textContent = 'Zobrazit vše\u2026';
+
+        all.addEventListener('mousedown', function (event) {
+            event.preventDefault();
+            self.openModal();
+        });
+
+        this.list.appendChild(all);
+
+        this.list.hidden = false;
+        this.input.setAttribute('aria-expanded', 'true');
+    };
+
+    Field.prototype.close = function () {
+        this.list.hidden = true;
+        this.list.innerHTML = '';
+        this.activeIndex = -1;
+        this.input.setAttribute('aria-expanded', 'false');
+        this.input.removeAttribute('aria-activedescendant');
+    };
+
+    Field.prototype.move = function (step) {
+        var items = this.list.querySelectorAll('.lookup-suggestion');
+
+        if (items.length === 0) {
+            return;
+        }
+
+        if (this.activeIndex >= 0 && items[this.activeIndex]) {
+            items[this.activeIndex].classList.remove('active');
+            items[this.activeIndex].setAttribute('aria-selected', 'false');
+        }
+
+        this.activeIndex += step;
+
+        if (this.activeIndex < 0) {
+            this.activeIndex = items.length - 1;
+        } else if (this.activeIndex >= items.length) {
+            this.activeIndex = 0;
+        }
+
+        var active = items[this.activeIndex];
+        active.classList.add('active');
+        active.setAttribute('aria-selected', 'true');
+        active.scrollIntoView({ block: 'nearest' });
+        this.input.setAttribute('aria-activedescendant', active.id);
+    };
+
+    Field.prototype.onKeyDown = function (event) {
+        var self = this;
+
+        if (event.key === 'F4' || (event.altKey && event.key === 'ArrowDown')) {
+            event.preventDefault();
+            this.openModal();
+            return;
+        }
+
+        if (event.key === 'ArrowDown') {
+            event.preventDefault();
+
+            if (this.list.hidden) {
+                this.suggest();
+            } else {
+                this.move(1);
+            }
+
+            return;
+        }
+
+        if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            this.move(-1);
+            return;
+        }
+
+        if (event.key === 'Escape') {
+            if (!this.list.hidden) {
+                event.preventDefault();
+                this.close();
+            }
+
+            return;
+        }
+
+        if (event.key === 'Enter') {
+            if (!this.list.hidden && this.activeIndex >= 0) {
+                event.preventDefault();
+
+                if (this.activeIndex >= this.rows.length) {
+                    this.openModal();
+                } else {
+                    this.choose(this.rows[this.activeIndex]);
+                }
+            }
+
+            return;
+        }
+
+        if (event.key === 'Tab') {
+            // Tab accepts the one exact match without asking, and otherwise leaves the
+            // field as typed for the blur check to judge.
+            var typed = this.input.value.trim().toLowerCase();
+
+            var exact = this.rows.filter(function (row) {
+                return row.code.toLowerCase() === typed;
+            });
+
+            if (exact.length === 1) {
+                this.choose(exact[0], true);
+            } else {
+                this.close();
+            }
+        }
+    };
+
+    Field.prototype.choose = function (row, keepFocus) {
+        this.input.value = row.code;
+        this.setDescription(row.description);
+        this.close();
+        this.markValid();
+        this.lastChecked = row.code.toLowerCase();
+
+        var target = this.group.dataset.lookupDescriptionTarget;
+
+        if (target) {
+            var element = document.querySelector(target);
+
+            if (element && !element.value) {
+                element.value = text(row.description);
+                element.dispatchEvent(new Event('input', { bubbles: true }));
+                element.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+
+        // Pages hang their own filling-in off this - a part's group and unit, a customer's
+        // terms. The plain change event goes too, so anything written before the lookup
+        // existed still fires.
+        this.input.dispatchEvent(new CustomEvent('lookup:selected', { bubbles: true, detail: row }));
+        this.input.dispatchEvent(new Event('change', { bubbles: true }));
+
+        if (!keepFocus) {
+            this.input.focus();
+        }
+    };
+
+    Field.prototype.setDescription = function (value) {
+        if (this.description) {
+            this.description.textContent = text(value);
+        }
+    };
+
+    Field.prototype.invalidateCheck = function () {
+        this.lastChecked = null;
+        this.markValid();
+        this.setDescription('');
+    };
+
+    Field.prototype.errorNode = function () {
+        var node = this.group.parentNode.querySelector('.lookup-error');
+
+        if (!node) {
+            node = document.createElement('div');
+            // The message is not a sibling of the input - it sits after the whole input
+            // group - so Bootstrap's own .is-invalid ~ .invalid-feedback rule never
+            // reaches it. d-block is what shows and hides it; the hidden attribute would
+            // lose to that class's !important.
+            node.className = 'invalid-feedback lookup-error';
+            node.textContent = 'Hodnota neexistuje';
+            this.group.parentNode.insertBefore(node, this.group.nextSibling);
+        }
+
+        return node;
+    };
+
+    Field.prototype.markValid = function () {
+        this.input.classList.remove('is-invalid');
+        this.errorNode().classList.remove('d-block');
+    };
+
+    Field.prototype.markInvalid = function () {
+        this.input.classList.add('is-invalid');
+        this.errorNode().classList.add('d-block');
+    };
+
+    Field.prototype.validate = function () {
+        var self = this;
+        var typed = this.input.value.trim();
+
+        if (typed === '') {
+            this.markValid();
+            this.setDescription('');
+            return Promise.resolve(true);
+        }
+
+        if (this.lastChecked === typed.toLowerCase()) {
+            return Promise.resolve(true);
+        }
+
+        return search(this.entity, typed, 0, 1, this.filter())
+            .then(function (data) {
+                var rows = data.items || [];
+                var exact = rows.filter(function (row) {
+                    return row.code.toLowerCase() === typed.toLowerCase();
+                });
+
+                if (exact.length === 1) {
+                    // Accepted, and rewritten to the spelling the table uses.
+                    self.input.value = exact[0].code;
+                    self.setDescription(exact[0].description);
+                    self.markValid();
+                    self.lastChecked = exact[0].code.toLowerCase();
+                    self.input.dispatchEvent(new CustomEvent('lookup:selected', { bubbles: true, detail: exact[0] }));
+                    self.input.dispatchEvent(new Event('change', { bubbles: true }));
+                    return true;
+                }
+
+                self.markInvalid();
+                return false;
+            })
+            .catch(function (error) {
+                console.error(error);
+                return true;
+            });
+    };
+
+    Field.prototype.openModal = function () {
+        this.close();
+        this.searching = true;
+        modal.open(this);
+    };
+
+    // ---------------------------------------------------------------- the window
+
+    function Modal(root) {
+        this.root = root;
+        this.bootstrap = new bootstrap.Modal(root);
+        this.titleNode = root.querySelector('.lookup-modal-title');
+        this.searchNode = root.querySelector('.lookup-modal-search');
+        this.scrollNode = root.querySelector('.lookup-modal-scroll');
+        this.headNode = root.querySelector('.lookup-modal-head');
+        this.bodyNode = root.querySelector('.lookup-modal-body');
+        this.emptyNode = root.querySelector('.lookup-modal-empty');
+
+        this.field = null;
+        this.rows = [];
+        this.columns = [];
+        this.activeIndex = -1;
+        this.hasMore = false;
+        this.loading = false;
+        this.timer = null;
+
+        this.bind();
+    }
+
+    Modal.prototype.bind = function () {
+        var self = this;
+
+        this.searchNode.addEventListener('input', function () {
+            window.clearTimeout(self.timer);
+            self.timer = window.setTimeout(function () {
+                self.reload();
+            }, DEBOUNCE_MS);
+        });
+
+        this.searchNode.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                self.move(1);
+            } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                self.move(-1);
+            } else if (event.key === 'Enter') {
+                event.preventDefault();
+                self.take();
+            } else if (event.key === 'Escape') {
+                // Handled here rather than left to Bootstrap: the dismiss listener sits on
+                // the dialog, and a focused text field eats the key before it gets there.
+                event.preventDefault();
+                self.bootstrap.hide();
+            }
+        });
+
+        this.scrollNode.addEventListener('scroll', function () {
+            var reachedEnd = self.scrollNode.scrollTop + self.scrollNode.clientHeight
+                >= self.scrollNode.scrollHeight - 40;
+
+            if (reachedEnd && self.hasMore && !self.loading) {
+                self.load(false);
+            }
+        });
+
+        this.root.addEventListener('shown.bs.modal', function () {
+            self.searchNode.focus();
+            self.searchNode.select();
+        });
+
+        this.root.addEventListener('hidden.bs.modal', function () {
+            // Esc or a pick both put the user back where they were typing. Twice, and
+            // deferred: closing by Esc leaves Bootstrap's own dismiss handler still
+            // unwinding the dialog's focus after this event, and a single immediate call
+            // loses to it.
+            if (self.field) {
+                var field = self.field;
+                field.searching = false;
+
+                var restore = function () {
+                    if (document.activeElement !== field.input) {
+                        field.input.focus();
+                    }
+                };
+
+                window.setTimeout(restore, 0);
+                window.setTimeout(restore, 80);
+            }
+        });
+    };
+
+    Modal.prototype.open = function (field) {
+        this.field = field;
+        this.titleNode.textContent = field.title;
+        this.searchNode.value = field.input.value.trim();
+        this.reload();
+        this.bootstrap.show();
+    };
+
+    Modal.prototype.reload = function () {
+        this.rows = [];
+        this.activeIndex = -1;
+        this.bodyNode.innerHTML = '';
+        this.scrollNode.scrollTop = 0;
+        this.load(true);
+    };
+
+    Modal.prototype.load = function (first) {
+        var self = this;
+
+        if (!this.field) {
+            return;
+        }
+
+        this.loading = true;
+
+        search(this.field.entity, this.searchNode.value.trim(), this.rows.length, PAGE_SIZE, this.field.filter())
+            .then(function (data) {
+                self.loading = false;
+                self.columns = data.columns || [];
+                self.hasMore = !!data.hasMore;
+
+                if (first) {
+                    self.renderHead();
+                }
+
+                (data.items || []).forEach(function (row) {
+                    self.rows.push(row);
+                    self.bodyNode.appendChild(self.renderRow(row, self.rows.length - 1));
+                });
+
+                self.emptyNode.hidden = self.rows.length > 0;
+            })
+            .catch(function (error) {
+                self.loading = false;
+                console.error(error);
+            });
+    };
+
+    Modal.prototype.renderHead = function () {
+        this.headNode.innerHTML = '';
+
+        var row = document.createElement('tr');
+        ['Kód', 'Popis'].concat(this.columns.map(function (column) {
+            return column.title;
+        })).forEach(function (title) {
+            var cell = document.createElement('th');
+            cell.scope = 'col';
+            cell.textContent = title;
+            row.appendChild(cell);
+        });
+
+        this.headNode.appendChild(row);
+    };
+
+    Modal.prototype.renderRow = function (row, index) {
+        var self = this;
+        var tr = document.createElement('tr');
+        tr.dataset.index = String(index);
+        tr.tabIndex = -1;
+
+        var values = [row.code, text(row.description)].concat(this.columns.map(function (column) {
+            return cellOf(row, column.field);
+        }));
+
+        values.forEach(function (value) {
+            var cell = document.createElement('td');
+            cell.textContent = value;
+            tr.appendChild(cell);
+        });
+
+        tr.addEventListener('dblclick', function () {
+            self.select(index);
+        });
+
+        tr.addEventListener('click', function () {
+            self.highlight(index);
+        });
+
+        return tr;
+    };
+
+    Modal.prototype.highlight = function (index) {
+        var rows = this.bodyNode.querySelectorAll('tr');
+
+        rows.forEach(function (row) {
+            row.classList.remove('table-active');
+        });
+
+        if (index >= 0 && rows[index]) {
+            rows[index].classList.add('table-active');
+            rows[index].scrollIntoView({ block: 'nearest' });
+        }
+
+        this.activeIndex = index;
+    };
+
+    Modal.prototype.move = function (step) {
+        if (this.rows.length === 0) {
+            return;
+        }
+
+        var next = this.activeIndex + step;
+
+        if (next < 0) {
+            next = 0;
+        } else if (next >= this.rows.length) {
+            next = this.rows.length - 1;
+        }
+
+        this.highlight(next);
+    };
+
+    Modal.prototype.take = function () {
+        if (this.activeIndex < 0 && this.rows.length === 1) {
+            this.activeIndex = 0;
+        }
+
+        this.select(this.activeIndex);
+    };
+
+    Modal.prototype.select = function (index) {
+        if (index < 0 || !this.rows[index] || !this.field) {
+            return;
+        }
+
+        this.field.choose(this.rows[index], true);
+        this.bootstrap.hide();
+    };
+
+    // ---------------------------------------------------------------- wiring
+
+    function init(root) {
+        (root || document).querySelectorAll('[data-lookup]').forEach(function (group) {
+            if (!group.dataset.lookupReady) {
+                group.dataset.lookupReady = '1';
+                new Field(group);
+            }
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        var modalRoot = document.getElementById('lookupModal');
+
+        if (modalRoot) {
+            modal = new Modal(modalRoot);
+        }
+
+        init(document);
+    });
+
+    // Rows added after load (a new document line) get the behaviour too.
+    window.CardisLookup = { init: init };
+})();

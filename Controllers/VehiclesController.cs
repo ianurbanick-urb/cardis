@@ -1,4 +1,4 @@
-using CARDIS.Services;
+﻿using CARDIS.Services;
 using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
@@ -37,13 +37,6 @@ namespace CARDIS.Controllers
         {
             var vm = new VehicleCardViewModel();
 
-            await PopulateMakeListAsync(null);
-            await PopulateModelListAsync(null);
-            await PopulateVendorListAsync(null);
-            await PopulateLocationListAsync(null);
-            await PopulateCountryListAsync(null);
-            await PopulateCustomerListAsync(null);
-
             return View("Card", vm);
         }
 
@@ -81,13 +74,6 @@ namespace CARDIS.Controllers
                 Prod_Year = vehicle.Prod_Year,
                 Initial_Registration = vehicle.Initial_Registration
             };
-
-            await PopulateMakeListAsync(vehicle.Make_Code);
-            await PopulateModelListAsync(vehicle.Model_No);
-            await PopulateVendorListAsync(vehicle.Vendor_No);
-            await PopulateLocationListAsync(vehicle.Location_Code);
-            await PopulateCountryListAsync(vehicle.Country_of_Origin_Code);
-            await PopulateCustomerListAsync(vehicle.Customer_No);
 
             return View(vm);
         }
@@ -173,12 +159,6 @@ namespace CARDIS.Controllers
 
             if (!ModelState.IsValid)
             {
-                await PopulateMakeListAsync(vm.Make_Code);
-                await PopulateModelListAsync(vm.Model_No);
-                await PopulateVendorListAsync(vm.Vendor_No);
-                await PopulateLocationListAsync(vm.Location_Code);
-                await PopulateCountryListAsync(vm.Country_of_Origin_Code);
-                await PopulateCustomerListAsync(vm.Customer_No);
 
                 return View(vm);
             }
@@ -234,53 +214,17 @@ namespace CARDIS.Controllers
         // lands in ModelState and the card comes back with the error next to the field.
         private async Task ValidateLookupFieldsAsync(VehicleCardViewModel vm)
         {
-            vm.Make_Code = await this.ResolveOrInvalidAsync(vm.Make_Code, nameof(vm.Make_Code),
-                t => _context.Makes.Where(m => m.Code == t).Select(m => m.Code).FirstOrDefaultAsync());
+            vm.Make_Code = await this.ResolveOrInvalidAsync(vm.Make_Code, nameof(vm.Make_Code), "Make");
 
-            vm.Model_No = await this.ResolveOrInvalidAsync(vm.Model_No, nameof(vm.Model_No),
-                t => _context.VehicleModels.Where(m => m.Code == t).Select(m => m.Code).FirstOrDefaultAsync());
+            vm.Model_No = await this.ResolveOrInvalidAsync(vm.Model_No, nameof(vm.Model_No), "Model");
 
-            vm.Customer_No = await this.ResolveOrInvalidAsync(vm.Customer_No, nameof(vm.Customer_No),
-                t => _context.Customers.Where(c => c.CustomerNo == t).Select(c => c.CustomerNo).FirstOrDefaultAsync());
+            vm.Customer_No = await this.ResolveOrInvalidAsync(vm.Customer_No, nameof(vm.Customer_No), "Customer");
 
-            vm.Vendor_No = await this.ResolveOrInvalidAsync(vm.Vendor_No, nameof(vm.Vendor_No),
-                t => _context.Vendors.Where(v => v.No_ == t).Select(v => v.No_).FirstOrDefaultAsync());
+            vm.Vendor_No = await this.ResolveOrInvalidAsync(vm.Vendor_No, nameof(vm.Vendor_No), "Vendor");
 
-            vm.Location_Code = await this.ResolveOrInvalidAsync(vm.Location_Code, nameof(vm.Location_Code),
-                t => _context.Locations.Where(l => l.Code == t).Select(l => l.Code).FirstOrDefaultAsync());
+            vm.Location_Code = await this.ResolveOrInvalidAsync(vm.Location_Code, nameof(vm.Location_Code), "Location");
 
-            vm.Country_of_Origin_Code = await this.ResolveOrInvalidAsync(vm.Country_of_Origin_Code, nameof(vm.Country_of_Origin_Code),
-                t => _context.Countries.Where(c => c.Code == t).Select(c => c.Code).FirstOrDefaultAsync());
-        }
-
-        private async Task PopulateMakeListAsync(string? selectedCode)
-        {
-            var makes = await _context.Makes
-                .OrderBy(m => m.Code)
-                .Select(m => new { m.Code, m.Description })
-                .ToListAsync();
-
-            ViewBag.MakeList = new SelectList(makes, "Code", "Description", selectedCode);
-        }
-
-        private async Task PopulateModelListAsync(string? selectedCode)
-        {
-            var models = await _context.VehicleModels
-                .OrderBy(m => m.Code)
-                .Select(m => new { m.Code, m.Description })
-                .ToListAsync();
-
-            ViewBag.ModelList = new SelectList(models, "Code", "Description", selectedCode);
-        }
-
-        private async Task PopulateVendorListAsync(string? selectedNo)
-        {
-            var vendors = await _context.Vendors
-                .OrderBy(v => v.No_)
-                .Select(v => new { v.No_, v.Name })
-                .ToListAsync();
-
-            ViewBag.VendorList = new SelectList(vendors, "No_", "Name", selectedNo);
+            vm.Country_of_Origin_Code = await this.ResolveOrInvalidAsync(vm.Country_of_Origin_Code, nameof(vm.Country_of_Origin_Code), "Country");
         }
 
         /// <summary>
@@ -288,37 +232,5 @@ namespace CARDIS.Controllers
         /// they have no business in. The header's own location is kept in the list even if it
         /// is not theirs, so an existing document still shows where it belongs.
         /// </summary>
-        private async Task PopulateLocationListAsync(string? selectedCode)
-        {
-            var allowed = _currentUser.GetLocationCodes().ToList();
-
-            var locations = await _context.Locations
-                .Where(l => allowed.Contains(l.Code) || l.Code == selectedCode)
-                .OrderBy(l => l.Code)
-                .Select(l => new { l.Code, l.Description })
-                .ToListAsync();
-
-            ViewBag.LocationList = new SelectList(locations, "Code", "Description", selectedCode);
-        }
-
-        private async Task PopulateCountryListAsync(string? selectedCode)
-        {
-            var countries = await _context.Countries
-                .OrderBy(c => c.Code)
-                .Select(c => new { c.Code, c.Description })
-                .ToListAsync();
-
-            ViewBag.CountryList = new SelectList(countries, "Code", "Description", selectedCode);
-        }
-
-        private async Task PopulateCustomerListAsync(string? selectedNo)
-        {
-            var customers = await _context.Customers
-                .OrderBy(c => c.CustomerNo)
-                .Select(c => new { c.CustomerNo, c.Name })
-                .ToListAsync();
-
-            ViewBag.CustomerList = new SelectList(customers, "CustomerNo", "Name", selectedNo);
-        }
     }
 }

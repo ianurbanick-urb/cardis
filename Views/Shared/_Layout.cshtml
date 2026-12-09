@@ -1,4 +1,4 @@
-@using CARDIS.Models
+﻿@using CARDIS.Models
 @using CARDIS.Services
 @inject ICurrentUserService CurrentUser
 @inject CARDIS.Data.CardisDbContext DbContext
@@ -103,9 +103,37 @@
         </main>
     </div>
 
+
+@* One search window serves every lookup on the page: they differ only in what they ask
+   the server for, and two of them can never be open at once. *@
+<div class="modal fade" id="lookupModal" tabindex="-1" aria-labelledby="lookupModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title lookup-modal-title" id="lookupModalTitle"></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zavřít"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label visually-hidden" for="lookupModalSearch">Hledat</label>
+                <input type="text" class="form-control mb-2 lookup-modal-search" id="lookupModalSearch"
+                       placeholder="Hledat…" autocomplete="off" />
+                <div class="lookup-modal-scroll">
+                    <table class="table table-sm table-hover lookup-modal-table">
+                        <thead class="lookup-modal-head"></thead>
+                        <tbody class="lookup-modal-body"></tbody>
+                    </table>
+                    <p class="lookup-modal-empty cardis-empty" hidden>Nic nenalezeno</p>
+                </div>
+                <small class="text-muted">Šipky vybírají, Enter potvrdí, dvojklik také, Esc zavře.</small>
+            </div>
+        </div>
+    </div>
+</div>
+
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
+    <script src="~/js/lookup.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

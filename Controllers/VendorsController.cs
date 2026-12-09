@@ -1,4 +1,4 @@
-using CARDIS.Authorization;
+﻿using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -43,14 +43,6 @@ namespace CARDIS.Controllers
             if (string.IsNullOrEmpty(vendorNo))
             {
                 var vm = new VendorCardViewModel();
-
-                await PopulatePaymentTermListAsync(null);
-                await PopulatePaymentMethodListAsync(null);
-                await PopulateLanguageListAsync(null);
-                await PopulateVatGroupListAsync(null);
-                await PopulateGeneralGroupListAsync(null);
-                await PopulateCountryListAsync(null);
-                await PopulatePostCodeListAsync(null);
 
                 return View("Card", vm);
             }
@@ -121,14 +113,6 @@ namespace CARDIS.Controllers
                 InvoicingEmail = vendor.Address?.InvoicingEmail
             };
 
-            await PopulatePaymentTermListAsync(vendor.PaymentTermsCode);
-            await PopulatePaymentMethodListAsync(vendor.PaymentMethodCode);
-            await PopulateLanguageListAsync(vendor.LanguageCode);
-            await PopulateVatGroupListAsync(vendor.VATGroupCode);
-            await PopulateGeneralGroupListAsync(vendor.GeneralGroupCode);
-            await PopulateCountryListAsync(vendor.Address?.CountryCode);
-            await PopulatePostCodeListAsync(vendor.Address?.PostCodeCode);
-
             return View(vm);
         }
 
@@ -148,13 +132,6 @@ namespace CARDIS.Controllers
 
             if (!ModelState.IsValid)
             {
-                await PopulatePaymentTermListAsync(vm.PaymentTermsCode);
-                await PopulatePaymentMethodListAsync(vm.PaymentMethodCode);
-                await PopulateLanguageListAsync(vm.LanguageCode);
-                await PopulateVatGroupListAsync(vm.VATGroupCode);
-                await PopulateGeneralGroupListAsync(vm.GeneralGroupCode);
-                await PopulateCountryListAsync(vm.CountryCode);
-                await PopulatePostCodeListAsync(vm.PostCodeCode);
 
                 return View(vm);
             }
@@ -260,93 +237,18 @@ namespace CARDIS.Controllers
         // which is why that field was already a type-ahead.
         private async Task ValidateLookupFieldsAsync(VendorCardViewModel vm)
         {
-            vm.PaymentTermsCode = await this.ResolveOrInvalidAsync(vm.PaymentTermsCode, nameof(vm.PaymentTermsCode),
-                t => _context.PaymentTerms.Where(p => p.Code == t).Select(p => p.Code).FirstOrDefaultAsync());
+            vm.PaymentTermsCode = await this.ResolveOrInvalidAsync(vm.PaymentTermsCode, nameof(vm.PaymentTermsCode), "PaymentTerm");
 
-            vm.PaymentMethodCode = await this.ResolveOrInvalidAsync(vm.PaymentMethodCode, nameof(vm.PaymentMethodCode),
-                t => _context.PaymentMethods.Where(p => p.Code == t).Select(p => p.Code).FirstOrDefaultAsync());
+            vm.PaymentMethodCode = await this.ResolveOrInvalidAsync(vm.PaymentMethodCode, nameof(vm.PaymentMethodCode), "PaymentMethod");
 
-            vm.LanguageCode = await this.ResolveOrInvalidAsync(vm.LanguageCode, nameof(vm.LanguageCode),
-                t => _context.Languages.Where(l => l.Code == t).Select(l => l.Code).FirstOrDefaultAsync());
+            vm.LanguageCode = await this.ResolveOrInvalidAsync(vm.LanguageCode, nameof(vm.LanguageCode), "Language");
 
-            vm.VATGroupCode = await this.ResolveOrInvalidAsync(vm.VATGroupCode, nameof(vm.VATGroupCode),
-                t => _context.VatGroups.Where(g => g.Code == t).Select(g => g.Code).FirstOrDefaultAsync());
+            vm.VATGroupCode = await this.ResolveOrInvalidAsync(vm.VATGroupCode, nameof(vm.VATGroupCode), "VatGroup");
 
-            vm.GeneralGroupCode = await this.ResolveOrInvalidAsync(vm.GeneralGroupCode, nameof(vm.GeneralGroupCode),
-                t => _context.GeneralGroups.Where(g => g.Code == t).Select(g => g.Code).FirstOrDefaultAsync());
+            vm.GeneralGroupCode = await this.ResolveOrInvalidAsync(vm.GeneralGroupCode, nameof(vm.GeneralGroupCode), "GeneralGroup");
 
-            vm.CountryCode = await this.ResolveOrInvalidAsync(vm.CountryCode, nameof(vm.CountryCode),
-                t => _context.Countries.Where(c => c.Code == t).Select(c => c.Code).FirstOrDefaultAsync());
+            vm.CountryCode = await this.ResolveOrInvalidAsync(vm.CountryCode, nameof(vm.CountryCode), "Country");
         }
 
-        private async Task PopulatePaymentTermListAsync(string? selectedCode)
-        {
-            var terms = await _context.PaymentTerms
-                .OrderBy(t => t.Code)
-                .Select(t => new { t.Code, t.Description })
-                .ToListAsync();
-
-            ViewBag.PaymentTermList = new SelectList(terms, "Code", "Description", selectedCode);
-        }
-
-        private async Task PopulatePaymentMethodListAsync(string? selectedCode)
-        {
-            var methods = await _context.PaymentMethods
-                .OrderBy(m => m.Code)
-                .Select(m => new { m.Code, m.Description })
-                .ToListAsync();
-
-            ViewBag.PaymentMethodList = new SelectList(methods, "Code", "Description", selectedCode);
-        }
-
-        private async Task PopulateLanguageListAsync(string? selectedCode)
-        {
-            var languages = await _context.Languages
-                .OrderBy(l => l.Code)
-                .Select(l => new { l.Code, l.Description })
-                .ToListAsync();
-
-            ViewBag.LanguageList = new SelectList(languages, "Code", "Description", selectedCode);
-        }
-
-        private async Task PopulateVatGroupListAsync(string? selectedCode)
-        {
-            var groups = await _context.VatGroups
-                .OrderBy(g => g.Code)
-                .Select(g => new { g.Code, g.Description })
-                .ToListAsync();
-
-            ViewBag.VatGroupList = new SelectList(groups, "Code", "Description", selectedCode);
-        }
-
-        private async Task PopulateGeneralGroupListAsync(string? selectedCode)
-        {
-            var groups = await _context.GeneralGroups
-                .OrderBy(g => g.Code)
-                .Select(g => new { g.Code, g.Description })
-                .ToListAsync();
-
-            ViewBag.GeneralGroupList = new SelectList(groups, "Code", "Description", selectedCode);
-        }
-
-        private async Task PopulateCountryListAsync(string? selectedCode)
-        {
-            var countries = await _context.Countries
-                .OrderBy(c => c.Code)
-                .Select(c => new { c.Code, c.Description })
-                .ToListAsync();
-
-            ViewBag.CountryList = new SelectList(countries, "Code", "Description", selectedCode);
-        }
-
-        private async Task PopulatePostCodeListAsync(string? selectedCode)
-        {
-            var postCodes = await _context.PostCodes
-                .OrderBy(p => p.Code)
-                .Select(p => new { p.Code, p.City })
-                .ToListAsync();
-
-            ViewBag.PostCodeList = postCodes;
-        }
     }
 }

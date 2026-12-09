@@ -1,4 +1,4 @@
-@model CARDIS.ViewModels.VehiclePurchaseViewModel
+﻿@model CARDIS.ViewModels.VehiclePurchaseViewModel
 
 @{
     ViewData["Title"] = "Vehicle Purchase";
@@ -16,14 +16,14 @@
             <div class="row mb-3">
                 <div class="col-md-4">
                     <label class="form-label">Vendor</label>
-                    <input asp-for="Vendor_No" class="form-control" list="vendorOptions" autocomplete="off" />
+                    <lookup asp-for="Vendor_No" entity="Vendor" />
                     <span asp-validation-for="Vendor_No" class="text-danger"></span>
                     <span asp-validation-for="Vendor_No" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-4">
                     <label class="form-label">Model</label>
-                    <input asp-for="Model_Code" class="form-control" list="modelOptions" autocomplete="off" />
+                    <lookup asp-for="Model_Code" entity="Model" />
                     <span asp-validation-for="Model_Code" class="text-danger"></span>
                     <span asp-validation-for="Model_Code" class="text-danger"></span>
                 </div>
@@ -59,23 +59,3 @@
 
 </form>
 
-@{
-    // One <datalist> per lookup table (číselník), rendered once and shared by every
-    // field that reads from it. Value is the code that lands in the field, the option's
-    // text is the description shown beside it.
-    var cardLookups = new (string Id, object? List)[]
-    {
-        ("vendorOptions", ViewBag.VendorList),
-        ("modelOptions", ViewBag.ModelList)
-    };
-}
-
-@foreach (var lookup in cardLookups)
-{
-    <datalist id="@lookup.Id">
-        @foreach (var option in lookup.List as IEnumerable<SelectListItem> ?? Enumerable.Empty<SelectListItem>())
-        {
-            <option value="@option.Value">@option.Text</option>
-        }
-    </datalist>
-}

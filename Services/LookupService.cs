@@ -1,0 +1,671 @@
+using CARDIS.Data;
+using CARDIS.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace CARDIS.Services
+{
+    /// <summary>A column the search window shows beyond code and description.</summary>
+    /// <param name="Field">Which <see cref="LookupRow"/> property it reads: Extra or Extra2.</param>
+    public record LookupColumn(string Field, string Title);
+
+    /// <summary>Everything one lookup query needs: the data, who is asking, and what for.</summary>
+    public class LookupQuery
+    {
+        public LookupQuery(CardisDbContext db, ICurrentUserService user, string term, string? filter)
+        {
+            Db = db;
+            User = user;
+            Term = term;
+            Filter = filter;
+        }
+
+        public CardisDbContext Db { get; }
+        public ICurrentUserService User { get; }
+
+        /// <summary>What the user has typed, trimmed; empty when the window opens blank.</summary>
+        public string Term { get; }
+
+        public bool HasTerm => Term.Length > 0;
+
+        /// <summary>
+        /// Narrowing handed down by the page - a make, so only its models are offered.
+        /// </summary>
+        public string? Filter { get; }
+    }
+
+    /// <summary>
+    /// One lookup table as the UI sees it. The query is written per entity rather than
+    /// derived by reflection: each table reaches for its own extras (a part's stock, a
+    /// customer's city) and only hand-written SQL keeps those to a single round trip.
+    /// </summary>
+    public class LookupDefinition
+    {
+        public required string Key { get; init; }
+
+        /// <summary>Shown as the search window's heading.</summary>
+        public required string Title { get; init; }
+
+        public LookupMode Mode { get; init; } = LookupMode.Lookup;
+
+        /// <summary>
+        /// How much must be typed before suggesting. Short tables answer from one letter;
+        /// the big ones would otherwise return a slice of the whole table on every keypress.
+        /// </summary>
+        public int MinChars { get; init; } = 1;
+
+        public List<LookupColumn> Columns { get; init; } = new();
+
+        public required Func<LookupQuery, IQueryable<LookupRow>> Query { get; init; }
+    }
+
+    /// <summary>
+    /// The register of every code field in CARDIS and the one query behind all of them.
+    /// </summary>
+    public class LookupService
+    {
+        private readonly CardisDbContext _context;
+        private readonly ICurrentUserService _currentUser;
+
+        public LookupService(CardisDbContext context, ICurrentUserService currentUser)
+        {
+            _context = context;
+            _currentUser = currentUser;
+        }
+
+        public const int DefaultSuggestionCount = 10;
+        public const int ModalPageSize = 50;
+
+        public static IReadOnlyList<LookupDefinition> Definitions { get; } = BuildDefinitions();
+
+        private static readonly Dictionary<string, LookupDefinition> ByKey =
+            Definitions.ToDictionary(d => d.Key, StringComparer.OrdinalIgnoreCase);
+
+        public static LookupDefinition? Find(string? key) =>
+            key != null && ByKey.TryGetValue(key, out var definition) ? definition : null;
+
+        /// <summary>
+        /// Suggestions or a page of the search window, ordered the way someone typing
+        /// expects: what they typed exactly, then what starts with it, then the rest.
+        /// </summary>
+        public async Task<List<LookupRow>> SearchAsync(
+            LookupDefinition definition, string? term, int skip, int take, string? filter)
+        {
+            var trimmed = (term ?? "").Trim();
+            var query = definition.Query(new LookupQuery(_context, _currentUser, trimmed, filter));
+
+            query = trimmed.Length == 0
+                ? query.OrderBy(r => r.Code)
+                : query
+                    .OrderBy(r => r.Code == trimmed ? 0 : r.Code.StartsWith(trimmed) ? 1 : 2)
+                    .ThenBy(r => r.Code);
+
+            return await query.Skip(skip).Take(take).ToListAsync();
+        }
+
+        /// <summary>
+        /// Every row, for a <see cref="LookupMode.Select"/> field rendered whole.
+        /// </summary>
+        public async Task<List<LookupRow>> AllAsync(LookupDefinition definition, string? filter = null)
+        {
+            return await definition
+                .Query(new LookupQuery(_context, _currentUser, "", filter))
+                .OrderBy(r => r.Code)
+                .ToListAsync();
+        }
+
+        /// <summary>
+        /// Checks a typed code and gives back the spelling the table stores, or null when
+        /// the table does not know it. Blank is not an error - it resolves to null.
+        /// </summary>
+        public async Task<(bool IsKnown, string? Code)> ResolveAsync(
+            string entityKey, string? typed, string? filter = null)
+        {
+            if (string.IsNullOrWhiteSpace(typed))
+            {
+                return (true, null);
+            }
+
+            var definition = Find(entityKey);
+
+            if (definition == null)
+            {
+                throw new ArgumentException($"Lookup '{entityKey}' není registrován.", nameof(entityKey));
+            }
+
+            var trimmed = typed.Trim();
+
+            // The database compares case-insensitively, so this both tests the code and
+            // normalises it to how the table spells it.
+            var code = await definition
+                .Query(new LookupQuery(_context, _currentUser, trimmed, filter))
+                .Where(r => r.Code == trimmed)
+                .Select(r => r.Code)
+                .FirstOrDefaultAsync();
+
+            return (code != null, code);
+        }
+
+        /// <summary>The description beside a field that already holds a code.</summary>
+        public async Task<string?> DescribeAsync(string entityKey, string? code, string? filter = null)
+        {
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                return null;
+            }
+
+            var definition = Find(entityKey);
+
+            if (definition == null)
+            {
+                return null;
+            }
+
+            var trimmed = code.Trim();
+
+            return await definition
+                .Query(new LookupQuery(_context, _currentUser, trimmed, filter))
+                .Where(r => r.Code == trimmed)
+                .Select(r => r.Description)
+                .FirstOrDefaultAsync();
+        }
+
+        private static List<LookupDefinition> BuildDefinitions() => new()
+        {
+            new LookupDefinition
+            {
+                Key = "Customer",
+                Title = "Zákazník",
+                MinChars = 2,
+                Columns = { new LookupColumn("Extra", "Město") },
+                Query = q =>
+                {
+                    // A blocked customer is one nobody may sell to, so it is not offered.
+                    var rows = q.Db.Customers.Where(c => c.Blocked != 1);
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(c => c.CustomerNo.StartsWith(q.Term) || c.Name.Contains(q.Term));
+                    }
+
+                    return rows.Select(c => new LookupRow
+                    {
+                        Code = c.CustomerNo,
+                        Description = c.Name,
+                        Extra = q.Db.Addresses
+                            .Where(a => a.ID == c.AddressID)
+                            .Select(a => a.City)
+                            .FirstOrDefault()
+                    });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "Vendor",
+                Title = "Dodavatel",
+                MinChars = 2,
+                Columns = { new LookupColumn("Extra", "Město") },
+                Query = q =>
+                {
+                    var rows = q.Db.Vendors.Where(v => v.Blocked != 1);
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(v => v.No_.StartsWith(q.Term)
+                            || (v.Name != null && v.Name.Contains(q.Term)));
+                    }
+
+                    return rows.Select(v => new LookupRow
+                    {
+                        Code = v.No_,
+                        Description = v.Name,
+                        Extra = q.Db.Addresses
+                            .Where(a => a.ID == v.AddressID)
+                            .Select(a => a.City)
+                            .FirstOrDefault()
+                    });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "Item",
+                Title = "Zboží",
+                MinChars = 2,
+                Columns = { new LookupColumn("Extra", "Skupina"), new LookupColumn("Number", "Na skladě") },
+                Query = q =>
+                {
+                    var locations = q.User.GetLocationCodes();
+                    var rows = q.Db.Items.Where(i => i.Blocked != true);
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(i => i.Code.StartsWith(q.Term)
+                            || (i.Description != null && i.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(i => new LookupRow
+                    {
+                        Code = i.Code,
+                        Description = i.Description,
+                        Extra = i.Product_Group,
+                        // What the person at this branch can actually reach for, not what
+                        // the company owns somewhere else.
+                        Number = q.Db.ItemLedgerEntries
+                            .Where(e => e.Item_No == i.Code && locations.Contains(e.Location_Code))
+                            .Sum(e => (decimal?)e.Quantity)
+                    });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "Vehicle",
+                Title = "Vozidlo",
+                MinChars = 2,
+                Columns = { new LookupColumn("Extra", "Značka a model"), new LookupColumn("Extra2", "SPZ") },
+                Query = q =>
+                {
+                    var rows = q.Db.Vehicles.Where(v => v.Blocked != true);
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(v => v.VIN.StartsWith(q.Term)
+                            || (v.Search_Description != null && v.Search_Description.Contains(q.Term))
+                            || (v.License_No != null && v.License_No.Contains(q.Term)));
+                    }
+
+                    return rows.Select(v => new LookupRow
+                    {
+                        Code = v.VIN,
+                        Description = v.Search_Description,
+                        Extra = ((v.Make_Code ?? "") + " " + (v.Model_No ?? "")).Trim(),
+                        Extra2 = v.License_No
+                    });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "Make",
+                Title = "Značka",
+                Query = q =>
+                {
+                    var rows = q.Db.Makes.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(m => m.Code.StartsWith(q.Term)
+                            || (m.Description != null && m.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(m => new LookupRow { Code = m.Code, Description = m.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "Model",
+                Title = "Model",
+                Columns = { new LookupColumn("Extra", "Značka") },
+                Query = q =>
+                {
+                    var rows = q.Db.VehicleModels.AsQueryable();
+
+                    // The page passes the make the user picked, so the models offered are
+                    // only that make's.
+                    if (!string.IsNullOrWhiteSpace(q.Filter))
+                    {
+                        rows = rows.Where(m => m.Make == q.Filter);
+                    }
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(m => m.Code.StartsWith(q.Term)
+                            || (m.Description != null && m.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(m => new LookupRow
+                    {
+                        Code = m.Code,
+                        Description = m.Description,
+                        Extra = m.Make
+                    });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "Location",
+                Title = "Lokace",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    // Documents may only name a location the user works at.
+                    var locations = q.User.GetLocationCodes();
+                    var rows = q.Db.Locations.Where(l => locations.Contains(l.Code));
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(l => l.Code.StartsWith(q.Term) || l.Description.Contains(q.Term));
+                    }
+
+                    return rows.Select(l => new LookupRow { Code = l.Code, Description = l.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "ProductGroup",
+                Title = "Skupina zboží",
+                Query = q =>
+                {
+                    var rows = q.Db.ProductGroups.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(g => g.Code.StartsWith(q.Term)
+                            || (g.Description != null && g.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(g => new LookupRow { Code = g.Code, Description = g.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "GeneralGroup",
+                Title = "Obecná skupina",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.GeneralGroups.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(g => g.Code.StartsWith(q.Term)
+                            || (g.Description != null && g.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(g => new LookupRow { Code = g.Code, Description = g.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "VatGroup",
+                Title = "Skupina DPH",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.VatGroups.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(g => g.Code.StartsWith(q.Term)
+                            || (g.Description != null && g.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(g => new LookupRow { Code = g.Code, Description = g.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "CustomerPostingGroup",
+                Title = "Účto skupina zákazníka",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.CustomerPostingGroups.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(g => g.Code.StartsWith(q.Term)
+                            || (g.Description != null && g.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(g => new LookupRow { Code = g.Code, Description = g.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "VendorPostingGroup",
+                Title = "Účto skupina dodavatele",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.VendorPostingGroups.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(g => g.Code.StartsWith(q.Term)
+                            || (g.Description != null && g.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(g => new LookupRow { Code = g.Code, Description = g.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "Account",
+                Title = "Konto",
+                MinChars = 2,
+                Columns = { new LookupColumn("Extra", "Třída") },
+                Query = q =>
+                {
+                    var rows = q.Db.ChartOfAccounts.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(a => a.Account_No.StartsWith(q.Term)
+                            || a.Description.Contains(q.Term));
+                    }
+
+                    return rows.Select(a => new LookupRow
+                    {
+                        Code = a.Account_No,
+                        Description = a.Description,
+                        Extra = a.Account_Class
+                    });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "PaymentTerm",
+                Title = "Platební podmínka",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.PaymentTerms.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(t => t.Code.StartsWith(q.Term)
+                            || (t.Description != null && t.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(t => new LookupRow { Code = t.Code, Description = t.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "PaymentMethod",
+                Title = "Způsob platby",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.PaymentMethods.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(m => m.Code.StartsWith(q.Term)
+                            || (m.Description != null && m.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(m => new LookupRow { Code = m.Code, Description = m.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "Labor",
+                Title = "Práce",
+                Query = q =>
+                {
+                    var rows = q.Db.Labors.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(l => l.Code.StartsWith(q.Term)
+                            || (l.Description != null && l.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(l => new LookupRow { Code = l.Code, Description = l.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "Salesperson",
+                Title = "Prodejce",
+                Query = q =>
+                {
+                    var rows = q.Db.Salespersons.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(s => s.Code.StartsWith(q.Term)
+                            || (s.Description != null && s.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(s => new LookupRow { Code = s.Code, Description = s.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "Country",
+                Title = "Země",
+                Query = q =>
+                {
+                    var rows = q.Db.Countries.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(c => c.Code.StartsWith(q.Term)
+                            || (c.Description != null && c.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(c => new LookupRow { Code = c.Code, Description = c.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "Language",
+                Title = "Jazyk",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.Languages.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(l => l.Code.StartsWith(q.Term)
+                            || (l.Description != null && l.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(l => new LookupRow { Code = l.Code, Description = l.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "Title",
+                Title = "Oslovení",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.Titles.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(t => t.Code.StartsWith(q.Term)
+                            || (t.Description != null && t.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(t => new LookupRow { Code = t.Code, Description = t.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "CustomerType",
+                Title = "Typ zákazníka",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.CustomerTypes.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(t => t.Code.StartsWith(q.Term)
+                            || (t.Description != null && t.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(t => new LookupRow { Code = t.Code, Description = t.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "PostCode",
+                Title = "PSČ",
+                MinChars = 2,
+                Columns = { new LookupColumn("Extra", "Země") },
+                Query = q =>
+                {
+                    var rows = q.Db.PostCodes.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(p => p.Code.StartsWith(q.Term)
+                            || (p.City != null && p.City.Contains(q.Term)));
+                    }
+
+                    return rows.Select(p => new LookupRow
+                    {
+                        Code = p.Code,
+                        Description = p.City,
+                        Extra = p.CountryCode
+                    });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "NumberSeries",
+                Title = "Číselná řada",
+                // A handful per location: short enough to show whole in the setup grid.
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.NumberSeries.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(s => s.Code.StartsWith(q.Term)
+                            || (s.Description != null && s.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(s => new LookupRow { Code = s.Code, Description = s.Description });
+                }
+            }
+        };
+    }
+}

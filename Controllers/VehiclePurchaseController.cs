@@ -1,4 +1,4 @@
-using CARDIS.Authorization;
+﻿using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -29,9 +29,6 @@ namespace CARDIS.Controllers
         {
             var vm = new VehiclePurchaseViewModel();
 
-            await PopulateVendorListAsync(null);
-            await PopulateModelListAsync();
-
             return View(vm);
         }
 
@@ -44,8 +41,6 @@ namespace CARDIS.Controllers
 
             if (!ModelState.IsValid)
             {
-                await PopulateVendorListAsync(vm.Vendor_No);
-                await PopulateModelListAsync();
 
                 return View(vm);
             }
@@ -56,8 +51,6 @@ namespace CARDIS.Controllers
             if (string.IsNullOrEmpty(no))
             {
                 ModelState.AddModelError(string.Empty, "Nepodařilo se přidělit číslo dokladu (No. Series pro Purchase Order není nastavena).");
-                await PopulateVendorListAsync(vm.Vendor_No);
-                await PopulateModelListAsync();
 
                 return View(vm);
             }
@@ -120,31 +113,10 @@ namespace CARDIS.Controllers
         // lands in ModelState and the form comes back with the error next to the field.
         private async Task ValidateLookupFieldsAsync(VehiclePurchaseViewModel vm)
         {
-            vm.Vendor_No = await this.ResolveOrInvalidAsync(vm.Vendor_No, nameof(vm.Vendor_No),
-                t => _context.Vendors.Where(v => v.No_ == t).Select(v => v.No_).FirstOrDefaultAsync());
+            vm.Vendor_No = await this.ResolveOrInvalidAsync(vm.Vendor_No, nameof(vm.Vendor_No), "Vendor");
 
-            vm.Model_Code = await this.ResolveOrInvalidAsync(vm.Model_Code, nameof(vm.Model_Code),
-                t => _context.VehicleModels.Where(m => m.Code == t).Select(m => m.Code).FirstOrDefaultAsync());
+            vm.Model_Code = await this.ResolveOrInvalidAsync(vm.Model_Code, nameof(vm.Model_Code), "Model");
         }
 
-        private async Task PopulateVendorListAsync(string? selectedNo)
-        {
-            var vendors = await _context.Vendors
-                .OrderBy(v => v.No_)
-                .Select(v => new { v.No_, v.Name })
-                .ToListAsync();
-
-            ViewBag.VendorList = new SelectList(vendors, "No_", "Name", selectedNo);
-        }
-
-        private async Task PopulateModelListAsync()
-        {
-            var models = await _context.VehicleModels
-                .OrderBy(m => m.Code)
-                .Select(m => new { m.Code, m.Description })
-                .ToListAsync();
-
-            ViewBag.ModelList = new SelectList(models, "Code", "Description");
-        }
     }
 }

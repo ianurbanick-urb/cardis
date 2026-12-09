@@ -1,8 +1,7 @@
-@model IEnumerable<CARDIS.ViewModels.NoSeriesSectionViewModel>
+﻿@model IEnumerable<CARDIS.ViewModels.NoSeriesSectionViewModel>
 
 @{
     ViewData["Title"] = "No. Series Setup";
-    var noSeriesList = (IEnumerable<CARDIS.Models.NumberSeries>)ViewBag.NoSeriesList;
     var places = (List<CARDIS.ViewModels.NoSeriesPlaceViewModel>)ViewBag.Places;
     var selectedBranch = (string?)ViewBag.SelectedBranch;
     var selectedLocation = (string?)ViewBag.SelectedLocation;
@@ -60,20 +59,8 @@
                             <input type="hidden" name="branch" value="@selectedBranch" />
                             <input type="hidden" name="location" value="@selectedLocation" />
 
-                            <select name="noSeriesCode" class="form-control form-control-sm">
-                                <option value="">-- none --</option>
-                                @foreach (var ns in noSeriesList)
-                                {
-                                    @if (ns.Code == row.NoSeriesCode)
-                                    {
-                                        <option value="@ns.Code" selected>@ns.Code - @ns.Description</option>
-                                    }
-                                    else
-                                    {
-                                        <option value="@ns.Code">@ns.Code - @ns.Description</option>
-                                    }
-                                }
-                            </select>
+                            <lookup name="noSeriesCode" entity="NumberSeries" value="@row.NoSeriesCode"
+                                    input-class="form-select-sm" />
 
                             <button type="submit" class="btn btn-sm btn-primary">Save</button>
                         </form>

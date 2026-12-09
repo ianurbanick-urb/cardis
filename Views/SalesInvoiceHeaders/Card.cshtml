@@ -1,4 +1,4 @@
-@model CARDIS.ViewModels.SalesInvoiceHeaderCardViewModel
+﻿@model CARDIS.ViewModels.SalesInvoiceHeaderCardViewModel
 @using CARDIS.Services
 @inject ICurrentUserService CurrentUser
 
@@ -207,7 +207,7 @@
             <div class="row mb-3">
                 <div class="col-md-4">
                     <label class="form-label">Sell-to Customer</label>
-                    <input asp-for="Customer_No" class="form-control" list="customerOptions" autocomplete="off" />
+                    <lookup asp-for="Customer_No" entity="Customer" description-target="#Sell_to_Customer_Name" />
                     <span asp-validation-for="Customer_No" class="text-danger"></span>
                 </div>
 
@@ -228,13 +228,13 @@
             <div class="row mb-3">
                 <div class="col-md-3">
                     <label class="form-label">Payment Terms</label>
-                    <input asp-for="Payment_Terms_Code" class="form-control" list="paymentTermOptions" autocomplete="off" />
+                    <lookup asp-for="Payment_Terms_Code" entity="PaymentTerm" />
                     <span asp-validation-for="Payment_Terms_Code" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
                     <label class="form-label">Payment Method</label>
-                    <input asp-for="Payment_Method_Code" class="form-control" list="paymentMethodOptions" autocomplete="off" />
+                    <lookup asp-for="Payment_Method_Code" entity="PaymentMethod" />
                     <span asp-validation-for="Payment_Method_Code" class="text-danger"></span>
                 </div>
 
@@ -247,13 +247,13 @@
             <div class="row mb-3">
                 <div class="col-md-3">
                     <label class="form-label">General Group</label>
-                    <input asp-for="General_Group_Code" class="form-control" list="generalGroupOptions" autocomplete="off" />
+                    <lookup asp-for="General_Group_Code" entity="GeneralGroup" />
                     <span asp-validation-for="General_Group_Code" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
                     <label class="form-label">VAT Group</label>
-                    <input asp-for="VAT_Group_Code" class="form-control" list="vatGroupOptions" autocomplete="off" />
+                    <lookup asp-for="VAT_Group_Code" entity="VatGroup" />
                     <span asp-validation-for="VAT_Group_Code" class="text-danger"></span>
                 </div>
             </div>
@@ -380,25 +380,24 @@
 
                             <input id="lineNoPlaceholder" placeholder="No." class="form-control form-control-sm" style="max-width:160px" disabled />
 
-                            <input name="itemNo" class="form-control form-control-sm line-no-input" data-type="Item"
-                                   list="itemOptions" placeholder="Item No." autocomplete="off" style="max-width:180px" hidden disabled />
+                            <lookup name="itemNo" entity="Item" compact="true" input-class="form-control-sm line-no-input"
+                                    data-type="Item" placeholder="Item No." style="max-width:180px" hidden disabled />
 
-                            <input name="itemNo" class="form-control form-control-sm line-no-input" data-type="Vehicle"
-                                   list="vehicleOptions" placeholder="VIN" autocomplete="off" style="max-width:180px" hidden disabled />
+                            <lookup name="itemNo" entity="Vehicle" compact="true" input-class="form-control-sm line-no-input"
+                                    data-type="Vehicle" placeholder="VIN" style="max-width:180px" hidden disabled />
 
-                            <input name="itemNo" class="form-control form-control-sm line-no-input" data-type="Account"
-                                   list="accountOptions" placeholder="Account No." autocomplete="off" style="max-width:180px" hidden disabled />
+                            <lookup name="itemNo" entity="Account" compact="true" input-class="form-control-sm line-no-input"
+                                    data-type="Account" placeholder="Account No." style="max-width:180px" hidden disabled />
 
-                            <input name="itemNo" class="form-control form-control-sm line-no-input" data-type="Labor"
-                                   list="laborOptions" placeholder="Labor No." autocomplete="off" style="max-width:180px" hidden disabled />
+                            <lookup name="itemNo" entity="Labor" compact="true" input-class="form-control-sm line-no-input"
+                                    data-type="Labor" placeholder="Labor No." style="max-width:180px" hidden disabled />
 
                             <input id="lineDescription" name="description" placeholder="Description" class="form-control form-control-sm" style="max-width:200px" />
 
-                            <input name="locationCode" class="form-control form-control-sm" list="locationOptions"
-                                   placeholder="Location" autocomplete="off" style="max-width:120px" />
+                            <lookup name="locationCode" entity="Location" input-class="form-control-sm" style="max-width:120px" />
 
-                            <input name="productGroupCode" class="form-control form-control-sm" list="productGroupOptions"
-                                   placeholder="Product group (optional)" autocomplete="off" style="max-width:180px" />
+                            <lookup name="productGroupCode" entity="ProductGroup" compact="true" input-class="form-control-sm"
+                                    placeholder="Product group (optional)" style="max-width:180px" />
 
                             <input name="quantity" type="number" step="any" placeholder="Quantity" class="form-control form-control-sm" style="max-width:100px" />
                             <input name="unitPrice" type="number" step="any" placeholder="Unit Price" class="form-control form-control-sm" style="max-width:130px" />
@@ -418,38 +417,7 @@
     </div>
 </div>
 
-@{
-    // One <datalist> per lookup table, rendered once and shared by every field that reads
-    // from it (the header's and the line's Location). Value is the code that lands in the
-    // field, label is the description shown beside it.
-    var cardLookups = new (string Id, object? List)[]
-    {
-        ("customerOptions", ViewBag.CustomerList),
-        ("locationOptions", ViewBag.LocationList),
-        ("paymentTermOptions", ViewBag.PaymentTermList),
-        ("paymentMethodOptions", ViewBag.PaymentMethodList),
-        ("generalGroupOptions", ViewBag.GeneralGroupList),
-        ("vatGroupOptions", ViewBag.VatGroupList),
-        ("productGroupOptions", ViewBag.ProductGroupList),
-        ("itemOptions", ViewBag.ItemList),
-        ("vehicleOptions", ViewBag.VehicleList),
-        ("accountOptions", ViewBag.AccountList),
-        ("laborOptions", ViewBag.LaborList)
-    };
-}
-
-@foreach (var lookup in cardLookups)
-{
-    <datalist id="@lookup.Id">
-        @foreach (var option in lookup.List as IEnumerable<SelectListItem> ?? Enumerable.Empty<SelectListItem>())
-        {
-            <option value="@option.Value">@option.Text</option>
-        }
-    </datalist>
-}
-
 @section Scripts {
-    <script src="~/js/document-autosave.js" asp-append-version="true"></script>
     <script>
         (function () {
             var typeSelect = document.getElementById('lineType');
@@ -462,12 +430,20 @@
             var noInputs = document.querySelectorAll('.line-no-input');
             var description = document.getElementById('lineDescription');
 
+            // Each No. field now sits inside a lookup wrapper, so showing and hiding has
+            // to move the whole thing - magnifier and all - not just the input.
+            function containerOf(input) {
+                return input.closest('.lookup') || input;
+            }
+
             function updateNoField() {
                 var selectedType = typeSelect.value;
                 var anyMatch = false;
 
                 noInputs.forEach(function (input) {
                     var matches = input.dataset.type === selectedType;
+
+                    containerOf(input).hidden = !matches;
                     input.hidden = !matches;
                     input.disabled = !matches;
 
@@ -479,33 +455,14 @@
                 placeholder.hidden = anyMatch;
             }
 
-            // The suggestion's label is the record's description, so once a code is picked
-            // the description can be offered straight away. Only when the user has not
-            // written one - the server does the same fallback for an empty Description.
-            function fillDescriptionFrom(input) {
-                if (!description || description.value.trim() !== '') {
-                    return;
-                }
-
-                var list = input.list;
-
-                if (!list) {
-                    return;
-                }
-
-                var typed = input.value.trim().toLowerCase();
-
-                for (var i = 0; i < list.options.length; i++) {
-                    if (list.options[i].value.toLowerCase() === typed) {
-                        description.value = list.options[i].label || '';
-                        return;
-                    }
-                }
-            }
-
+            // The lookup hands over the whole row it matched, so the description can be
+            // offered straight away - but only when the user has not written one, which is
+            // the same fallback the server applies to an empty Description.
             noInputs.forEach(function (input) {
-                input.addEventListener('change', function () {
-                    fillDescriptionFrom(input);
+                input.addEventListener('lookup:selected', function (event) {
+                    if (description && description.value.trim() === '') {
+                        description.value = event.detail.description || '';
+                    }
                 });
             });
 

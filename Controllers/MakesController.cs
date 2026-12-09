@@ -1,4 +1,4 @@
-using CARDIS.Authorization;
+﻿using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -32,9 +32,6 @@ namespace CARDIS.Controllers
         {
             var vm = new MakeCardViewModel();
 
-            await PopulateCustomerListAsync(null, "WarrantyList");
-            await PopulateCustomerListAsync(null, "ServContractList");
-
             return View("Card", vm);
         }
 
@@ -56,9 +53,6 @@ namespace CARDIS.Controllers
                 Serv_Contract = make.Serv_Contract
             };
 
-            await PopulateCustomerListAsync(make.Warranty, "WarrantyList");
-            await PopulateCustomerListAsync(make.Serv_Contract, "ServContractList");
-
             return View(vm);
         }
 
@@ -78,8 +72,6 @@ namespace CARDIS.Controllers
 
             if (!ModelState.IsValid)
             {
-                await PopulateCustomerListAsync(vm.Warranty, "WarrantyList");
-                await PopulateCustomerListAsync(vm.Serv_Contract, "ServContractList");
 
                 return View(vm);
             }
@@ -118,21 +110,10 @@ namespace CARDIS.Controllers
         // Warranty and Serv. Contract both point at a customer.
         private async Task ValidateLookupFieldsAsync(MakeCardViewModel vm)
         {
-            vm.Warranty = await this.ResolveOrInvalidAsync(vm.Warranty, nameof(vm.Warranty),
-                t => _context.Customers.Where(c => c.CustomerNo == t).Select(c => c.CustomerNo).FirstOrDefaultAsync());
+            vm.Warranty = await this.ResolveOrInvalidAsync(vm.Warranty, nameof(vm.Warranty), "Customer");
 
-            vm.Serv_Contract = await this.ResolveOrInvalidAsync(vm.Serv_Contract, nameof(vm.Serv_Contract),
-                t => _context.Customers.Where(c => c.CustomerNo == t).Select(c => c.CustomerNo).FirstOrDefaultAsync());
+            vm.Serv_Contract = await this.ResolveOrInvalidAsync(vm.Serv_Contract, nameof(vm.Serv_Contract), "Customer");
         }
 
-        private async Task PopulateCustomerListAsync(string? selectedNo, string viewBagKey)
-        {
-            var customers = await _context.Customers
-                .OrderBy(c => c.CustomerNo)
-                .Select(c => new { c.CustomerNo, c.Name })
-                .ToListAsync();
-
-            ViewData[viewBagKey] = new SelectList(customers, "CustomerNo", "Name", selectedNo);
-        }
     }
 }

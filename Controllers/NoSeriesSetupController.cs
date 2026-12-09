@@ -1,4 +1,4 @@
-using CARDIS.Authorization;
+﻿using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -69,7 +69,6 @@ namespace CARDIS.Controllers
             ViewBag.SelectedBranch = selected?.BranchCode;
             ViewBag.SelectedLocation = selected?.LocationCode;
 
-            await PopulateNoSeriesListAsync();
 
             return View(sections);
         }
@@ -102,11 +101,5 @@ namespace CARDIS.Controllers
             return RedirectToAction(nameof(Index), new { branch, location });
         }
 
-        private async Task PopulateNoSeriesListAsync()
-        {
-            ViewBag.NoSeriesList = await _context.NumberSeries
-                .OrderBy(s => s.Code)
-                .ToListAsync();
-        }
     }
 }

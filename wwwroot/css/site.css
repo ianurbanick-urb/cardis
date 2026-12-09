@@ -461,3 +461,89 @@ body {
     opacity: 0.6;
     border-style: dashed;
 }
+
+/* ---------------------------------------------------------------- lookup fields */
+
+.lookup {
+    position: relative;
+}
+
+.lookup-group {
+    position: relative;
+}
+
+/* The code field carries the work; the description is a label on it, not a second
+   field, so it never competes for the eye or the tab order. */
+.lookup-description {
+    background-color: var(--bs-tertiary-bg);
+    color: var(--bs-secondary-color);
+    font-size: .875rem;
+    min-width: 8rem;
+    max-width: 18rem;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.lookup-suggestions {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 1056; /* above a modal body, so a lookup inside one still drops down */
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-height: 18rem;
+    overflow-y: auto;
+    background-color: var(--bs-body-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--bs-border-radius);
+    box-shadow: 0 .5rem 1rem rgba(0, 0, 0, .15);
+}
+
+.lookup-suggestion {
+    display: flex;
+    gap: .5rem;
+    align-items: baseline;
+    padding: .25rem .5rem;
+    cursor: pointer;
+}
+
+.lookup-suggestion.active,
+.lookup-suggestion:hover {
+    background-color: var(--bs-primary-bg-subtle);
+}
+
+.lookup-suggestion-code {
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.lookup-suggestion-description {
+    flex: 1 1 auto;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.lookup-suggestion-extra {
+    color: var(--bs-secondary-color);
+    font-size: .875rem;
+    white-space: nowrap;
+}
+
+.lookup-suggestion-all {
+    justify-content: center;
+    color: var(--bs-primary);
+    border-top: 1px solid var(--bs-border-color);
+}
+
+.lookup-modal-scroll {
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+.lookup-modal-table tbody tr {
+    cursor: pointer;
+}

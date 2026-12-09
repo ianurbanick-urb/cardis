@@ -22,6 +22,7 @@ builder.Services.AddScoped<SalesInvoicePostingService>();
 builder.Services.AddScoped<PurchaseInvoicePostingService>();
 builder.Services.AddScoped<PurchaseReceiptPostingService>();
 builder.Services.AddScoped<SalesShipmentPostingService>();
+builder.Services.AddScoped<LookupService>();
 builder.Services.AddScoped<ServiceInvoicePostingService>();
 
 // Sign-in. Identity carries the accounts and the password hashes only - what a user may do is

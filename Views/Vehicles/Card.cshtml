@@ -1,4 +1,4 @@
-@model CARDIS.ViewModels.VehicleCardViewModel
+﻿@model CARDIS.ViewModels.VehicleCardViewModel
 
 @{
     ViewData["Title"] = "Vehicle Card";
@@ -33,13 +33,13 @@
 
                 <div class="col-md-3">
                     <label class="form-label">Make</label>
-                    <input asp-for="Make_Code" class="form-control" list="makeOptions" autocomplete="off" />
+                    <lookup asp-for="Make_Code" entity="Make" />
                     <span asp-validation-for="Make_Code" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-3">
                     <label class="form-label">Model No.</label>
-                    <input asp-for="Model_No" class="form-control" list="modelOptions" autocomplete="off" />
+                    <lookup asp-for="Model_No" entity="Model" filter-from="#Make_Code" />
                     <span asp-validation-for="Model_No" class="text-danger"></span>
                 </div>
 
@@ -84,19 +84,19 @@
             <div class="row mb-3">
                 <div class="col-md-4">
                     <label class="form-label">Customer</label>
-                    <input asp-for="Customer_No" class="form-control" list="customerOptions" autocomplete="off" />
+                    <lookup asp-for="Customer_No" entity="Customer" />
                     <span asp-validation-for="Customer_No" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-4">
                     <label class="form-label">Vendor</label>
-                    <input asp-for="Vendor_No" class="form-control" list="vendorOptions" autocomplete="off" />
+                    <lookup asp-for="Vendor_No" entity="Vendor" />
                     <span asp-validation-for="Vendor_No" class="text-danger"></span>
                 </div>
 
                 <div class="col-md-4">
                     <label class="form-label">Location</label>
-                    <input asp-for="Location_Code" class="form-control" list="locationOptions" autocomplete="off" />
+                    <lookup asp-for="Location_Code" entity="Location" />
                     <span asp-validation-for="Location_Code" class="text-danger"></span>
                 </div>
             </div>
@@ -117,7 +117,7 @@
 
                 <div class="col-md-3">
                     <label class="form-label">Country of Origin</label>
-                    <input asp-for="Country_of_Origin_Code" class="form-control" list="countryOptions" autocomplete="off" />
+                    <lookup asp-for="Country_of_Origin_Code" entity="Country" />
                     <span asp-validation-for="Country_of_Origin_Code" class="text-danger"></span>
                 </div>
 
@@ -238,27 +238,3 @@
     }
 }
 
-@{
-    // One <datalist> per lookup table (číselník), rendered once and shared by every
-    // field that reads from it. Value is the code that lands in the field, the option's
-    // text is the description shown beside it.
-    var cardLookups = new (string Id, object? List)[]
-    {
-        ("makeOptions", ViewBag.MakeList),
-        ("modelOptions", ViewBag.ModelList),
-        ("customerOptions", ViewBag.CustomerList),
-        ("vendorOptions", ViewBag.VendorList),
-        ("locationOptions", ViewBag.LocationList),
-        ("countryOptions", ViewBag.CountryList)
-    };
-}
-
-@foreach (var lookup in cardLookups)
-{
-    <datalist id="@lookup.Id">
-        @foreach (var option in lookup.List as IEnumerable<SelectListItem> ?? Enumerable.Empty<SelectListItem>())
-        {
-            <option value="@option.Value">@option.Text</option>
-        }
-    </datalist>
-}
