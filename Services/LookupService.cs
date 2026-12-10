@@ -313,6 +313,29 @@ namespace CARDIS.Services
 
             new LookupDefinition
             {
+                Key = "ItemCategory",
+                Title = "Kategorie zboží",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.ItemCategories.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(c => c.Code.StartsWith(q.Term)
+                            || (c.Description != null && c.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(c => new LookupRow
+                    {
+                        Code = c.Code,
+                        Description = c.Description
+                    });
+                }
+            },
+
+            new LookupDefinition
+            {
                 Key = "ItemGroup",
                 Title = "Skupina dílů",
                 Mode = LookupMode.Select,

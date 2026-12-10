@@ -85,6 +85,10 @@
         public const string SetupInventoryEdit = "Setup.Inventory.Edit";
         public const string SetupPricingView = "Setup.Pricing.View";
         public const string SetupPricingEdit = "Setup.Pricing.Edit";
+
+        /// <summary>What a record created from a master catalogue is given.</summary>
+        public const string SetupMasterDefaultsView = "Setup.MasterDefaults.View";
+        public const string SetupMasterDefaultsEdit = "Setup.MasterDefaults.Edit";
         public const string SetupVehiclesView = "Setup.Vehicles.View";
         public const string SetupVehiclesEdit = "Setup.Vehicles.Edit";
         public const string SetupSystemView = "Setup.System.View";

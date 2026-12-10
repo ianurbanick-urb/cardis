@@ -88,6 +88,9 @@ namespace CARDIS.Data
         public DbSet<ItemSalesPriceCalc> ItemSalesPriceCalcs { get; set; }
         public DbSet<ItemSalesPriceGroup> ItemSalesPriceGroups { get; set; }
         public DbSet<PurchOrderType> PurchOrderTypes { get; set; }
+        public DbSet<ItemCategory> ItemCategories { get; set; }
+        public DbSet<MasterDefault> MasterDefaults { get; set; }
+        public DbSet<MasterValueConvert> MasterValueConverts { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -924,6 +927,15 @@ namespace CARDIS.Data
                 {
                     c.Item_Sales_Price_Group, c.Make_Code, c.Purch_Order_Type, c.Item_Group,
                     c.From_Sales_Price, c.Valid_From_Date, c.Price_Selection
+                });
+
+            modelBuilder.Entity<MasterDefault>()
+                .HasKey(d => new { d.Make_Code, d.Record_Type, d.Field_Name });
+
+            modelBuilder.Entity<MasterValueConvert>()
+                .HasKey(c => new
+                {
+                    c.Make_Code, c.Record_Type, c.Field_Name, c.Source_Field, c.Master_Value
                 });
         }
     }

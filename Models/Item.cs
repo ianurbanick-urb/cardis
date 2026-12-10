@@ -44,6 +44,10 @@ namespace CARDIS.Models
         [StringLength(20)]
         public string? Item_Type { get; set; }
 
+        /// <summary>Spare parts, accessories, oils, tyres - coarser than the product group.</summary>
+        [StringLength(20)]
+        public string? Item_Category { get; set; }
+
         public bool? Blocked { get; set; }
     }
 }

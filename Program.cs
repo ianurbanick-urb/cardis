@@ -26,6 +26,7 @@ builder.Services.AddScoped<LookupService>();
 builder.Services.AddScoped<IDocumentDefaultsService, DocumentDefaultsService>();
 builder.Services.AddScoped<IItemPriceCalcService, ItemPriceCalcService>();
 builder.Services.AddScoped<ILinePriceService, LinePriceService>();
+builder.Services.AddScoped<IMasterDefaultsService, MasterDefaultsService>();
 builder.Services.AddScoped<ServiceInvoicePostingService>();
 
 // Sign-in. Identity carries the accounts and the password hashes only - what a user may do is

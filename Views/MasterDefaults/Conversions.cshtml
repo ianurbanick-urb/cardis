@@ -1,0 +1,311 @@
+@using CARDIS.Services
+@model CARDIS.ViewModels.MasterConversionsViewModel
+
+@{
+    ViewData["Title"] = "Převodník hodnot";
+}
+
+<h1>Výchozí hodnoty pro zakládání z master</h1>
+
+<p class="text-muted">
+    Katalog výrobce mluví svým jazykem: skupina zboží se v něm jmenuje BMW-OEM, tady BMW.
+    Převodník přeloží hodnotu z master katalogu na hodnotu, kterou používá tento dealer.
+    Zdrojové pole navíc umožní hodnotu odvodit z jiného pole - kategorii ze skupiny dílů.
+</p>
+
+@if (TempData["Result"] is string result)
+{
+    <div class="alert alert-success">@result</div>
+}
+
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@await Html.PartialAsync("_Tabs", new CARDIS.ViewModels.MasterDefaultsTabsViewModel
+{
+    RecordType = Model.RecordType,
+    MakeCode = Model.MakeCode,
+    OnConversions = true
+})
+
+<form asp-action="Conversions" method="get" class="row g-2 align-items-end mb-3">
+    <div class="col-auto">
+        <label class="form-label">Typ záznamu</label>
+        <select name="recordType" class="form-select" onchange="this.form.submit()">
+            @foreach (var type in MasterFieldCatalog.RecordTypes)
+            {
+                <option value="@type" selected="@(type == Model.RecordType)">
+                    @MasterFieldCatalog.TitleOf(type)
+                </option>
+            }
+        </select>
+    </div>
+
+    <div class="col-auto">
+        <label class="form-label">Značka</label>
+        <select name="make" class="form-select" onchange="this.form.submit()">
+            <option value="" selected="@(Model.MakeCode.Length == 0)">Všechny značky</option>
+            @foreach (var make in Model.Makes)
+            {
+                <option value="@make.Code" selected="@(make.Code == Model.MakeCode)">
+                    @make.Code@(string.IsNullOrWhiteSpace(make.Description) ? "" : " - " + make.Description)
+                </option>
+            }
+        </select>
+    </div>
+
+    <div class="col-auto">
+        <noscript><button type="submit" class="btn btn-secondary">Zobrazit</button></noscript>
+    </div>
+</form>
+
+@if (Model.Fields.Count == 0)
+{
+    <div class="alert alert-secondary">
+        Typ záznamu @Model.Title nemá v katalogu žádná pole, takže není co převádět.
+    </div>
+}
+else
+{
+    <table class="table table-striped align-middle">
+        <thead>
+            <tr>
+                <th style="width:200px">Cílové pole</th>
+                <th style="width:200px">Zdrojové pole</th>
+                <th style="width:180px">Hodnota v master</th>
+                <th style="width:260px">Převedená hodnota</th>
+                <th style="width:170px"></th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (Model.Rows.Count == 0)
+            {
+                <tr>
+                    <td colspan="5" class="text-muted">
+                        Žádný převod - hodnoty z master katalogu se použijí, jak jsou.
+                    </td>
+                </tr>
+            }
+
+            @foreach (var row in Model.Rows)
+            {
+                var field = row.Field;
+                var formId = $"conv-{row.Row.Field_Name}-{row.Row.Source_Field}-{row.Row.Master_Value}"
+                    .Replace(" ", "_");
+
+                <tr>
+                    <td>
+                        <strong>@(field?.Label ?? row.Row.Field_Name)</strong>
+                        @if (field == null)
+                        {
+                            <div class="text-danger small">pole už není v katalogu</div>
+                        }
+                        @if (row.FromAllMakes)
+                        {
+                            <div class="text-muted small">platí pro všechny značky</div>
+                        }
+                    </td>
+                    <td>
+                        @row.SourceLabel
+                        @if (row.Row.Source_Field.Trim().Length == 0)
+                        {
+                            <span class="text-muted small">(stejné pole)</span>
+                        }
+                    </td>
+                    <td><code>@row.Row.Master_Value</code></td>
+                    <td>
+                        @if (field == null || row.FromAllMakes || !Model.CanEdit)
+                        {
+                            @if (string.IsNullOrWhiteSpace(row.Row.Converted_Value))
+                            {
+                                <span class="text-muted">(zahodit hodnotu)</span>
+                            }
+                            else
+                            {
+                                <strong>@row.Row.Converted_Value</strong>
+                            }
+                        }
+                        else
+                        {
+                            <form asp-action="UpdateConversion" method="post" id="@formId">
+                                <input type="hidden" name="recordType" value="@Model.RecordType" />
+                                <input type="hidden" name="make" value="@Model.MakeCode" />
+                                <input type="hidden" name="fieldName" value="@row.Row.Field_Name" />
+                                <input type="hidden" name="sourceField" value="@row.Row.Source_Field" />
+                                <input type="hidden" name="masterValue" value="@row.Row.Master_Value" />
+
+                                @{
+                                    var editorName = "convertedValue_" + field.Name;
+                                }
+
+                                @if (field.Editor == MasterFieldEditor.Lookup)
+                                {
+                                    <lookup name="@editorName" value="@row.Row.Converted_Value"
+                                            entity="@field.LookupEntity"
+                                            filter="@(field.LookupFilteredByMake ? Model.MakeCode : null)"
+                                            compact />
+                                }
+                                else if (field.Editor == MasterFieldEditor.Boolean)
+                                {
+                                    var current = row.Row.Converted_Value ?? "";
+
+                                    <select name="@editorName" class="form-select form-select-sm">
+                                        <option value="" selected="@(current.Length == 0)">(zahodit hodnotu)</option>
+                                        <option value="1" selected="@(current == "1")">Ano</option>
+                                        <option value="0" selected="@(current == "0")">Ne</option>
+                                    </select>
+                                }
+                                else if (field.Editor == MasterFieldEditor.Number)
+                                {
+                                    <input name="@editorName" value="@row.Row.Converted_Value" type="number"
+                                           step="0.01" class="form-control form-control-sm text-end" />
+                                }
+                                else
+                                {
+                                    <input name="@editorName" value="@row.Row.Converted_Value"
+                                           class="form-control form-control-sm" />
+                                }
+                            </form>
+                        }
+                    </td>
+                    <td class="text-nowrap">
+                        @if (Model.CanEdit && !row.FromAllMakes)
+                        {
+                            @if (field != null)
+                            {
+                                <button type="submit" form="@formId" class="btn btn-sm btn-primary">Uložit</button>
+                            }
+
+                            <form asp-action="DeleteConversion" method="post" class="d-inline">
+                                <input type="hidden" name="recordType" value="@Model.RecordType" />
+                                <input type="hidden" name="make" value="@Model.MakeCode" />
+                                <input type="hidden" name="fieldName" value="@row.Row.Field_Name" />
+                                <input type="hidden" name="sourceField" value="@row.Row.Source_Field" />
+                                <input type="hidden" name="masterValue" value="@row.Row.Master_Value" />
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Smazat</button>
+                            </form>
+                        }
+                        else if (row.FromAllMakes)
+                        {
+                            <a class="btn btn-sm btn-outline-secondary"
+                               asp-action="Conversions" asp-route-recordType="@Model.RecordType" asp-route-make="">
+                                Upravit u všech značek
+                            </a>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (Model.CanEdit)
+    {
+        <div class="card">
+            <div class="card-header"><strong>Nový převod</strong></div>
+            <div class="card-body">
+                <form asp-action="AddConversion" method="post" class="row g-2 align-items-end">
+                    <input type="hidden" name="recordType" value="@Model.RecordType" />
+                    <input type="hidden" name="make" value="@Model.MakeCode" />
+
+                    <div class="col-md-3">
+                        <label class="form-label">Cílové pole</label>
+                        <select name="fieldName" id="newFieldName" class="form-select form-select-sm">
+                            @foreach (var field in Model.Fields)
+                            {
+                                <option value="@field.Name">@field.Label</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="col-md-3">
+                        <label class="form-label">Zdrojové pole</label>
+                        <select name="sourceField" class="form-select form-select-sm">
+                            <option value="">(stejné jako cílové)</option>
+                            @foreach (var field in Model.Fields)
+                            {
+                                <option value="@field.Name">@field.Label</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="col-md-2">
+                        <label class="form-label">Hodnota v master</label>
+                        <input name="masterValue" class="form-control form-control-sm" />
+                    </div>
+
+                    <div class="col-md-3">
+                        <label class="form-label">Převedená hodnota</label>
+
+                        @* One editor per field, of the right kind; the select above decides
+                           which one is shown. Only the chosen field's editor is read on
+                           the server, so with scripting off this still posts correctly. *@
+                        @foreach (var field in Model.Fields)
+                        {
+                            var editorName = "convertedValue_" + field.Name;
+
+                            <div class="new-converted" data-field="@field.Name">
+                                @if (field.Editor == MasterFieldEditor.Lookup)
+                                {
+                                    <lookup name="@editorName" entity="@field.LookupEntity"
+                                            filter="@(field.LookupFilteredByMake ? Model.MakeCode : null)"
+                                            compact />
+                                }
+                                else if (field.Editor == MasterFieldEditor.Boolean)
+                                {
+                                    <select name="@editorName" class="form-select form-select-sm">
+                                        <option value="">(zahodit hodnotu)</option>
+                                        <option value="1">Ano</option>
+                                        <option value="0">Ne</option>
+                                    </select>
+                                }
+                                else if (field.Editor == MasterFieldEditor.Number)
+                                {
+                                    <input name="@editorName" type="number" step="0.01"
+                                           class="form-control form-control-sm text-end" />
+                                }
+                                else
+                                {
+                                    <input name="@editorName" class="form-control form-control-sm" />
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <div class="col-md-1">
+                        <button type="submit" class="btn btn-sm btn-success">Přidat</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <script>
+            (function () {
+                var select = document.getElementById('newFieldName');
+
+                if (!select) {
+                    return;
+                }
+
+                var editors = document.querySelectorAll('.new-converted');
+
+                function show() {
+                    editors.forEach(function (editor) {
+                        editor.hidden = editor.dataset.field !== select.value;
+                    });
+                }
+
+                select.addEventListener('change', show);
+                show();
+            })();
+        </script>
+    }
+}
+
+<p class="text-muted small mt-3">
+    Převod se použije před hodnotou z master katalogu i před výchozí hodnotou. Převod
+    napsaný pro značku přebíjí převod pro všechny značky.
+</p>
+
+<a class="btn btn-secondary" asp-controller="Setup" asp-action="Index">Zpět na Setup</a>

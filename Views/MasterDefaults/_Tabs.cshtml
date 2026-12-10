@@ -1,0 +1,21 @@
+@using CARDIS.Services
+@model CARDIS.ViewModels.MasterDefaultsTabsViewModel
+
+<ul class="nav nav-tabs mb-3">
+    @foreach (var type in MasterFieldCatalog.RecordTypes)
+    {
+        <li class="nav-item">
+            <a class="nav-link @(!Model.OnConversions && type == Model.RecordType ? "active" : "")"
+               asp-action="Index" asp-route-recordType="@type" asp-route-make="@Model.MakeCode">
+                @MasterFieldCatalog.TitleOf(type)
+            </a>
+        </li>
+    }
+
+    <li class="nav-item">
+        <a class="nav-link @(Model.OnConversions ? "active" : "")"
+           asp-action="Conversions" asp-route-recordType="@Model.RecordType" asp-route-make="@Model.MakeCode">
+            Převodník hodnot
+        </a>
+    </li>
+</ul>

@@ -1,0 +1,324 @@
+@using CARDIS.Services
+@model CARDIS.ViewModels.MasterDefaultsViewModel
+
+@{
+    ViewData["Title"] = "Výchozí hodnoty pro zakládání z master";
+    var isItem = Model.RecordType == MasterFieldCatalog.Item;
+}
+
+<h1>Výchozí hodnoty pro zakládání z master</h1>
+
+<p class="text-muted">
+    Katalog výrobce řekne, co díl je a co stojí. Neřekne, jak ho tento dealer zaúčtuje.
+    Tady se nastaví, co dostane záznam zakládaný z master katalogu - zvlášť pro každou značku.
+</p>
+
+@if (TempData["Result"] is string result)
+{
+    <div class="alert alert-success">@result</div>
+}
+
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@await Html.PartialAsync("_Tabs", new CARDIS.ViewModels.MasterDefaultsTabsViewModel
+{
+    RecordType = Model.RecordType,
+    MakeCode = Model.MakeCode
+})
+
+@if (Model.RecordType == MasterFieldCatalog.Labor)
+{
+    <div class="alert alert-secondary">
+        Typ záznamu Práce zatím není dostupný - tabulka prací v CARDIS neexistuje.
+        Místo v registru je pro něj připravené, výchozí hodnoty se tu objeví, až tabulka vznikne.
+    </div>
+}
+else
+{
+    <form asp-action="Index" method="get" class="row g-2 align-items-end mb-3">
+        <input type="hidden" name="recordType" value="@Model.RecordType" />
+
+        <div class="col-auto">
+            <label class="form-label">Značka</label>
+            <select name="make" class="form-select" onchange="this.form.submit()">
+                <option value="" selected="@(Model.MakeCode.Length == 0)">Všechny značky</option>
+                @foreach (var make in Model.Makes)
+                {
+                    <option value="@make.Code" selected="@(make.Code == Model.MakeCode)">
+                        @make.Code@(string.IsNullOrWhiteSpace(make.Description) ? "" : " - " + make.Description)
+                    </option>
+                }
+            </select>
+        </div>
+
+        <div class="col-auto">
+            <noscript><button type="submit" class="btn btn-secondary">Zobrazit</button></noscript>
+        </div>
+    </form>
+
+    <form asp-action="Save" method="post">
+        <input type="hidden" name="recordType" value="@Model.RecordType" />
+        <input type="hidden" name="make" value="@Model.MakeCode" />
+
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr>
+                    <th style="width:220px">Pole</th>
+                    <th style="width:320px">Hodnota</th>
+                    <th style="width:90px" class="text-center">Povinné</th>
+                    <th>Platí</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in Model.Rows)
+                {
+                    var field = row.Field;
+                    var key = "value_" + field.Name;
+
+                    <tr>
+                        <td>
+                            <strong>@field.Label</strong>
+                            <div class="text-muted small">@field.Name</div>
+                            @if (!string.IsNullOrWhiteSpace(field.Hint))
+                            {
+                                <div class="text-muted small">@field.Hint</div>
+                            }
+                        </td>
+                        <td>
+                            @if (field.Editor == MasterFieldEditor.Lookup)
+                            {
+                                <lookup name="@key" value="@row.EditorValue" entity="@field.LookupEntity"
+                                        filter="@(field.LookupFilteredByMake ? Model.MakeCode : null)"
+                                        compact />
+                            }
+                            else if (field.Editor == MasterFieldEditor.Boolean)
+                            {
+                                var current = row.EditorValue ?? "";
+
+                                <select name="@key" class="form-select form-select-sm">
+                                    <option value="" selected="@(current.Length == 0)">(nenastaveno)</option>
+                                    <option value="1" selected="@(current == "1")">Ano</option>
+                                    <option value="0" selected="@(current == "0")">Ne</option>
+                                </select>
+                            }
+                            else if (field.Editor == MasterFieldEditor.Number)
+                            {
+                                <input name="@key" value="@row.EditorValue" type="number" step="0.01"
+                                       class="form-control form-control-sm text-end" />
+                            }
+                            else
+                            {
+                                <input name="@key" value="@row.EditorValue"
+                                       class="form-control form-control-sm" />
+                            }
+                        </td>
+                        <td class="text-center">
+                            @if (field.Required)
+                            {
+                                <span class="badge bg-secondary">povinné</span>
+                            }
+                        </td>
+                        <td>
+                            @if (row.Inherited)
+                            {
+                                <span class="text-muted">
+                                    dědí z Všechny značky: <strong>@row.AllMakesValue</strong>
+                                </span>
+                            }
+                            else if (row.OwnValue != null)
+                            {
+                                <span class="text-muted">
+                                    @(Model.MakeCode.Length == 0 ? "pro všechny značky" : "vlastní hodnota značky")
+                                </span>
+                            }
+                            else if (field.Required)
+                            {
+                                <span class="text-danger">nenastaveno</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        @if (Model.CanEdit)
+        {
+            <button type="submit" class="btn btn-primary">Uložit</button>
+        }
+        else
+        {
+            <p class="text-muted">Na úpravy výchozích hodnot nemáte oprávnění.</p>
+        }
+    </form>
+
+    @if (Model.MakeCode.Length > 0)
+    {
+        <p class="text-muted small mt-2">
+            Prázdná hodnota u značky znamená smazání jejího řádku - pole pak dědí hodnotu
+            nastavenou pro všechny značky.
+        </p>
+    }
+
+    @if (isItem)
+    {
+        <hr />
+
+        <h2 class="h5">Vyzkoušet na čísle</h2>
+
+        <p class="text-muted">
+            Zadejte značku a číslo z master katalogu. Stránka jen spočítá, co by zboží
+            dostalo - nic nezakládá.
+        </p>
+
+        <form asp-action="Test" method="post" class="row g-2 align-items-end mb-3">
+            <input type="hidden" name="recordType" value="@Model.RecordType" />
+            <input type="hidden" name="make" value="@Model.MakeCode" />
+
+            <div class="col-auto">
+                <label class="form-label">Značka</label>
+                <lookup name="testMake" value="@(Model.PreviewMake ?? Model.MakeCode)"
+                        entity="Make" compact />
+            </div>
+
+            <div class="col-auto">
+                <label class="form-label">Číslo z master</label>
+                <lookup name="no" value="@Model.PreviewNo" entity="ItemMaster"
+                        filter-from="#testMake" compact />
+            </div>
+
+            <div class="col-auto">
+                <button type="submit" class="btn btn-outline-primary">Vyzkoušet</button>
+            </div>
+        </form>
+
+        @if (Model.Preview is { } preview)
+        {
+            <div class="card mb-3">
+                <div class="card-header">
+                    <strong>@Model.PreviewMake @Model.PreviewNo</strong>
+                    @if (Model.PreviewMaster?.Description is string masterDescription)
+                    {
+                        <span class="text-muted"> - @masterDescription</span>
+                    }
+                </div>
+                <div class="card-body">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th style="width:220px">Pole</th>
+                                <th style="width:200px">Hodnota</th>
+                                <th>Odkud</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var resolved in preview.Fields)
+                            {
+                                <tr>
+                                    <td>@resolved.Field.Label</td>
+                                    <td>
+                                        @if (string.IsNullOrWhiteSpace(resolved.Value))
+                                        {
+                                            <span class="@(resolved.IsMissingRequired ? "text-danger" : "text-muted")">
+                                                @(resolved.IsMissingRequired ? "chybí" : "prázdné")
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <strong>@resolved.Value</strong>
+                                        }
+                                    </td>
+                                    <td class="text-muted">
+                                        @switch (resolved.Source)
+                                        {
+                                            case MasterValueSource.Master:
+                                                <text>z master katalogu</text>
+                                                break;
+                                            case MasterValueSource.Conversion:
+                                                <text>
+                                                    převodník
+                                                    @(string.IsNullOrEmpty(resolved.ConversionMakeCode)
+                                                        ? "(všechny značky)"
+                                                        : "(" + resolved.ConversionMakeCode + ")")
+                                                </text>
+                                                break;
+                                            case MasterValueSource.MakeDefault:
+                                                <text>výchozí hodnota značky @preview.MakeCode</text>
+                                                break;
+                                            case MasterValueSource.AllMakesDefault:
+                                                <text>výchozí hodnota pro všechny značky</text>
+                                                break;
+                                            default:
+                                                <text>nikde</text>
+                                                break;
+                                        }
+
+                                        @if (resolved.SourceFieldName is string sourceField
+                                             && sourceField != resolved.Field.Name)
+                                        {
+                                            <span>
+                                                - odvozeno z pole @sourceField
+                                                @if (!string.IsNullOrWhiteSpace(resolved.RawMasterValue))
+                                                {
+                                                    <text>('@resolved.RawMasterValue')</text>
+                                                }
+                                            </span>
+                                        }
+
+                                        @if (resolved.RejectedConvertedValue is string badConversion)
+                                        {
+                                            <span class="text-danger">
+                                                (převodník říká '@badConversion', takový kód v číselníku není)
+                                            </span>
+                                        }
+
+                                        @if (resolved.RejectedMasterValue is string rejected)
+                                        {
+                                            <span class="text-warning-emphasis">
+                                                (master uvádí '@rejected', takový kód v číselníku není)
+                                            </span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            @if (preview.Warnings.Count > 0)
+            {
+                <div class="alert alert-danger">
+                    <ul class="mb-0">
+                        @foreach (var warning in preview.Warnings)
+                        {
+                            <li>@warning</li>
+                        }
+                    </ul>
+                </div>
+            }
+
+            @if (preview.Messages.Count > 0)
+            {
+                <div class="alert alert-warning">
+                    <ul class="mb-0">
+                        @foreach (var message in preview.Messages)
+                        {
+                            <li>@message</li>
+                        }
+                    </ul>
+                </div>
+            }
+            else
+            {
+                <div class="alert alert-success">
+                    Všechna povinná pole jsou vyplněná - zboží by se dalo založit.
+                </div>
+            }
+        }
+    }
+}
+
+<a class="btn btn-secondary" asp-controller="Setup" asp-action="Index">Zpět na Setup</a>
