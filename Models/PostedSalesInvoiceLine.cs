@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace CARDIS.Models
@@ -21,6 +21,10 @@ namespace CARDIS.Models
 
         [StringLength(100)]
         public string? Description { get; set; }
+
+        /// <summary>The VAT group the line was priced under, as the document recorded it.</summary>
+        [StringLength(20)]
+        public string? VAT_Prod_Posting_Group { get; set; }
 
         public decimal? Quantity { get; set; }
         public decimal? Unit_Price { get; set; }

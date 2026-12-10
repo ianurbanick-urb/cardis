@@ -1,0 +1,172 @@
+﻿@model IEnumerable<CARDIS.Models.ItemFilePriceCalc>
+@using CARDIS.Models
+
+@{
+    ViewData["Title"] = "Výpočet cen z ceníku";
+    var makes = (List<string>)ViewBag.Makes;
+    var selected = (string?)ViewBag.SelectedMake;
+    var groups = (List<string>)ViewBag.Groups;
+    var categories = (List<string>)ViewBag.Categories;
+    var today = DateOnly.FromDateTime(DateTime.Today);
+}
+
+<h1>Výpočet cen z ceníku</h1>
+
+<p class="text-muted">
+    Jak z ceníku výrobce vzniknou ceny na kartě zboží. Prázdná skupina dílů znamená
+    <em>všechny</em>; konkrétní skupina má před ní přednost. Pásmo „Od ceny“ vybírá
+    pravidlo podle ceníkové ceny dílu.
+</p>
+
+@if (TempData["Result"] is string result)
+{
+    <div class="alert alert-success">@result</div>
+}
+
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+<div class="d-flex gap-3 align-items-center mb-3 flex-wrap">
+    <form method="get" class="d-flex gap-2 align-items-center">
+        <label class="form-label mb-0">Značka</label>
+        <select name="make" class="form-select form-select-sm" style="max-width:220px" onchange="this.form.submit()">
+            @foreach (var make in makes)
+            {
+                <option value="@make" selected="@(make == selected)">@make</option>
+            }
+        </select>
+        <noscript><button type="submit" class="btn btn-sm btn-secondary">Zobrazit</button></noscript>
+    </form>
+
+    <form asp-action="RecalculateMake" method="post">
+        <input type="hidden" name="make" value="@selected" />
+        <button type="submit" class="btn btn-sm btn-outline-primary">Přepočítat zboží značky @selected</button>
+    </form>
+</div>
+
+<table class="table table-striped table-sm align-middle">
+    <thead>
+        <tr>
+            <th>Cíl</th>
+            <th>Skupina dílů</th>
+            <th class="text-end">Od ceny</th>
+            <th>Platí od</th>
+            <th>Kategorie ceníku</th>
+            <th>Typ</th>
+            <th class="text-end">Faktor %</th>
+            <th style="width:180px"></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var rule in Model)
+        {
+            var id = $"{rule.Item_Price_Base}-{rule.Item_Group}-{rule.From_Old_Price}-{rule.Valid_From_Date:yyyyMMdd}".Replace(" ", "_").Replace(".", "_");
+
+            <tr>
+                <td>@rule.Item_Price_Base</td>
+                <td>@(string.IsNullOrEmpty(rule.Item_Group) ? "(všechny)" : rule.Item_Group)</td>
+                <td class="text-end">@rule.From_Old_Price.ToString("N2")</td>
+                <td>@rule.Valid_From_Date.ToString("dd.MM.yyyy")</td>
+                <td>
+                    <form asp-action="Update" method="post" id="upd-@id" class="d-flex gap-2">
+                        <input type="hidden" name="make" value="@rule.Make_Code" />
+                        <input type="hidden" name="itemPriceBase" value="@rule.Item_Price_Base" />
+                        <input type="hidden" name="itemGroup" value="@rule.Item_Group" />
+                        <input type="hidden" name="fromOldPrice" value="@rule.From_Old_Price.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
+                        <input type="hidden" name="validFromDate" value="@rule.Valid_From_Date.ToString("yyyy-MM-dd")" />
+
+                        <lookup name="itemPriceCategory" entity="ItemPriceCategory"
+                                value="@rule.Item_Price_Category" input-class="form-select-sm" compact />
+                    </form>
+                </td>
+                <td>
+                    <select name="calculationType" form="upd-@id" class="form-select form-select-sm">
+                        @foreach (var type in ItemFilePriceCalc.CalculationTypes)
+                        {
+                            <option value="@type" selected="@(type == rule.Calculation_Type)">@type</option>
+                        }
+                    </select>
+                </td>
+                <td class="text-end">
+                    <input name="factorPercent" form="upd-@id" value="@rule.Factor_Percent.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                           type="number" step="0.01" class="form-control form-control-sm text-end" style="max-width:100px" />
+                </td>
+                <td class="text-nowrap">
+                    <button type="submit" form="upd-@id" class="btn btn-sm btn-primary">Uložit</button>
+
+                    <form asp-action="Delete" method="post" class="d-inline">
+                        <input type="hidden" name="make" value="@rule.Make_Code" />
+                        <input type="hidden" name="itemPriceBase" value="@rule.Item_Price_Base" />
+                        <input type="hidden" name="itemGroup" value="@rule.Item_Group" />
+                        <input type="hidden" name="fromOldPrice" value="@rule.From_Old_Price.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
+                        <input type="hidden" name="validFromDate" value="@rule.Valid_From_Date.ToString("yyyy-MM-dd")" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Smazat</button>
+                    </form>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<div class="card">
+    <div class="card-header"><strong>Nové pravidlo</strong></div>
+    <div class="card-body">
+        <form asp-action="Create" method="post" class="row g-2 align-items-end">
+            <input type="hidden" name="make" value="@selected" />
+
+            <div class="col-md-2">
+                <label class="form-label">Cíl</label>
+                <select name="itemPriceBase" class="form-select form-select-sm">
+                    @foreach (var basis in ItemFilePriceCalc.PriceBases)
+                    {
+                        <option value="@basis">@basis</option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-md-2">
+                <label class="form-label">Skupina dílů</label>
+                @* Prázdno znamená "všechny" - číselník nabízí jen skupiny zvolené značky. *@
+                <lookup name="itemGroup" entity="ItemGroup" filter="@selected" input-class="form-select-sm" compact />
+            </div>
+
+            <div class="col-md-1">
+                <label class="form-label">Od ceny</label>
+                <input name="fromOldPrice" type="number" step="0.01" value="0" class="form-control form-control-sm text-end" />
+            </div>
+
+            <div class="col-md-2">
+                <label class="form-label">Platí od</label>
+                <input name="validFromDate" type="date" value="@today.ToString("yyyy-MM-dd")" class="form-control form-control-sm" />
+            </div>
+
+            <div class="col-md-2">
+                <label class="form-label">Kategorie ceníku</label>
+                <lookup name="itemPriceCategory" entity="ItemPriceCategory" input-class="form-select-sm" compact />
+            </div>
+
+            <div class="col-md-1">
+                <label class="form-label">Typ</label>
+                <select name="calculationType" class="form-select form-select-sm">
+                    @foreach (var type in ItemFilePriceCalc.CalculationTypes)
+                    {
+                        <option value="@type">@type</option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-md-1">
+                <label class="form-label">Faktor %</label>
+                <input name="factorPercent" type="number" step="0.01" value="0" class="form-control form-control-sm text-end" />
+            </div>
+
+            <div class="col-md-1">
+                <button type="submit" class="btn btn-sm btn-success w-100">Přidat</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<a class="btn btn-secondary mt-3" asp-controller="Setup" asp-action="Index">Zpět na Setup</a>

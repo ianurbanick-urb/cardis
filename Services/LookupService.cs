@@ -1,4 +1,4 @@
-using CARDIS.Data;
+﻿using CARDIS.Data;
 using CARDIS.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -308,6 +308,76 @@ namespace CARDIS.Services
                     }
 
                     return rows.Select(c => new LookupRow { Code = c.Code, Description = c.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "ItemGroup",
+                Title = "Skupina dílů",
+                Mode = LookupMode.Select,
+                Columns = { new LookupColumn("Extra", "Značka") },
+                Query = q =>
+                {
+                    var rows = q.Db.ItemGroups.AsQueryable();
+
+                    // Group "B" means nothing without a make, so a card that knows its make
+                    // hands it down and only that make's groups are offered.
+                    if (!string.IsNullOrWhiteSpace(q.Filter))
+                    {
+                        rows = rows.Where(g => g.Make_Code == q.Filter);
+                    }
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(g => g.Code.StartsWith(q.Term)
+                            || (g.Description != null && g.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(g => new LookupRow
+                    {
+                        Code = g.Code,
+                        Description = g.Description,
+                        Extra = g.Make_Code
+                    });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "ItemSalesPriceGroup",
+                Title = "Skupina zákazníků pro ceny",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.ItemSalesPriceGroups.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(g => g.Code.StartsWith(q.Term)
+                            || (g.Description != null && g.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(g => new LookupRow { Code = g.Code, Description = g.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "PurchOrderType",
+                Title = "Typ objednávky",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.PurchOrderTypes.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(t => t.Code.StartsWith(q.Term)
+                            || (t.Description != null && t.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(t => new LookupRow { Code = t.Code, Description = t.Description });
                 }
             },
 

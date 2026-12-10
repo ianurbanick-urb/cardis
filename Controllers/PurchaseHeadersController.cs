@@ -23,6 +23,7 @@ namespace CARDIS.Controllers
         private readonly PurchaseInvoicePostingService _postingService;
         private readonly PurchaseReceiptPostingService _receiptPostingService;
         private readonly ICurrentUserService _currentUser;
+        private readonly IDocumentDefaultsService _defaults;
 
         public PurchaseHeadersController(
             
@@ -30,13 +31,15 @@ namespace CARDIS.Controllers
             NumberSeriesService numberSeriesService,
             PurchaseInvoicePostingService postingService,
             PurchaseReceiptPostingService receiptPostingService,
-            ICurrentUserService currentUser)
+            ICurrentUserService currentUser,
+            IDocumentDefaultsService defaults)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
             _postingService = postingService;
             _receiptPostingService = receiptPostingService;
             _currentUser = currentUser;
+            _defaults = defaults;
         }
 
         private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
@@ -211,6 +214,8 @@ namespace CARDIS.Controllers
                 Currency_Code = header.Currency_Code,
                 Payment_Terms_Code = header.Payment_Terms_Code,
                 Payment_Method_Code = header.Payment_Method_Code,
+                Vendor_Posting_Group = header.Vendor_Posting_Group,
+                Purch_Order_Type = header.Purch_Order_Type,
                 Branch_ID = header.Branch_ID,
                 Location_Code = header.Location_Code,
                 Amount = header.Amount,
@@ -300,7 +305,18 @@ namespace CARDIS.Controllers
                 return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.No_ });
             }
 
+            var refusal = await VendorChangeRefusalAsync(existing, vm);
+
+            if (refusal != null)
+            {
+                ModelState.AddModelError(nameof(vm.Buy_from_Vendor_No), refusal);
+
+                return View(vm);
+            }
+
             var header = existing;
+            var vendorChanged = !string.Equals(
+                header.Buy_from_Vendor_No, vm.Buy_from_Vendor_No, StringComparison.OrdinalIgnoreCase);
 
             header.Buy_from_Vendor_No = vm.Buy_from_Vendor_No;
             header.Buy_from_Vendor_Name = vm.Buy_from_Vendor_Name;
@@ -318,6 +334,13 @@ namespace CARDIS.Controllers
             header.Status = vm.Status;
             header.General_Group_Code = vm.General_Group_Code;
             header.VAT_Group_Code = vm.VAT_Group_Code;
+            header.Vendor_Posting_Group = vm.Vendor_Posting_Group;
+            header.Purch_Order_Type = vm.Purch_Order_Type;
+
+            // A new vendor brings their own terms wholesale; otherwise only the gaps are
+            // filled, which is what makes a document posted without JavaScript come out
+            // the same as one written on the card.
+            await _defaults.ApplyToPurchaseHeaderAsync(header, overwrite: vendorChanged);
 
             await _context.SaveChangesAsync();
 
@@ -1049,9 +1072,36 @@ namespace CARDIS.Controllers
                 .Select(pl => (int?)pl.Line_No)
                 .MaxAsync() ?? 0;
 
-            var (resolvedDescription, resolvedProductGroupCode, vatGroupCode, resolvedUnitOfMeasure, _) = await ResolvePurchaseLineMasterDataAsync(type, resolvedNo);
+            // The same values the card filled in when the item was picked, applied again so
+            // a line added without JavaScript comes out identical.
+            var defaults = await _defaults.ForLineAsync(
+                type, resolvedNo, header.General_Group_Code,
+                string.IsNullOrWhiteSpace(locationCode) ? header.Location_Code : locationCode,
+                new LinePriceContext
+                {
+                    Target = "Unit Cost",
+                    Purch_Order_Type = header.Purch_Order_Type,
+                    Document_Date = header.Document_Date
+                });
 
-            var vatPercent = await ResolveVatPercentAsync(header.General_Group_Code, vatGroupCode);
+            // A blocked part may not be sold or bought, and the refusal belongs here too:
+            // the lookup hides it, but a direct post does not go through the lookup.
+            if (defaults.Rejected)
+            {
+                TempData["PostError"] = defaults.Warning;
+
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            if (defaults.Warning != null)
+            {
+                TempData["LineWarning"] = defaults.Warning;
+            }
+
+            // A cost typed into the form is the user's; only an empty one is filled in.
+            directUnitCost ??= defaults.Price;
+
+            var vatPercent = defaults.VAT_Percent ?? 0m;
 
             var amount = quantity.HasValue && directUnitCost.HasValue ? quantity * directUnitCost : null;
 
@@ -1062,16 +1112,17 @@ namespace CARDIS.Controllers
                 Line_No = lastLineNo + 10000,
                 Type = type,
                 No_ = resolvedNo,
-                Description = string.IsNullOrWhiteSpace(description) ? resolvedDescription : description,
-                Location_Code = locationCode,
-                Product_Group_Code = string.IsNullOrWhiteSpace(productGroupCode) ? resolvedProductGroupCode : productGroupCode,
-                VAT_Prod_Posting_Group = vatGroupCode,
-                Unit_of_Measure = resolvedUnitOfMeasure,
+                Description = string.IsNullOrWhiteSpace(description) ? defaults.Description : description,
+                Description_2 = defaults.Description_2,
+                Location_Code = string.IsNullOrWhiteSpace(locationCode) ? defaults.Location_Code : locationCode,
+                Product_Group_Code = string.IsNullOrWhiteSpace(productGroupCode) ? defaults.Product_Group_Code : productGroupCode,
+                VAT_Prod_Posting_Group = defaults.VAT_Prod_Posting_Group,
+                Unit_of_Measure = defaults.Unit_of_Measure,
                 Quantity = quantity,
                 Direct_Unit_Cost = directUnitCost,
                 Expected_Receipt_Date = header.Expected_Receipt_Date,
                 Amount = amount,
-                VAT_Percent = vatPercent,
+                VAT_Percent = defaults.VAT_Percent,
                 Amount_Including_VAT = amount.HasValue ? amount * (1 + vatPercent / 100m) : null
             });
 
@@ -1120,6 +1171,32 @@ namespace CARDIS.Controllers
         // Each of these header fields is a type-ahead over a lookup table, so the posted
         // value is checked and normalised to the code as that table spells it; an unknown one
         // lands in ModelState and the card comes back with the error next to the field.
+        /// <summary>
+        /// Whether the vendor on this document may still be changed. Lines were priced and
+        /// taxed under the vendor's groups, so once there are any, swapping the vendor
+        /// underneath them would leave the lines disagreeing with the header.
+        /// </summary>
+        private async Task<string?> VendorChangeRefusalAsync(PurchaseHeader existing, PurchaseHeaderCardViewModel vm)
+        {
+            if (string.Equals(existing.Buy_from_Vendor_No, vm.Buy_from_Vendor_No, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(vm.Buy_from_Vendor_No)
+                && await _defaults.ForVendorAsync(vm.Buy_from_Vendor_No) == null)
+            {
+                return $"Dodavatel '{vm.Buy_from_Vendor_No}' neexistuje nebo je blokovaný.";
+            }
+
+            var hasLines = await _context.PurchaseLines
+                .AnyAsync(l => l.Document_Type == existing.Document_Type && l.Document_No == existing.No_);
+
+            return hasLines
+                ? "Doklad už má řádky - dodavatele nelze změnit. Smažte řádky, nebo založte nový doklad."
+                : null;
+        }
+
         private async Task ValidateLookupFieldsAsync(PurchaseHeaderCardViewModel vm)
         {
             vm.Buy_from_Vendor_No = await this.ResolveOrInvalidAsync(vm.Buy_from_Vendor_No, nameof(vm.Buy_from_Vendor_No), "Vendor");
@@ -1135,6 +1212,12 @@ namespace CARDIS.Controllers
             vm.General_Group_Code = await this.ResolveOrInvalidAsync(vm.General_Group_Code, nameof(vm.General_Group_Code), "GeneralGroup");
 
             vm.VAT_Group_Code = await this.ResolveOrInvalidAsync(vm.VAT_Group_Code, nameof(vm.VAT_Group_Code), "VatGroup");
+
+            vm.Vendor_Posting_Group = await this.ResolveOrInvalidAsync(
+                vm.Vendor_Posting_Group, nameof(vm.Vendor_Posting_Group), "VendorPostingGroup");
+
+            vm.Purch_Order_Type = await this.ResolveOrInvalidAsync(
+                vm.Purch_Order_Type, nameof(vm.Purch_Order_Type), "PurchOrderType");
         }
 
         // Looks the typed No. up in the lookup table that belongs to the line's Type and

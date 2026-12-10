@@ -102,6 +102,7 @@ namespace CARDIS.Controllers
 
                 CustomerPostingGroup = customer.CustomerPostingGroup,
                 CustomerPriceGroup = customer.CustomerPriceGroup,
+                ItemSalesPriceGroup = customer.ItemSalesPriceGroup,
                 GeneralGroupCode = customer.GeneralGroupCode,
                 VATGroupCode = customer.VATGroupCode,
                 PaymentTermsCode = customer.PaymentTermsCode,
@@ -156,6 +157,7 @@ namespace CARDIS.Controllers
 
             customer.CustomerPostingGroup = vm.CustomerPostingGroup;
             customer.CustomerPriceGroup = vm.CustomerPriceGroup;
+            customer.ItemSalesPriceGroup = vm.ItemSalesPriceGroup;
             customer.GeneralGroupCode = vm.GeneralGroupCode;
             customer.VATGroupCode = vm.VATGroupCode;
             customer.PaymentTermsCode = vm.PaymentTermsCode;
@@ -213,6 +215,9 @@ namespace CARDIS.Controllers
             vm.GeneralGroupCode = await this.ResolveOrInvalidAsync(vm.GeneralGroupCode, nameof(vm.GeneralGroupCode), "GeneralGroup");
 
             vm.VATGroupCode = await this.ResolveOrInvalidAsync(vm.VATGroupCode, nameof(vm.VATGroupCode), "VatGroup");
+
+            vm.ItemSalesPriceGroup = await this.ResolveOrInvalidAsync(
+                vm.ItemSalesPriceGroup, nameof(vm.ItemSalesPriceGroup), "ItemSalesPriceGroup");
         }
 
         private async Task EnsurePostCodeExistsAsync(string? code, string? city, string? countryCode)

@@ -1,0 +1,84 @@
+@model CARDIS.ViewModels.ItemListViewModel
+
+@{
+    ViewData["Title"] = "Zboží";
+    var makes = (List<string>)ViewBag.Makes;
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="mb-0">Zboží</h1>
+    <a class="btn btn-success" asp-action="New">Nové zboží</a>
+</div>
+
+<form method="get" class="row g-2 align-items-end mb-3">
+    <div class="col-md-3">
+        <label class="form-label">Značka</label>
+        <select name="make" class="form-select form-select-sm">
+            <option value="">(všechny)</option>
+            @foreach (var make in makes)
+            {
+                <option value="@make" selected="@(make == Model.Make)">@make</option>
+            }
+        </select>
+    </div>
+
+    <div class="col-md-5">
+        <label class="form-label">Hledat</label>
+        <input name="search" value="@Model.Search" placeholder="Číslo nebo popis" class="form-control form-control-sm" />
+    </div>
+
+    <div class="col-md-2">
+        <button type="submit" class="btn btn-sm btn-primary w-100">Hledat</button>
+    </div>
+</form>
+
+<table class="table table-striped table-sm align-middle">
+    <thead>
+        <tr>
+            <th>Číslo</th>
+            <th>Popis</th>
+            <th>Značka</th>
+            <th>Skupina</th>
+            <th>MJ</th>
+            <th class="text-end">Prodejní</th>
+            <th class="text-end">Nákladová</th>
+            <th class="text-end">Ceníková</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var row in Model.Rows)
+        {
+            <tr class="@(row.Blocked == true ? "text-muted" : "")">
+                <td><a asp-action="Card" asp-route-code="@row.Code">@row.Code</a></td>
+                <td>@row.Description</td>
+                <td>@row.Make_Code</td>
+                <td>@row.Item_Group</td>
+                <td>@row.Base_Unit_of_Measure</td>
+                <td class="text-end">@(row.Unit_Price?.ToString("N2"))</td>
+                <td class="text-end">@(row.Unit_Cost?.ToString("N2"))</td>
+                <td class="text-end">@(row.List_Price?.ToString("N2"))</td>
+                <td>@(row.Blocked == true ? "blokováno" : "")</td>
+            </tr>
+        }
+
+        @if (Model.Rows.Count == 0)
+        {
+            <tr><td colspan="9" class="text-muted">Nic nenalezeno.</td></tr>
+        }
+    </tbody>
+</table>
+
+<div class="d-flex gap-2">
+    @if (Model.Page > 1)
+    {
+        <a class="btn btn-sm btn-outline-secondary"
+           asp-action="Index" asp-route-make="@Model.Make" asp-route-search="@Model.Search" asp-route-page="@(Model.Page - 1)">Předchozí</a>
+    }
+
+    @if (Model.HasNextPage)
+    {
+        <a class="btn btn-sm btn-outline-secondary"
+           asp-action="Index" asp-route-make="@Model.Make" asp-route-search="@Model.Search" asp-route-page="@(Model.Page + 1)">Další</a>
+    }
+</div>

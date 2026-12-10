@@ -83,6 +83,11 @@ namespace CARDIS.Data
         public DbSet<ItemMasterPrice> ItemMasterPrices { get; set; }
         public DbSet<ItemPriceCategory> ItemPriceCategories { get; set; }
         public DbSet<UnitOfMeasure> UnitsOfMeasure { get; set; }
+        public DbSet<ItemGroup> ItemGroups { get; set; }
+        public DbSet<ItemFilePriceCalc> ItemFilePriceCalcs { get; set; }
+        public DbSet<ItemSalesPriceCalc> ItemSalesPriceCalcs { get; set; }
+        public DbSet<ItemSalesPriceGroup> ItemSalesPriceGroups { get; set; }
+        public DbSet<PurchOrderType> PurchOrderTypes { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -902,6 +907,24 @@ namespace CARDIS.Data
 
             modelBuilder.Entity<ItemMasterPrice>()
                 .HasKey(p => new { p.Make_Code, p.Item_No, p.Item_Price_Category, p.Valid_From_Date });
+
+            modelBuilder.Entity<ItemGroup>()
+                .HasKey(g => new { g.Make_Code, g.Code });
+
+            // The key is the whole of what selects a rule: the target field, the make, the
+            // group of parts, the price band it starts at and the day it takes effect.
+            modelBuilder.Entity<ItemFilePriceCalc>()
+                .HasKey(c => new
+                {
+                    c.Item_Price_Base, c.Make_Code, c.Item_Group, c.From_Old_Price, c.Valid_From_Date
+                });
+
+            modelBuilder.Entity<ItemSalesPriceCalc>()
+                .HasKey(c => new
+                {
+                    c.Item_Sales_Price_Group, c.Make_Code, c.Purch_Order_Type, c.Item_Group,
+                    c.From_Sales_Price, c.Valid_From_Date, c.Price_Selection
+                });
         }
     }
 }

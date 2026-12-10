@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace CARDIS.Models
@@ -61,6 +61,29 @@ namespace CARDIS.Models
 
         public Location? Location { get; set; }
 
+        /// <summary>
+        /// Which receivables account this document posts to, copied from the customer when
+        /// they were picked. Posting reads it here rather than from the customer card, so a
+        /// customer moved to another group next year does not rewrite what this posted.
+        /// </summary>
+        [StringLength(20)]
+        public string? Customer_Posting_Group { get; set; }
+
+        [StringLength(20)]
+        public string? Salesperson_Code { get; set; }
+
+        /// <summary>The sell-to address as it stood when the document was written.</summary>
+        public int? Sell_to_Address_ID { get; set; }
+
+        /// <summary>Who is invoiced. Ordinarily the same as sell-to.</summary>
+        [StringLength(20)]
+        public string? Bill_to_Customer_No { get; set; }
+
+        [StringLength(100)]
+        public string? Bill_to_Customer_Name { get; set; }
+
+        public int? Bill_to_Address_ID { get; set; }
+
         public decimal? Amount { get; set; }
         public decimal? Amount_Including_VAT { get; set; }
 
@@ -70,5 +93,13 @@ namespace CARDIS.Models
         /// <summary>The branch the document belongs to - the code, e.g. PRAHA.</summary>
         [StringLength(10)]
         public string? Branch_ID { get; set; }
+
+        /// <summary>
+        /// Why the document exists - stock replenishment, a rush order. A price rule may
+        /// read it, so the document keeps the type it was priced under.
+        /// </summary>
+        [StringLength(10)]
+        public string? Purch_Order_Type { get; set; }
     }
 }
+

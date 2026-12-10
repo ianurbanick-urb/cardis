@@ -1,4 +1,4 @@
-using CARDIS.Data;
+﻿using CARDIS.Data;
 using CARDIS.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -89,17 +89,26 @@ namespace CARDIS.Services
 
             string? receivablesAccount = null;
 
-            if (!string.IsNullOrWhiteSpace(header.Customer_No))
+            // The document's own posting group first: it was copied from the customer when
+            // they were picked, and a customer moved to another group since then must not
+            // change where this invoice posts. Documents written before that column existed
+            // have it empty, so they still read the customer's current group.
+            var postingGroupCode = header.Customer_Posting_Group;
+
+            if (string.IsNullOrWhiteSpace(postingGroupCode) && !string.IsNullOrWhiteSpace(header.Customer_No))
             {
-                var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerNo == header.Customer_No);
+                postingGroupCode = await _context.Customers
+                    .Where(c => c.CustomerNo == header.Customer_No)
+                    .Select(c => c.CustomerPostingGroup)
+                    .FirstOrDefaultAsync();
+            }
 
-                if (!string.IsNullOrWhiteSpace(customer?.CustomerPostingGroup))
-                {
-                    var custPostingGroup = await _context.CustomerPostingGroups
-                        .FirstOrDefaultAsync(g => g.Code == customer.CustomerPostingGroup);
+            if (!string.IsNullOrWhiteSpace(postingGroupCode))
+            {
+                var custPostingGroup = await _context.CustomerPostingGroups
+                    .FirstOrDefaultAsync(g => g.Code == postingGroupCode);
 
-                    receivablesAccount = custPostingGroup?.Receivables_Account;
-                }
+                receivablesAccount = custPostingGroup?.Receivables_Account;
             }
 
             if (string.IsNullOrWhiteSpace(receivablesAccount))
@@ -388,6 +397,11 @@ namespace CARDIS.Services
                     Document_Date = header.Document_Date,
                     Due_Date = header.Due_Date,
                     Customer_No = header.Customer_No,
+                    Customer_Posting_Group = postingGroupCode,
+                    Purch_Order_Type = header.Purch_Order_Type,
+                    Salesperson_Code = header.Salesperson_Code,
+                    Bill_to_Customer_No = header.Bill_to_Customer_No ?? header.Customer_No,
+                    Bill_to_Customer_Name = header.Bill_to_Customer_Name ?? header.Sell_to_Customer_Name,
                     General_Group_Code = header.General_Group_Code,
                     VAT_Group_Code = header.VAT_Group_Code,
                     Currency_Code = header.Currency_Code,
@@ -411,6 +425,7 @@ namespace CARDIS.Services
                         Quantity = line.Quantity,
                         Unit_Price = line.Unit_Price,
                         Product_Group_Code = line.Product_Group_Code,
+                        VAT_Prod_Posting_Group = line.VAT_Prod_Posting_Group,
                         Line_Amount = line.Line_Amount,
                         VAT_Percent = line.VAT_Percent,
                         Amount_Including_VAT = line.Amount_Including_VAT

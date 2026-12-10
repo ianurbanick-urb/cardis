@@ -1,4 +1,4 @@
-using CARDIS.Data;
+﻿using CARDIS.Data;
 using CARDIS.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -84,22 +84,34 @@ namespace CARDIS.Services
                 return new PostingResult(false, "Doklad nemá vyplněného Buy-from/Pay-to Vendor.");
             }
 
-            var vendor = await _context.Vendors.FirstOrDefaultAsync(v => v.No_ == vendorNo);
+            // The document's own posting group first: it was copied from the vendor when
+            // they were picked, so a vendor regrouped since then does not move where this
+            // invoice posts. Documents written before that column existed have it empty and
+            // still read the vendor's current group.
+            var postingGroupCode = header.Vendor_Posting_Group;
 
-            if (string.IsNullOrWhiteSpace(vendor?.VendorPostingGroup))
+            if (string.IsNullOrWhiteSpace(postingGroupCode))
+            {
+                postingGroupCode = await _context.Vendors
+                    .Where(v => v.No_ == vendorNo)
+                    .Select(v => v.VendorPostingGroup)
+                    .FirstOrDefaultAsync();
+            }
+
+            if (string.IsNullOrWhiteSpace(postingGroupCode))
             {
                 return new PostingResult(false, $"Dodavatel '{vendorNo}' nemá nastavenou Vendor Posting Group.");
             }
 
             var vendorPostingGroup = await _context.VendorPostingGroups
-                .FirstOrDefaultAsync(g => g.Code == vendor.VendorPostingGroup);
+                .FirstOrDefaultAsync(g => g.Code == postingGroupCode);
 
             var payablesAccount = vendorPostingGroup?.Payables_Account;
 
             if (string.IsNullOrWhiteSpace(payablesAccount))
             {
                 return new PostingResult(false,
-                    $"Vendor Posting Group '{vendor.VendorPostingGroup}' nemá vyplněný Payables Account.");
+                    $"Vendor Posting Group '{postingGroupCode}' nemá vyplněný Payables Account.");
             }
 
             var postingDate = header.Posting_Date ?? DateOnly.FromDateTime(DateTime.Today);
@@ -339,6 +351,8 @@ namespace CARDIS.Services
                     Document_Type = header.Document_Type,
                     Buy_from_Vendor_No = header.Buy_from_Vendor_No,
                     Pay_to_Vendor_No = header.Pay_to_Vendor_No,
+                    Vendor_Posting_Group = postingGroupCode,
+                    Purch_Order_Type = header.Purch_Order_Type,
                     Posting_Date = header.Posting_Date,
                     Document_Date = header.Document_Date,
                     Due_Date = header.Due_Date,

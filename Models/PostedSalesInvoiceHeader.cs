@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace CARDIS.Models
@@ -19,6 +19,19 @@ namespace CARDIS.Models
 
         [StringLength(20)]
         public string? Customer_No { get; set; }
+
+        /// <summary>Carried over from the document, not re-read from the customer card.</summary>
+        [StringLength(20)]
+        public string? Customer_Posting_Group { get; set; }
+
+        [StringLength(20)]
+        public string? Salesperson_Code { get; set; }
+
+        [StringLength(20)]
+        public string? Bill_to_Customer_No { get; set; }
+
+        [StringLength(100)]
+        public string? Bill_to_Customer_Name { get; set; }
 
         [StringLength(10)]
         public string? General_Group_Code { get; set; }
@@ -48,5 +61,13 @@ namespace CARDIS.Models
         /// <summary>The location the document was made at; the number series follows it.</summary>
         [StringLength(40)]
         public string? Location_Code { get; set; }
+
+        /// <summary>
+        /// Why the document exists - stock replenishment, a rush order. A price rule may
+        /// read it, so the document keeps the type it was priced under.
+        /// </summary>
+        [StringLength(10)]
+        public string? Purch_Order_Type { get; set; }
     }
 }
+

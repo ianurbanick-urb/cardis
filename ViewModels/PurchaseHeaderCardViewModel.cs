@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace CARDIS.ViewModels
 {
@@ -27,6 +27,12 @@ namespace CARDIS.ViewModels
         public string? Currency_Code { get; set; }
         public string? Payment_Terms_Code { get; set; }
         public string? Payment_Method_Code { get; set; }
+
+        /// <summary>Copied from the vendor when they are picked; posting reads it here.</summary>
+        public string? Vendor_Posting_Group { get; set; }
+
+        /// <summary>Why the document exists; a price rule may charge the types differently.</summary>
+        public string? Purch_Order_Type { get; set; }
         /// <summary>Where the document belongs; shown on the card, never edited there.</summary>
         [StringLength(10)]
         public string? Branch_ID { get; set; }

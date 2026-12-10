@@ -15,14 +15,16 @@ namespace CARDIS.Controllers
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
         private readonly ICurrentUserService _currentUser;
+        private readonly IDocumentDefaultsService _defaults;
 
         public VehiclePurchaseController(
             CardisDbContext context, NumberSeriesService numberSeriesService,
-            ICurrentUserService currentUser)
+            ICurrentUserService currentUser, IDocumentDefaultsService defaults)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
             _currentUser = currentUser;
+            _defaults = defaults;
         }
 
         public async Task<IActionResult> New()
@@ -55,34 +57,29 @@ namespace CARDIS.Controllers
                 return View(vm);
             }
 
-            var vendor = await _context.Vendors.FirstOrDefaultAsync(v => v.No_ == vm.Vendor_No);
-            var model = await _context.VehicleModels.FirstOrDefaultAsync(m => m.Code == vm.Model_Code);
-
-            var vatPercent = 0m;
-
-            if (!string.IsNullOrWhiteSpace(vendor?.GeneralGroupCode) && !string.IsNullOrWhiteSpace(model?.VAT_Group))
-            {
-                var vatSetup = await _context.VATPostingSetups.FirstOrDefaultAsync(v =>
-                    v.Tax_Territory_Code == vendor.GeneralGroupCode && v.Product_VAT_Group_Code == model.VAT_Group);
-
-                vatPercent = vatSetup?.VAT_Percent ?? 0m;
-            }
-
-            var amount = vm.Direct_Unit_Cost;
-            var amountIncludingVat = amount.HasValue ? amount * (1 + vatPercent / 100m) : null;
-
+            // The same inheritance every other purchase document goes through, rather
+            // than a second copy of the rules that would drift from it.
             var header = new PurchaseHeader
             {
                 Document_Type = "Order",
                 No_ = no,
                 Buy_from_Vendor_No = vm.Vendor_No,
-                Pay_to_Vendor_No = vm.Vendor_No,
                 Posting_Date = vm.Posting_Date,
-                General_Group_Code = vendor?.GeneralGroupCode,
-                Status = "Draft",
-                Amount = amount,
-                Amount_Including_VAT = amountIncludingVat
+                Document_Date = vm.Posting_Date,
+                Status = "Draft"
             };
+
+            await _defaults.ApplyToPurchaseHeaderAsync(header, overwrite: true);
+
+            var lineDefaults = await _defaults.ForLineAsync(
+                "Model", vm.Model_Code, header.General_Group_Code, header.Location_Code);
+
+            var vatPercent = lineDefaults.VAT_Percent ?? 0m;
+            var amount = vm.Direct_Unit_Cost;
+            var amountIncludingVat = amount.HasValue ? amount * (1 + vatPercent / 100m) : null;
+
+            header.Amount = amount;
+            header.Amount_Including_VAT = amountIncludingVat;
 
             _context.PurchaseHeaders.Add(header);
 
@@ -94,11 +91,13 @@ namespace CARDIS.Controllers
                 Type = "Model",
                 No_ = vm.Model_Code,
                 VIN = vm.VIN,
-                Description = model?.Description,
-                Product_Group_Code = model?.Product_Group,
+                Description = lineDefaults.Description,
+                Description_2 = lineDefaults.Description_2,
+                Product_Group_Code = lineDefaults.Product_Group_Code,
+                VAT_Prod_Posting_Group = lineDefaults.VAT_Prod_Posting_Group,
                 Quantity = 1,
                 Direct_Unit_Cost = vm.Direct_Unit_Cost,
-                VAT_Percent = vatPercent,
+                VAT_Percent = lineDefaults.VAT_Percent,
                 Amount = amount,
                 Amount_Including_VAT = amountIncludingVat
             });

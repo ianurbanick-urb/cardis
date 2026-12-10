@@ -23,16 +23,19 @@ namespace CARDIS.Controllers
         private readonly SalesInvoicePostingService _postingService;
         private readonly SalesShipmentPostingService _shipmentPostingService;
         private readonly ICurrentUserService _currentUser;
+        private readonly IDocumentDefaultsService _defaults;
 
         public SalesInvoiceHeadersController(
             CardisDbContext context, NumberSeriesService numberSeriesService, SalesInvoicePostingService postingService,
-            SalesShipmentPostingService shipmentPostingService, ICurrentUserService currentUser)
+            SalesShipmentPostingService shipmentPostingService, ICurrentUserService currentUser,
+            IDocumentDefaultsService defaults)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
             _postingService = postingService;
             _shipmentPostingService = shipmentPostingService;
             _currentUser = currentUser;
+            _defaults = defaults;
         }
 
         private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
@@ -209,12 +212,19 @@ namespace CARDIS.Controllers
                 Currency_Code = header.Currency_Code,
                 Payment_Terms_Code = header.Payment_Terms_Code,
                 Payment_Method_Code = header.Payment_Method_Code,
+                Customer_Posting_Group = header.Customer_Posting_Group,
+                Salesperson_Code = header.Salesperson_Code,
+                Purch_Order_Type = header.Purch_Order_Type,
                 Branch_ID = header.Branch_ID,
                 Location_Code = header.Location_Code,
                 Amount = header.Amount,
                 Amount_Including_VAT = header.Amount_Including_VAT,
                 Status = header.Status
             };
+
+            // Handed to the card so the pricing query can say who is buying; the header
+            // has no price band of its own, it is the customer's.
+            ViewBag.SalesPriceGroup = await SalesPriceGroupAsync(header);
 
             if (header.Document_Type == "Order" && header.Status == "Converted")
             {
@@ -286,15 +296,32 @@ namespace CARDIS.Controllers
                 return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.Document_No });
             }
 
-            ApplyHeaderEdits(existing, vm);
+            var refusal = await CustomerChangeRefusalAsync(existing, vm);
+
+            if (refusal != null)
+            {
+                ModelState.AddModelError(nameof(vm.Customer_No), refusal);
+
+                return View(vm);
+            }
+
+            await ApplyHeaderEditsAsync(existing, vm);
 
             await _context.SaveChangesAsync();
 
             return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.Document_No });
         }
 
-        private static void ApplyHeaderEdits(SalesInvoiceHeader existing, SalesInvoiceHeaderCardViewModel vm)
+        /// <summary>
+        /// Copies the card's fields onto the document and then lets the customer fill what
+        /// is still blank. The browser normally filled those the moment the customer was
+        /// picked; doing it again here is what makes a document written without JavaScript
+        /// - an import, a direct post - come out the same.
+        /// </summary>
+        private async Task ApplyHeaderEditsAsync(SalesInvoiceHeader existing, SalesInvoiceHeaderCardViewModel vm)
         {
+            var customerChanged = !string.Equals(existing.Customer_No, vm.Customer_No, StringComparison.OrdinalIgnoreCase);
+
             existing.Posting_Date = vm.Posting_Date;
             existing.Document_Date = vm.Document_Date;
             existing.Due_Date = vm.Due_Date;
@@ -303,12 +330,64 @@ namespace CARDIS.Controllers
             existing.Sell_to_Customer_Name = vm.Sell_to_Customer_Name;
             existing.General_Group_Code = vm.General_Group_Code;
             existing.VAT_Group_Code = vm.VAT_Group_Code;
+            existing.Customer_Posting_Group = vm.Customer_Posting_Group;
+            existing.Salesperson_Code = vm.Salesperson_Code;
+            existing.Purch_Order_Type = vm.Purch_Order_Type;
             existing.Currency_Code = vm.Currency_Code;
             existing.Payment_Terms_Code = vm.Payment_Terms_Code;
             existing.Payment_Method_Code = vm.Payment_Method_Code;
             // Location_Code is deliberately not copied: the location is decided when the
             // document is created, because the number it was given came from it.
             existing.Status = vm.Status ?? existing.Status;
+
+            // A new customer brings their own terms wholesale; otherwise only the gaps are
+            // filled, so a value someone typed over is never pulled back.
+            await _defaults.ApplyToSalesHeaderAsync(existing, overwrite: customerChanged);
+        }
+
+        /// <summary>
+        /// Whether the customer on this document may still be changed. Once the document
+        /// has lines, they were priced and taxed under the customer's groups, so swapping
+        /// the customer underneath them would leave the lines saying something the header
+        /// no longer agrees with.
+        /// </summary>
+        /// <summary>
+        /// The price band the document is priced in: the customer's, because the header
+        /// does not carry one of its own.
+        /// </summary>
+        private async Task<string?> SalesPriceGroupAsync(SalesInvoiceHeader header)
+        {
+            if (string.IsNullOrWhiteSpace(header.Customer_No))
+            {
+                return null;
+            }
+
+            return await _context.Customers
+                .Where(c => c.CustomerNo == header.Customer_No)
+                .Select(c => c.ItemSalesPriceGroup)
+                .FirstOrDefaultAsync();
+        }
+
+        private async Task<string?> CustomerChangeRefusalAsync(
+            SalesInvoiceHeader existing, SalesInvoiceHeaderCardViewModel vm)
+        {
+            if (string.Equals(existing.Customer_No, vm.Customer_No, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(vm.Customer_No)
+                && await _defaults.ForCustomerAsync(vm.Customer_No) == null)
+            {
+                return $"Zákazník '{vm.Customer_No}' neexistuje nebo je blokovaný.";
+            }
+
+            var hasLines = await _context.SalesInvoiceLines
+                .AnyAsync(l => l.Document_Type == existing.Document_Type && l.Document_No == existing.Document_No);
+
+            return hasLines
+                ? "Doklad už má řádky - zákazníka nelze změnit. Smažte řádky, nebo založte nový doklad."
+                : null;
         }
 
         /// <summary>
@@ -352,13 +431,26 @@ namespace CARDIS.Controllers
                 return BadRequest(new { saved = false, message = "Chyba při ukládání", errors });
             }
 
-            ApplyHeaderEdits(existing, vm);
+            var refusal = await CustomerChangeRefusalAsync(existing, vm);
+
+            if (refusal != null)
+            {
+                return BadRequest(new
+                {
+                    saved = false,
+                    message = refusal,
+                    errors = new Dictionary<string, string> { ["Customer_No"] = refusal }
+                });
+            }
+
+            await ApplyHeaderEditsAsync(existing, vm);
 
             await _context.SaveChangesAsync();
 
             // What the server owns goes back to the card: the totals computed from the lines,
-            // and the lookup codes as they were normalized (a code typed in the wrong case or
-            // picked by description snaps back to the stored one).
+            // the lookup codes as they were normalized (a code typed in the wrong case or
+            // picked by description snaps back to the stored one), and anything the customer
+            // filled in - so a card whose JavaScript did not fire still catches up on save.
             return Json(new
             {
                 saved = true,
@@ -367,10 +459,15 @@ namespace CARDIS.Controllers
                     ["Amount"] = existing.Amount?.ToString(),
                     ["Amount_Including_VAT"] = existing.Amount_Including_VAT?.ToString(),
                     ["Customer_No"] = existing.Customer_No,
+                    ["Sell_to_Customer_Name"] = existing.Sell_to_Customer_Name,
                     ["General_Group_Code"] = existing.General_Group_Code,
                     ["VAT_Group_Code"] = existing.VAT_Group_Code,
+                    ["Customer_Posting_Group"] = existing.Customer_Posting_Group,
+                    ["Salesperson_Code"] = existing.Salesperson_Code,
+                    ["Currency_Code"] = existing.Currency_Code,
                     ["Payment_Terms_Code"] = existing.Payment_Terms_Code,
                     ["Payment_Method_Code"] = existing.Payment_Method_Code,
+                    ["Due_Date"] = existing.Due_Date?.ToString("yyyy-MM-dd"),
                     ["Location_Code"] = existing.Location_Code,
                     ["Status"] = existing.Status
                 }
@@ -569,10 +666,37 @@ namespace CARDIS.Controllers
                 .Select(l => (int?)l.Line_No)
                 .MaxAsync() ?? 0;
 
-            var (resolvedDescription, resolvedProductGroupCode, vatGroupCode, resolvedUnitOfMeasure) = await ResolveLineMasterDataAsync(type, resolvedNo);
+            // The same values the card filled in when the item was picked. Running them
+            // again here is what makes a line added without JavaScript come out the same.
+            var defaults = await _defaults.ForLineAsync(
+                type, resolvedNo, header.General_Group_Code,
+                string.IsNullOrWhiteSpace(locationCode) ? header.Location_Code : locationCode,
+                new LinePriceContext
+                {
+                    Target = "Unit Price",
+                    Sales_Price_Group = await SalesPriceGroupAsync(header),
+                    Purch_Order_Type = header.Purch_Order_Type,
+                    Document_Date = header.Document_Date
+                });
 
-            var vatPercent = await ResolveVatPercentAsync(header.General_Group_Code, vatGroupCode);
+            // A blocked part may not be sold or bought, and the refusal belongs here too:
+            // the lookup hides it, but a direct post does not go through the lookup.
+            if (defaults.Rejected)
+            {
+                TempData["PostError"] = defaults.Warning;
 
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            if (defaults.Warning != null)
+            {
+                TempData["LineWarning"] = defaults.Warning;
+            }
+
+            // A price typed into the form is the user's; only an empty one is filled in.
+            unitPrice ??= defaults.Price;
+
+            var vatPercent = defaults.VAT_Percent ?? 0m;
             var lineAmount = quantity.HasValue && unitPrice.HasValue ? quantity * unitPrice : null;
 
             _context.SalesInvoiceLines.Add(new SalesInvoiceLine
@@ -582,14 +706,16 @@ namespace CARDIS.Controllers
                 Line_No = lastLineNo + 10000,
                 Type = type,
                 No_ = resolvedNo,
-                Location_Code = locationCode,
-                Description = string.IsNullOrWhiteSpace(description) ? resolvedDescription : description,
-                Product_Group_Code = string.IsNullOrWhiteSpace(productGroupCode) ? resolvedProductGroupCode : productGroupCode,
-                Unit_of_Measure = resolvedUnitOfMeasure,
+                Location_Code = string.IsNullOrWhiteSpace(locationCode) ? defaults.Location_Code : locationCode,
+                Description = string.IsNullOrWhiteSpace(description) ? defaults.Description : description,
+                Description_2 = defaults.Description_2,
+                Product_Group_Code = string.IsNullOrWhiteSpace(productGroupCode) ? defaults.Product_Group_Code : productGroupCode,
+                VAT_Prod_Posting_Group = defaults.VAT_Prod_Posting_Group,
+                Unit_of_Measure = defaults.Unit_of_Measure,
                 Quantity = quantity,
                 Unit_Price = unitPrice,
                 Line_Amount = lineAmount,
-                VAT_Percent = vatPercent,
+                VAT_Percent = defaults.VAT_Percent,
                 Amount_Including_VAT = lineAmount.HasValue ? lineAmount * (1 + vatPercent / 100m) : null
             });
 
@@ -642,6 +768,15 @@ namespace CARDIS.Controllers
             vm.General_Group_Code = await this.ResolveOrInvalidAsync(vm.General_Group_Code, nameof(vm.General_Group_Code), "GeneralGroup");
 
             vm.VAT_Group_Code = await this.ResolveOrInvalidAsync(vm.VAT_Group_Code, nameof(vm.VAT_Group_Code), "VatGroup");
+
+            vm.Customer_Posting_Group = await this.ResolveOrInvalidAsync(
+                vm.Customer_Posting_Group, nameof(vm.Customer_Posting_Group), "CustomerPostingGroup");
+
+            vm.Salesperson_Code = await this.ResolveOrInvalidAsync(
+                vm.Salesperson_Code, nameof(vm.Salesperson_Code), "Salesperson");
+
+            vm.Purch_Order_Type = await this.ResolveOrInvalidAsync(
+                vm.Purch_Order_Type, nameof(vm.Purch_Order_Type), "PurchOrderType");
         }
 
         // Looks the typed No. up in the lookup table that belongs to the line's Type and

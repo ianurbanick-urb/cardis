@@ -25,7 +25,14 @@
     <div class="alert alert-danger">@postError</div>
 }
 
-<form asp-controller="PurchaseHeaders" asp-action="Card" method="post">
+@* A line whose VAT rate had no setup row is still added - it just says so, because an
+   empty rate on a line nobody noticed is worse than a line that explains itself. *@
+@if (TempData["LineWarning"] is string lineWarning)
+{
+    <div class="alert alert-warning">@lineWarning</div>
+}
+
+<form asp-controller="PurchaseHeaders" asp-action="Card" method="post" data-document-header>
 
     <input type="hidden" asp-for="OriginalDocumentType" />
     <input type="hidden" asp-for="OriginalNo" />
@@ -112,7 +119,8 @@
             <div class="row mb-3">
                 <div class="col-md-4">
                     <label class="form-label">Buy-from Vendor</label>
-                    <lookup asp-for="Buy_from_Vendor_No" entity="Vendor" description-target="#Buy_from_Vendor_Name" />
+                    <lookup asp-for="Buy_from_Vendor_No" entity="Vendor" description-target="#Buy_from_Vendor_Name"
+                            data-defaults="vendor" />
                     <span asp-validation-for="Buy_from_Vendor_No" class="text-danger"></span>
                 </div>
 
@@ -173,6 +181,17 @@
                     <label class="form-label">VAT Group</label>
                     <lookup asp-for="VAT_Group_Code" entity="VatGroup" />
                     <span asp-validation-for="VAT_Group_Code" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Vendor Posting Group</label>
+                    <lookup asp-for="Vendor_Posting_Group" entity="VendorPostingGroup" />
+                    <span asp-validation-for="Vendor_Posting_Group" class="text-danger"></span>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Typ objednávky</label>
+                    <lookup asp-for="Purch_Order_Type" entity="PurchOrderType" />
+                    <span asp-validation-for="Purch_Order_Type" class="text-danger"></span>
                 </div>
             </div>
 
@@ -363,7 +382,12 @@
                 {
                 <tr>
                     <td colspan="17">
-                        <form asp-controller="PurchaseHeaders" asp-action="AddLine" method="post" class="d-flex gap-2 flex-wrap align-items-center">
+                        <form asp-controller="PurchaseHeaders" asp-action="AddLine" method="post"
+                              class="d-flex gap-2 flex-wrap align-items-center"
+                              data-general-group="@Model.General_Group_Code"
+                              data-location="@Model.Location_Code"
+                              data-price-target="Unit Cost"
+                              data-price-field="directUnitCost">
                             <input type="hidden" name="documentType" value="@Model.Document_Type" />
                             <input type="hidden" name="no" value="@Model.No_" />
 
@@ -377,13 +401,13 @@
                             <input id="lineNoPlaceholder" placeholder="No." class="form-control form-control-sm" style="max-width:160px" disabled />
 
                             <lookup name="itemNo" entity="Item" compact="true" input-class="form-control-sm line-no-input"
-                                    data-type="Item" placeholder="Item No." style="max-width:160px" hidden disabled />
+                                    data-type="Item" data-defaults="line" placeholder="Item No." style="max-width:160px" hidden disabled />
 
                             <lookup name="itemNo" entity="Model" compact="true" input-class="form-control-sm line-no-input"
-                                    data-type="Model" placeholder="Model No." style="max-width:160px" hidden disabled />
+                                    data-type="Model" data-defaults="line" placeholder="Model No." style="max-width:160px" hidden disabled />
 
                             <lookup name="itemNo" entity="Account" compact="true" input-class="form-control-sm line-no-input"
-                                    data-type="Account" placeholder="Account No." style="max-width:160px" hidden disabled />
+                                    data-type="Account" data-defaults="line" placeholder="Account No." style="max-width:160px" hidden disabled />
 
                             <input id="lineDescription" name="description" placeholder="Description" class="form-control form-control-sm" style="max-width:200px" />
 
@@ -395,6 +419,8 @@
                             <input name="directUnitCost" type="number" step="any" placeholder="Direct Unit Cost" class="form-control form-control-sm" style="max-width:130px" />
 
                             <button type="submit" class="btn btn-sm btn-success text-nowrap">Add Line</button>
+
+                            <span class="text-warning small" data-defaults-warning hidden></span>
                         </form>
                         <small class="text-muted">
                             No., Location and Product group suggest from their lookup tables as you type.

@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace CARDIS.Models
@@ -23,7 +23,20 @@ namespace CARDIS.Models
 
         public VatGroup? VatGroup { get; set; }
 
+        /// <summary>What it is sold for, before any customer-specific rule.</summary>
+        public decimal? Unit_Price { get; set; }
+
         public decimal? Unit_Cost { get; set; }
+
+        /// <summary>The manufacturer's recommended retail price.</summary>
+        public decimal? List_Price { get; set; }
+
+        [StringLength(20)]
+        public string? Make_Code { get; set; }
+
+        /// <summary>Which band of the make's parts this one is priced in.</summary>
+        [StringLength(10)]
+        public string? Item_Group { get; set; }
 
         [StringLength(10)]
         public string? Base_Unit_of_Measure { get; set; }

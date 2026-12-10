@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace CARDIS.ViewModels
 {
@@ -21,6 +21,9 @@ namespace CARDIS.ViewModels
 
         public string? CustomerPostingGroup { get; set; }
         public string? CustomerPriceGroup { get; set; }
+
+        /// <summary>Which price band this customer's document lines are priced in.</summary>
+        public string? ItemSalesPriceGroup { get; set; }
         public string? GeneralGroupCode { get; set; }
         public string? VATGroupCode { get; set; }
         public string? PaymentTermsCode { get; set; }

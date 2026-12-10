@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace CARDIS.Models
@@ -48,6 +48,7 @@ namespace CARDIS.Models
             "Prodej",
             "Nákup",
             "Sklad",
+            "Cenotvorba",
             "Vozidla",
             "Systém"
         };

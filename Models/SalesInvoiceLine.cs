@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace CARDIS.Models
@@ -38,6 +38,16 @@ namespace CARDIS.Models
         public string? Product_Group_Code { get; set; }
 
         public ProductGroup? ProductGroup { get; set; }
+
+        /// <summary>
+        /// The VAT group the line was priced under, copied from the item. Only the percent
+        /// was stored before, which left no way to say which setup row produced it.
+        /// </summary>
+        [StringLength(20)]
+        public string? VAT_Prod_Posting_Group { get; set; }
+
+        [StringLength(100)]
+        public string? Description_2 { get; set; }
 
         public decimal? Line_Amount { get; set; }
         public decimal? VAT_Percent { get; set; }

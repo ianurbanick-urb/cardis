@@ -72,11 +72,19 @@
         public const string ItemMasterView = "Master.ItemMaster.View";
         public const string ItemMasterEdit = "Master.ItemMaster.Edit";
 
+        /// <summary>The stock item card, and the two ways its prices get recalculated.</summary>
+        public const string ItemView = "Master.Item.View";
+        public const string ItemEdit = "Master.Item.Edit";
+        public const string PricingRecalcItem = "Pricing.Recalc.Item";
+        public const string PricingRecalcMake = "Pricing.Recalc.Make";
+
         public const string SetupView = "Setup.View";
         public const string SetupGeneralView = "Setup.General.View";
         public const string SetupGeneralEdit = "Setup.General.Edit";
         public const string SetupInventoryView = "Setup.Inventory.View";
         public const string SetupInventoryEdit = "Setup.Inventory.Edit";
+        public const string SetupPricingView = "Setup.Pricing.View";
+        public const string SetupPricingEdit = "Setup.Pricing.Edit";
         public const string SetupVehiclesView = "Setup.Vehicles.View";
         public const string SetupVehiclesEdit = "Setup.Vehicles.Edit";
         public const string SetupSystemView = "Setup.System.View";

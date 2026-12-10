@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace CARDIS.Models
@@ -59,6 +59,13 @@ namespace CARDIS.Models
         [StringLength(50)]
         public string? Status { get; set; }
 
+        /// <summary>
+        /// Which payables account this document posts to, copied from the vendor when they
+        /// were picked - the purchase counterpart of Customer_Posting_Group.
+        /// </summary>
+        [StringLength(20)]
+        public string? Vendor_Posting_Group { get; set; }
+
         [StringLength(20)]
         public string? Order_No { get; set; }
 
@@ -78,5 +85,13 @@ namespace CARDIS.Models
         /// <summary>The branch the document belongs to - the code, e.g. PRAHA.</summary>
         [StringLength(10)]
         public string? Branch_ID { get; set; }
+
+        /// <summary>
+        /// Why the document exists - stock replenishment, a rush order. A price rule may
+        /// read it, so the document keeps the type it was priced under.
+        /// </summary>
+        [StringLength(10)]
+        public string? Purch_Order_Type { get; set; }
     }
 }
+

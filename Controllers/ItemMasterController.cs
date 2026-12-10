@@ -1,4 +1,4 @@
-using CARDIS.Authorization;
+﻿using CARDIS.Authorization;
 using CARDIS.Data;
 using CARDIS.Models;
 using CARDIS.ViewModels;
@@ -472,6 +472,10 @@ namespace CARDIS.Controllers
 
             vm.Alternative_No = await this.ResolveOrInvalidAsync(
                 vm.Alternative_No, nameof(vm.Alternative_No), "ItemMaster", vm.Make_Code);
+
+            // The group belongs to the make, so only that make's groups are accepted.
+            vm.Item_Group = await this.ResolveOrInvalidAsync(
+                vm.Item_Group, nameof(vm.Item_Group), "ItemGroup", vm.Make_Code);
         }
     }
 }
