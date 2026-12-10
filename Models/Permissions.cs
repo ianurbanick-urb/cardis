@@ -1,4 +1,4 @@
-namespace CARDIS.Models
+﻿namespace CARDIS.Models
 {
     /// <summary>
     /// The permission codes the code refers to by name. The catalogue itself lives in the
@@ -68,9 +68,15 @@ namespace CARDIS.Models
 
         public const string InventoryView = "Inventory.View";
 
+        /// <summary>The manufacturer's parts catalogue, the source stock items come from.</summary>
+        public const string ItemMasterView = "Master.ItemMaster.View";
+        public const string ItemMasterEdit = "Master.ItemMaster.Edit";
+
         public const string SetupView = "Setup.View";
         public const string SetupGeneralView = "Setup.General.View";
         public const string SetupGeneralEdit = "Setup.General.Edit";
+        public const string SetupInventoryView = "Setup.Inventory.View";
+        public const string SetupInventoryEdit = "Setup.Inventory.Edit";
         public const string SetupVehiclesView = "Setup.Vehicles.View";
         public const string SetupVehiclesEdit = "Setup.Vehicles.Edit";
         public const string SetupSystemView = "Setup.System.View";

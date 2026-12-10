@@ -1,0 +1,322 @@
+@model CARDIS.ViewModels.ItemMasterCardViewModel
+
+@{
+    ViewData["Title"] = "Master zboží";
+    var isNew = Model.IsNew;
+    var today = DateOnly.FromDateTime(DateTime.Today);
+}
+
+<h1>
+    @if (isNew)
+    {
+        <text>Nový díl</text>
+    }
+    else
+    {
+        <text>@Model.Make_Code @Model.No_</text>
+    }
+</h1>
+
+@if (TempData["PriceError"] is string priceError)
+{
+    <div class="alert alert-danger">@priceError</div>
+}
+
+<form asp-action="Card" method="post">
+
+    <input type="hidden" asp-for="OriginalMakeCode" />
+    <input type="hidden" asp-for="OriginalNo" />
+
+    <div class="card mb-3">
+        <div class="card-header"><strong>Identifikace</strong></div>
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Značka</label>
+                    @if (isNew)
+                    {
+                        <lookup asp-for="Make_Code" entity="Make" />
+                    }
+                    else
+                    {
+                        <input asp-for="Make_Code" class="form-control" readonly />
+                    }
+                    <span asp-validation-for="Make_Code" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Číslo dílu</label>
+                    <input asp-for="No_" class="form-control" readonly="@(!isNew)" />
+                    <span asp-validation-for="No_" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">Popis</label>
+                    <input asp-for="Description" class="form-control" />
+                    <span asp-validation-for="Description" class="text-danger"></span>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-6">
+                    <label class="form-label">Popis 2</label>
+                    <input asp-for="Description_2" class="form-control" />
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">Hledací popis</label>
+                    <input asp-for="Search_Description" class="form-control" />
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-8">
+                    <label class="form-label">Vhodné pro</label>
+                    <input asp-for="Vehicle_Type" class="form-control" />
+                </div>
+
+                <div class="col-md-4 d-flex align-items-end">
+                    <div class="form-check">
+                        <input asp-for="Blocked" class="form-check-input" />
+                        <label asp-for="Blocked" class="form-check-label">Blokováno</label>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header"><strong>Zařazení</strong></div>
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Měrná jednotka</label>
+                    <lookup asp-for="Base_Unit_of_Measure" entity="UnitOfMeasure" />
+                    <span asp-validation-for="Base_Unit_of_Measure" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Skupina výrobce</label>
+                    <input asp-for="Item_Group" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Skupina zboží</label>
+                    <lookup asp-for="Product_Group" entity="ProductGroup" />
+                    <span asp-validation-for="Product_Group" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">DPH skupina</label>
+                    <lookup asp-for="VAT_Group" entity="VatGroup" />
+                    <span asp-validation-for="VAT_Group" class="text-danger"></span>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Dodavatel</label>
+                    <lookup asp-for="Vendor_No" entity="Vendor" />
+                    <span asp-validation-for="Vendor_No" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Nahrazeno číslem</label>
+                    <lookup asp-for="Replaced_No" entity="ItemMaster" filter-from="#Make_Code" />
+                    <span asp-validation-for="Replaced_No" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Alternativní číslo</label>
+                    <lookup asp-for="Alternative_No" entity="ItemMaster" filter-from="#Make_Code" />
+                    <span asp-validation-for="Alternative_No" class="text-danger"></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header"><strong>Rozměry a balení</strong></div>
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label class="form-label">Minimální množství</label>
+                    <input asp-for="Minimum_Quantity" type="number" step="0.01" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Hmotnost</label>
+                    <input asp-for="Weight" type="number" step="0.01" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Hrubá hmotnost</label>
+                    <input asp-for="Gross_Weight" type="number" step="0.01" class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Změněno</label>
+                    <input class="form-control" value="@(Model.Last_Date_Modified?.ToString("d.M.yyyy"))" readonly />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <a class="btn btn-secondary" asp-action="Index" asp-route-make="@Model.Make_Code">Zpět na seznam</a>
+
+    <button type="submit" class="btn btn-primary">Uložit</button>
+
+</form>
+
+@if (!isNew)
+{
+    <div class="card mt-4 mb-3">
+        <div class="card-header"><strong>Aktuální cena k @today.ToString("d.M.yyyy")</strong></div>
+        <div class="card-body">
+            @if (Model.CurrentPrices.Count == 0)
+            {
+                <span class="text-muted">K dnešku není platná žádná cena.</span>
+            }
+            else
+            {
+                <table class="table table-sm mb-0 w-auto">
+                    <thead>
+                        <tr>
+                            <th>Kategorie</th>
+                            <th class="text-end">Cena</th>
+                            <th class="text-end">Za množství</th>
+                            <th class="text-end">Cena za 1</th>
+                            <th>Platí od</th>
+                            <th>Platí do</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var current in Model.CurrentPrices)
+                        {
+                            <tr>
+                                <td>
+                                    <strong>@current.Item_Price_Category</strong>
+                                    <span class="text-muted">@current.Category_Description</span>
+                                </td>
+                                <td class="text-end">@current.Price.ToString("N2")</td>
+                                <td class="text-end">@current.Qty_per_Price_Indication.ToString("N2")</td>
+                                <td class="text-end">@current.UnitPrice.ToString("N2")</td>
+                                <td>@current.Valid_From_Date.ToString("d.M.yyyy")</td>
+                                <td>
+                                    @(current.Valid_To_Date.HasValue
+                                        ? current.Valid_To_Date.Value.ToString("d.M.yyyy")
+                                        : "neomezeno")
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header"><strong>Ceník</strong></div>
+        <div class="card-body p-0">
+            <table class="table table-striped align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Kategorie</th>
+                        <th>Platí od</th>
+                        <th>Platí do</th>
+                        <th>Cena</th>
+                        <th>Za množství</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var price in Model.Prices)
+                    {
+                        <tr class="@(price.IsCurrent ? "table-success" : null)">
+                            <td colspan="6">
+                                <form asp-action="UpdatePrice" method="post"
+                                      class="d-flex gap-2 flex-wrap align-items-center">
+                                    <input type="hidden" name="makeCode" value="@Model.Make_Code" />
+                                    <input type="hidden" name="no" value="@Model.No_" />
+                                    <input type="hidden" name="category" value="@price.Item_Price_Category" />
+                                    <input type="hidden" name="originalValidFrom"
+                                           value="@price.Valid_From_Date.ToString("yyyy-MM-dd")" />
+
+                                    <strong style="min-width:70px">@price.Item_Price_Category</strong>
+
+                                    <input type="date" name="validFrom" class="form-control form-control-sm"
+                                           style="max-width:160px"
+                                           value="@price.Valid_From_Date.ToString("yyyy-MM-dd")" />
+
+                                    <input type="date" name="validTo" class="form-control form-control-sm"
+                                           style="max-width:160px"
+                                           value="@(price.Valid_To_Date?.ToString("yyyy-MM-dd"))" />
+
+                                    <input type="number" step="0.01" name="price" class="form-control form-control-sm"
+                                           style="max-width:120px" value="@price.Price.ToString("0.00")" />
+
+                                    <input type="number" step="0.01" name="qtyPerPrice"
+                                           class="form-control form-control-sm" style="max-width:110px"
+                                           value="@price.Qty_per_Price_Indication.ToString("0.00")" />
+
+                                    <button type="submit" class="btn btn-sm btn-primary">Uložit</button>
+
+                                    @if (price.IsCurrent)
+                                    {
+                                        <span class="badge text-bg-success">platí dnes</span>
+                                    }
+                                </form>
+                            </td>
+                        </tr>
+                        <tr class="@(price.IsCurrent ? "table-success" : null)">
+                            <td colspan="6" class="pt-0">
+                                <form asp-action="DeletePrice" method="post">
+                                    <input type="hidden" name="makeCode" value="@Model.Make_Code" />
+                                    <input type="hidden" name="no" value="@Model.No_" />
+                                    <input type="hidden" name="category" value="@price.Item_Price_Category" />
+                                    <input type="hidden" name="validFrom"
+                                           value="@price.Valid_From_Date.ToString("yyyy-MM-dd")" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Smazat</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+
+                    @if (Model.Prices.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="6" class="text-muted">Ceník je prázdný.</td>
+                        </tr>
+                    }
+
+                    <tr>
+                        <td colspan="6">
+                            <form asp-action="AddPrice" method="post"
+                                  class="d-flex gap-2 flex-wrap align-items-center">
+                                <input type="hidden" name="makeCode" value="@Model.Make_Code" />
+                                <input type="hidden" name="no" value="@Model.No_" />
+
+                                <lookup name="category" entity="ItemPriceCategory"
+                                        input-class="form-select-sm" />
+
+                                <input type="date" name="validFrom" class="form-control form-control-sm"
+                                       style="max-width:160px" value="@today.ToString("yyyy-MM-dd")" />
+
+                                <input type="date" name="validTo" class="form-control form-control-sm"
+                                       style="max-width:160px" />
+
+                                <input type="number" step="0.01" name="price" placeholder="Cena"
+                                       class="form-control form-control-sm" style="max-width:120px" value="0" />
+
+                                <input type="number" step="0.01" name="qtyPerPrice" placeholder="Za množství"
+                                       class="form-control form-control-sm" style="max-width:110px" value="1" />
+
+                                <button type="submit" class="btn btn-sm btn-success text-nowrap">Přidat</button>
+                            </form>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+}

@@ -1,4 +1,4 @@
-using CARDIS.Models;
+﻿using CARDIS.Models;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
@@ -79,6 +79,10 @@ namespace CARDIS.Data
         public DbSet<PostedServiceLine> PostedServiceLines { get; set; }
         public DbSet<ItemLedgerEntry> ItemLedgerEntries { get; set; }
         public DbSet<ItemApplicationEntry> ItemApplicationEntries { get; set; }
+        public DbSet<ItemMaster> ItemMasters { get; set; }
+        public DbSet<ItemMasterPrice> ItemMasterPrices { get; set; }
+        public DbSet<ItemPriceCategory> ItemPriceCategories { get; set; }
+        public DbSet<UnitOfMeasure> UnitsOfMeasure { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -890,6 +894,14 @@ namespace CARDIS.Data
                 .WithMany()
                 .HasForeignKey(e => e.Inbound_Entry_No)
                 .HasPrincipalKey(e => e.Entry_No);
+
+            // Both halves of the catalogue are keyed by make first: a part number alone
+            // does not identify a part, only a number within one manufacturer's scheme.
+            modelBuilder.Entity<ItemMaster>()
+                .HasKey(m => new { m.Make_Code, m.No_ });
+
+            modelBuilder.Entity<ItemMasterPrice>()
+                .HasKey(p => new { p.Make_Code, p.Item_No, p.Item_Price_Category, p.Valid_From_Date });
         }
     }
 }

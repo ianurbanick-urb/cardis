@@ -260,6 +260,78 @@ namespace CARDIS.Services
 
             new LookupDefinition
             {
+                Key = "ItemMaster",
+                Title = "Master zboží",
+                MinChars = 2,
+                Columns = { new LookupColumn("Extra", "Značka"), new LookupColumn("Extra2", "Hledací popis") },
+                Query = q =>
+                {
+                    var rows = q.Db.ItemMasters.Where(m => !m.Blocked);
+
+                    // A replaced or alternative number belongs to the same manufacturer, so
+                    // the card hands down the make it is on and nothing else is offered.
+                    if (!string.IsNullOrWhiteSpace(q.Filter))
+                    {
+                        rows = rows.Where(m => m.Make_Code == q.Filter);
+                    }
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(m => m.No_.StartsWith(q.Term)
+                            || (m.Description != null && m.Description.Contains(q.Term))
+                            || (m.Search_Description != null && m.Search_Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(m => new LookupRow
+                    {
+                        Code = m.No_,
+                        Description = m.Description,
+                        Extra = m.Make_Code,
+                        Extra2 = m.Search_Description
+                    });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "ItemPriceCategory",
+                Title = "Cenová kategorie",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.ItemPriceCategories.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(c => c.Code.StartsWith(q.Term)
+                            || (c.Description != null && c.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(c => new LookupRow { Code = c.Code, Description = c.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
+                Key = "UnitOfMeasure",
+                Title = "Měrná jednotka",
+                Mode = LookupMode.Select,
+                Query = q =>
+                {
+                    var rows = q.Db.UnitsOfMeasure.AsQueryable();
+
+                    if (q.HasTerm)
+                    {
+                        rows = rows.Where(u => u.Code.StartsWith(q.Term)
+                            || (u.Description != null && u.Description.Contains(q.Term)));
+                    }
+
+                    return rows.Select(u => new LookupRow { Code = u.Code, Description = u.Description });
+                }
+            },
+
+            new LookupDefinition
+            {
                 Key = "Vehicle",
                 Title = "Vozidlo",
                 MinChars = 2,

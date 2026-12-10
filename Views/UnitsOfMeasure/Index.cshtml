@@ -1,0 +1,63 @@
+@model IEnumerable<CARDIS.Models.UnitOfMeasure>
+
+@{
+    ViewData["Title"] = "Měrné jednotky";
+}
+
+<h1>Měrné jednotky</h1>
+
+<p class="text-muted">Jednotky, ve kterých se zboží eviduje a prodává.</p>
+
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+<table class="table table-striped align-middle">
+    <thead>
+        <tr>
+            <th>Kód</th>
+            <th>Popis</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var unit in Model)
+        {
+            <tr>
+                <td colspan="3">
+                    <form asp-action="Update" method="post" class="d-flex gap-2 flex-wrap align-items-center">
+                        <input type="hidden" name="code" value="@unit.Code" />
+
+                        <strong style="min-width:100px">@unit.Code</strong>
+
+                        <input name="description" value="@unit.Description" placeholder="Popis"
+                               class="form-control form-control-sm" style="max-width:320px" />
+
+                        <button type="submit" class="btn btn-sm btn-primary">Uložit</button>
+                    </form>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="3" class="pt-0">
+                    <form asp-action="Delete" method="post">
+                        <input type="hidden" name="code" value="@unit.Code" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Smazat</button>
+                    </form>
+                </td>
+            </tr>
+        }
+
+        <tr>
+            <td colspan="3">
+                <form asp-action="Create" method="post" class="d-flex gap-2 flex-wrap align-items-center">
+                    <input name="code" placeholder="Kód" class="form-control form-control-sm" style="max-width:120px" />
+                    <input name="description" placeholder="Popis" class="form-control form-control-sm" style="max-width:320px" />
+                    <button type="submit" class="btn btn-sm btn-success text-nowrap">Přidat</button>
+                </form>
+            </td>
+        </tr>
+    </tbody>
+</table>
+
+<a class="btn btn-secondary" asp-controller="Setup" asp-action="Index">Zpět na Setup</a>

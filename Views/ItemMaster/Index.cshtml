@@ -1,0 +1,103 @@
+@model CARDIS.ViewModels.ItemMasterListViewModel
+
+@{
+    ViewData["Title"] = "Master zboží";
+}
+
+<h1>Master zboží</h1>
+
+<p class="text-muted">
+    Katalog dílů výrobce. Je to zdroj, ze kterého se zakládá skladové zboží - sám
+    neobsahuje množství ani sklad.
+</p>
+
+<form method="get" asp-action="Index" class="row g-2 align-items-end mb-3">
+    <div class="col-md-3">
+        <label class="form-label">Značka</label>
+        <lookup name="make" entity="Make" value="@Model.Make" />
+    </div>
+
+    <div class="col-md-5">
+        <label class="form-label">Hledat</label>
+        <input name="search" value="@Model.Search" class="form-control"
+               placeholder="číslo dílu, popis nebo hledací popis" />
+    </div>
+
+    <div class="col-md-4">
+        <button type="submit" class="btn btn-primary">Hledat</button>
+
+        <a class="btn btn-outline-secondary" asp-action="Index">Zrušit filtr</a>
+
+        <a class="btn btn-success" asp-action="New" asp-route-make="@Model.Make">Nový díl</a>
+    </div>
+</form>
+
+<table class="table table-striped table-hover align-middle">
+    <thead>
+        <tr>
+            <th>Značka</th>
+            <th>Číslo dílu</th>
+            <th>Popis</th>
+            <th>Hledací popis</th>
+            <th>Skupina</th>
+            <th>MJ</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var row in Model.Rows)
+        {
+            <tr>
+                <td>@row.Make_Code</td>
+                <td>
+                    <a asp-action="Card" asp-route-makeCode="@row.Make_Code" asp-route-no="@row.No_">
+                        @row.No_
+                    </a>
+                </td>
+                <td>@row.Description</td>
+                <td>@row.Search_Description</td>
+                <td>@row.Product_Group</td>
+                <td>@row.Base_Unit_of_Measure</td>
+                <td>
+                    @if (row.Blocked)
+                    {
+                        <span class="badge text-bg-secondary">Blokováno</span>
+                    }
+                </td>
+            </tr>
+        }
+
+        @if (Model.Rows.Count == 0)
+        {
+            <tr>
+                <td colspan="7" class="text-muted">Nic nenalezeno.</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<div class="d-flex gap-2 align-items-center">
+    @if (Model.HasPreviousPage)
+    {
+        <a class="btn btn-outline-secondary btn-sm"
+           asp-action="Index"
+           asp-route-make="@Model.Make"
+           asp-route-search="@Model.Search"
+           asp-route-page="@(Model.Page - 1)">
+            Předchozí
+        </a>
+    }
+
+    <span class="text-muted">Strana @Model.Page</span>
+
+    @if (Model.HasNextPage)
+    {
+        <a class="btn btn-outline-secondary btn-sm"
+           asp-action="Index"
+           asp-route-make="@Model.Make"
+           asp-route-search="@Model.Search"
+           asp-route-page="@(Model.Page + 1)">
+            Další
+        </a>
+    }
+</div>
