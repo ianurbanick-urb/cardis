@@ -1,4 +1,4 @@
-// The one behaviour behind every <lookup> field: suggestions as you type, a search window
+﻿// The one behaviour behind every <lookup> field: suggestions as you type, a search window
 // behind F4 or the magnifier, and a check on leaving the field that the code exists.
 //
 // Nothing here knows which table it is driving. The element carries its lookup's key, how
@@ -33,13 +33,17 @@
         return text(row[field.toLowerCase()]);
     }
 
-    function search(entity, query, skip, take, filter) {
+    function search(entity, query, skip, take, filter, scope) {
         var url = '/Lookup/Search?entity=' + encodeURIComponent(entity)
             + '&q=' + encodeURIComponent(query || '')
             + '&skip=' + skip + '&take=' + take;
 
         if (filter) {
             url += '&filter=' + encodeURIComponent(filter);
+        }
+
+        if (scope) {
+            url += '&scope=' + encodeURIComponent(scope);
         }
 
         return fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
@@ -50,6 +54,61 @@
 
                 return response.json();
             });
+    }
+
+    // The antiforgery token every page carries (the sign-out form has one), so a POST
+    // from here is no weaker than one from a form.
+    function antiforgeryToken() {
+        var field = document.querySelector('input[name="__RequestVerificationToken"]');
+
+        return field ? field.value : '';
+    }
+
+    function post(url, values) {
+        var body = new URLSearchParams(values);
+        body.set('__RequestVerificationToken', antiforgeryToken());
+
+        return fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'Accept': 'application/json'
+            },
+            body: body.toString()
+        }).then(function (response) {
+            if (!response.ok) {
+                throw new Error('POST ' + url + ' selhalo: ' + response.status);
+            }
+
+            return response.json();
+        });
+    }
+
+    // A line of feedback that is not an error: an item was created, and the stock list
+    // just gained a row. Shown above the field and taken away on its own.
+    function notice(group, message, variant) {
+        if (!message) {
+            return;
+        }
+
+        var host = group.closest('form') || group.parentNode;
+        var node = host.querySelector('.lookup-notice');
+
+        if (!node) {
+            node = document.createElement('div');
+            node.className = 'lookup-notice alert py-1 px-2 mt-1 mb-0 small';
+            host.appendChild(node);
+        }
+
+        node.className = 'lookup-notice alert py-1 px-2 mt-1 mb-0 small alert-'
+            + (variant || 'info');
+        node.textContent = message;
+
+        window.clearTimeout(node.dataset.timer);
+        node.dataset.timer = window.setTimeout(function () {
+            node.remove();
+        }, 8000);
     }
 
     // ---------------------------------------------------------------- the field
@@ -66,6 +125,15 @@
         this.minChars = parseInt(group.dataset.lookupMin || '1', 10);
 
         this.rows = [];
+        this.columns = [];
+
+        // Rows offered from somewhere other than the table - a catalogue part not stocked
+        // yet - and where to post to create one. Both come from the server with the
+        // suggestions, so the field never has to be told which lookups have them.
+        this.catalogue = [];
+        this.catalogueLabel = null;
+        this.createFrom = null;
+
         this.activeIndex = -1;
         this.timer = null;
         this.lastChecked = null;
@@ -153,6 +221,9 @@
 
                 self.rows = data.items || [];
                 self.columns = data.columns || [];
+                self.catalogue = data.catalogue || [];
+                self.catalogueLabel = data.catalogueLabel;
+                self.createFrom = data.createFrom;
                 self.render();
             })
             .catch(function (error) {
@@ -161,20 +232,36 @@
             });
     };
 
+    // The rows the keyboard walks through: the table's own first, then the ones that
+    // would be created. Kept as one list so Up and Down do not have to know the difference.
+    Field.prototype.allRows = function () {
+        return this.rows.concat(this.catalogue || []);
+    };
+
     Field.prototype.render = function () {
         var self = this;
 
         this.list.innerHTML = '';
         this.activeIndex = -1;
 
-        if (this.rows.length === 0) {
+        var catalogue = this.catalogue || [];
+
+        if (this.rows.length === 0 && catalogue.length === 0) {
             this.close();
             return;
         }
 
-        this.rows.forEach(function (row, index) {
+        this.allRows().forEach(function (row, index) {
+            if (row.isCatalogue && index === self.rows.length) {
+                var heading = document.createElement('li');
+                heading.className = 'lookup-suggestion-heading text-muted small px-2 pt-1';
+                heading.textContent = self.catalogueLabel || 'bude založeno';
+                self.list.appendChild(heading);
+            }
+
             var item = document.createElement('li');
-            item.className = 'lookup-suggestion';
+            item.className = 'lookup-suggestion'
+                + (row.isCatalogue ? ' lookup-suggestion-catalogue' : '');
             item.id = self.list.id + '__' + index;
             item.setAttribute('role', 'option');
             item.setAttribute('aria-selected', 'false');
@@ -190,7 +277,11 @@
             description.textContent = text(row.description);
             item.appendChild(description);
 
-            var second = self.columns.length > 0 ? cellOf(row, self.columns[0].field) : '';
+            // A catalogue row's own second fact is its make: without it, two rows with
+            // the same number are indistinguishable.
+            var second = row.isCatalogue
+                ? text(row.extra)
+                : (self.columns.length > 0 ? cellOf(row, self.columns[0].field) : '');
 
             if (second) {
                 var extra = document.createElement('span');
@@ -213,7 +304,7 @@
         all.setAttribute('role', 'option');
         all.setAttribute('aria-selected', 'false');
         all.id = this.list.id + '__all';
-        all.dataset.index = String(this.rows.length);
+        all.dataset.index = String(this.allRows().length);
         all.textContent = 'Zobrazit vše\u2026';
 
         all.addEventListener('mousedown', function (event) {
@@ -302,10 +393,12 @@
             if (!this.list.hidden && this.activeIndex >= 0) {
                 event.preventDefault();
 
-                if (this.activeIndex >= this.rows.length) {
+                var walkable = this.allRows();
+
+                if (this.activeIndex >= walkable.length) {
                     this.openModal();
                 } else {
-                    this.choose(this.rows[this.activeIndex]);
+                    this.choose(walkable[this.activeIndex]);
                 }
             }
 
@@ -317,6 +410,9 @@
             // field as typed for the blur check to judge.
             var typed = this.input.value.trim().toLowerCase();
 
+            // Tab accepts a stock row outright. A catalogue row is deliberately not
+            // accepted by Tab: creating an item is not something to do by brushing past
+            // the field.
             var exact = this.rows.filter(function (row) {
                 return row.code.toLowerCase() === typed;
             });
@@ -329,7 +425,43 @@
         }
     };
 
+    // Picking a catalogue row means creating the record before the line can be filled in
+    // from it. Everything after that is the ordinary path, so the page's own filling-in
+    // does not have to know where the item came from.
     Field.prototype.choose = function (row, keepFocus) {
+        var self = this;
+
+        if (row.isCatalogue && this.createFrom) {
+            this.close();
+
+            post(this.createFrom, { makeCode: text(row.extra), no: row.code })
+                .then(function (data) {
+                    if (!data.ok) {
+                        self.markInvalid();
+                        notice(self.group, data.message, 'danger');
+                        return;
+                    }
+
+                    notice(self.group, data.message, 'info');
+
+                    (data.warnings || []).forEach(function (warning) {
+                        console.info('Zakládání z katalogu: ' + warning);
+                    });
+
+                    self.accept(data.item, keepFocus);
+                })
+                .catch(function (error) {
+                    console.error(error);
+                    notice(self.group, 'Zboží se nepodařilo založit.', 'danger');
+                });
+
+            return;
+        }
+
+        this.accept(row, keepFocus);
+    };
+
+    Field.prototype.accept = function (row, keepFocus) {
         this.input.value = row.code;
         this.setDescription(row.description);
         this.close();
@@ -430,12 +562,53 @@
                     return true;
                 }
 
+                // Not in the table - but it may be a part the dealer simply does not
+                // stock yet, which the server will settle. Only lookups that said they
+                // can create ask; the rest are wrong and say so.
+                if (data.createFrom) {
+                    self.createFrom = data.createFrom;
+
+                    return self.resolveTyped(typed);
+                }
+
                 self.markInvalid();
                 return false;
             })
             .catch(function (error) {
                 console.error(error);
                 return true;
+            });
+    };
+
+    // What the server makes of a number nobody could find in the table. One make in the
+    // catalogue and it is created without further asking; several and the search window
+    // opens on it, where the makes are rows to pick from.
+    Field.prototype.resolveTyped = function (typed) {
+        var self = this;
+
+        return post('/ItemFromMaster/ResolveTyped', { no: typed })
+            .then(function (data) {
+                if (data.outcome === 'known' || data.outcome === 'created') {
+                    notice(self.group, data.message, 'info');
+                    self.accept(data.item, true);
+                    return true;
+                }
+
+                if (data.outcome === 'ambiguous') {
+                    notice(self.group, data.message, 'warning');
+                    self.openModal();
+                    return false;
+                }
+
+                self.markInvalid();
+                notice(self.group, data.message, 'warning');
+
+                return false;
+            })
+            .catch(function (error) {
+                console.error(error);
+                self.markInvalid();
+                return false;
             });
     };
 
@@ -459,6 +632,7 @@
 
         this.field = null;
         this.rows = [];
+        this.ownRows = 0;
         this.columns = [];
         this.activeIndex = -1;
         this.hasMore = false;
@@ -541,6 +715,8 @@
 
     Modal.prototype.reload = function () {
         this.rows = [];
+        this.ownRows = 0;
+        this.catalogue = [];
         this.activeIndex = -1;
         this.bodyNode.innerHTML = '';
         this.scrollNode.scrollTop = 0;
@@ -556,20 +732,46 @@
 
         this.loading = true;
 
-        search(this.field.entity, this.searchNode.value.trim(), this.rows.length, PAGE_SIZE, this.field.filter())
+        // scope=modal: here a catalogue of millions of rows may also be searched by
+        // description, which is too much work to do on every keystroke in the field.
+        search(this.field.entity, this.searchNode.value.trim(), this.ownRows, PAGE_SIZE,
+            this.field.filter(), 'modal')
             .then(function (data) {
                 self.loading = false;
                 self.columns = data.columns || [];
                 self.hasMore = !!data.hasMore;
+                self.field.createFrom = data.createFrom;
 
                 if (first) {
                     self.renderHead();
                 }
 
                 (data.items || []).forEach(function (row) {
+                    self.ownRows += 1;
                     self.rows.push(row);
                     self.bodyNode.appendChild(self.renderRow(row, self.rows.length - 1));
                 });
+
+                // The catalogue comes with the first page only and goes at the bottom,
+                // under a row saying what it is. Paging the table's own rows must not
+                // bury it, so it is re-appended each time more arrive.
+                if (data.catalogue) {
+                    self.catalogue = data.catalogue;
+                    self.catalogueLabel = data.catalogueLabel;
+                }
+
+                var catalogue = self.hasMore ? [] : (self.catalogue || []);
+
+                if (catalogue.length > 0) {
+                    self.catalogue = [];
+                    self.bodyNode.appendChild(self.renderCatalogueHeading(
+                        self.catalogueLabel || 'bude založeno'));
+
+                    catalogue.forEach(function (row) {
+                        self.rows.push(row);
+                        self.bodyNode.appendChild(self.renderRow(row, self.rows.length - 1));
+                    });
+                }
 
                 self.emptyNode.hidden = self.rows.length > 0;
             })
@@ -595,15 +797,38 @@
         this.headNode.appendChild(row);
     };
 
+    Modal.prototype.renderCatalogueHeading = function (label) {
+        var tr = document.createElement('tr');
+        var cell = document.createElement('td');
+
+        cell.colSpan = 2 + this.columns.length;
+        cell.className = 'text-muted small fw-semibold';
+        cell.textContent = label;
+
+        tr.appendChild(cell);
+
+        return tr;
+    };
+
     Modal.prototype.renderRow = function (row, index) {
         var self = this;
         var tr = document.createElement('tr');
         tr.dataset.index = String(index);
         tr.tabIndex = -1;
 
-        var values = [row.code, text(row.description)].concat(this.columns.map(function (column) {
-            return cellOf(row, column.field);
-        }));
+        if (row.isCatalogue) {
+            tr.classList.add('table-warning');
+        }
+
+        // A catalogue row's make goes where the table's own second column would be: two
+        // rows carrying the same number differ only by it.
+        var values = row.isCatalogue
+            ? [row.code, text(row.description)].concat(this.columns.map(function (column, position) {
+                return position === 0 ? text(row.extra) : '';
+            }))
+            : [row.code, text(row.description)].concat(this.columns.map(function (column) {
+                return cellOf(row, column.field);
+            }));
 
         values.forEach(function (value) {
             var cell = document.createElement('td');
@@ -623,15 +848,19 @@
     };
 
     Modal.prototype.highlight = function (index) {
-        var rows = this.bodyNode.querySelectorAll('tr');
-
-        rows.forEach(function (row) {
+        // Selected by data-index, not by position: the catalogue heading is a row of the
+        // table too, and counting it would offset every row below it.
+        this.bodyNode.querySelectorAll('tr').forEach(function (row) {
             row.classList.remove('table-active');
         });
 
-        if (index >= 0 && rows[index]) {
-            rows[index].classList.add('table-active');
-            rows[index].scrollIntoView({ block: 'nearest' });
+        var active = index >= 0
+            ? this.bodyNode.querySelector('tr[data-index="' + index + '"]')
+            : null;
+
+        if (active) {
+            active.classList.add('table-active');
+            active.scrollIntoView({ block: 'nearest' });
         }
 
         this.activeIndex = index;

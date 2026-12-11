@@ -1,4 +1,4 @@
-using CARDIS.Models;
+﻿using CARDIS.Models;
 using CARDIS.Services;
 
 namespace CARDIS.ViewModels
@@ -69,7 +69,44 @@ namespace CARDIS.ViewModels
 
         public bool CanEdit { get; init; }
 
+        /// <summary>The field the grid is narrowed to; empty means every field.</summary>
+        public string FieldFilter { get; init; } = "";
+
+        /// <summary>
+        /// Which catalogue column the values are read from. Empty means the same one the
+        /// filter names - the usual case; another field is how a value is derived, the
+        /// category from the parts group.
+        /// </summary>
+        public string SourceFilter { get; init; } = "";
+
+        /// <summary>Set once "Načti hodnoty z masteru" has run, even if it found nothing.</summary>
+        public bool Scanned { get; init; }
+
+        /// <summary>Catalogue values with no conversion yet, offered to be mapped.</summary>
+        public List<MasterValueCandidateViewModel> Candidates { get; init; } = new();
+
+        /// <summary>Why the scan found nothing, or that it stopped at the limit.</summary>
+        public string? ScanMessage { get; init; }
+
+        /// <summary>The field the candidates belong to; null when nothing was scanned.</summary>
+        public MasterField? ScannedField { get; init; }
+
+        /// <summary>The source field name the candidates were read from.</summary>
+        public string ScannedSource { get; init; } = "";
+
         public string Title => MasterFieldCatalog.TitleOf(RecordType);
+    }
+
+    /// <summary>
+    /// A value the catalogue uses that nothing translates yet. It is not a row of the
+    /// conversion table and is not saved - it is an offer to make one.
+    /// </summary>
+    public class MasterValueCandidateViewModel
+    {
+        public string Value { get; init; } = "";
+
+        /// <summary>How many catalogue parts carry it.</summary>
+        public int Count { get; init; }
     }
 
     /// <summary>The Setup page: one record type, one make filter, one grid, one preview.</summary>

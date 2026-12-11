@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace CARDIS.ViewModels
 {
@@ -29,6 +29,29 @@ namespace CARDIS.ViewModels
         public string? Product_Group { get; set; }
         public string? Base_Unit_of_Measure { get; set; }
         public bool Blocked { get; set; }
+
+        /// <summary>True when this catalogue part is already in the dealer's stock list.</summary>
+        public bool IsStocked { get; set; }
+
+        /// <summary>
+        /// Set when the number is stocked under a different make. The part cannot be
+        /// created, because the Item table is keyed by number alone.
+        /// </summary>
+        public string? StockedUnderMake { get; set; }
+    }
+
+    /// <summary>One line of the summary after creating a batch of items.</summary>
+    public class ItemMasterCreateRowViewModel
+    {
+        public string Make_Code { get; set; } = "";
+        public string No_ { get; set; } = "";
+
+        /// <summary>Založeno / Už existuje / Chyba.</summary>
+        public string Outcome { get; set; } = "";
+
+        public string? Detail { get; set; }
+
+        public bool IsError { get; set; }
     }
 
     /// <summary>The catalogue card: the part's own fields plus its whole price list.</summary>

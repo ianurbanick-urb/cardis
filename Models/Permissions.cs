@@ -76,6 +76,9 @@
         public const string ItemView = "Master.Item.View";
         public const string ItemEdit = "Master.Item.Edit";
         public const string PricingRecalcItem = "Pricing.Recalc.Item";
+
+        /// <summary>Putting a catalogue part into the dealer's own stock list.</summary>
+        public const string ItemCreateFromMaster = "Item.CreateFromMaster";
         public const string PricingRecalcMake = "Pricing.Recalc.Make";
 
         public const string SetupView = "Setup.View";

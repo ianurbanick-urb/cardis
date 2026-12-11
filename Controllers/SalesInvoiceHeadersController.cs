@@ -621,12 +621,33 @@ namespace CARDIS.Controllers
             // No. is typed into a type-ahead field, so what arrives here is whatever the user
             // wrote - it has to be checked against the lookup table and normalised to the
             // code as that table spells it.
-            var (isKnownNo, resolvedNo) = await ResolveLineNoAsync(type, itemNo);
+            var lineNo = await ResolveLineNoAsync(type, itemNo);
 
-            if (!isKnownNo)
+            // A number the catalogue holds under several makes, a blocked catalogue row, a
+            // user who may not create items: each has its own sentence, so none of them is
+            // reported as "not in the lookup".
+            if (lineNo.Error != null)
+            {
+                TempData["PostError"] = lineNo.Error;
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            if (!lineNo.IsKnown)
             {
                 TempData["PostError"] = $"'{itemNo}' není v číselníku {type} - vyberte hodnotu z nabídky.";
                 return RedirectToAction("Card", new { documentType, no });
+            }
+
+            var resolvedNo = lineNo.Code;
+
+            if (lineNo.Notice != null)
+            {
+                TempData["LineNotice"] = lineNo.Notice;
+            }
+
+            if (lineNo.Warnings.Count > 0)
+            {
+                TempData["LineWarning"] = string.Join(" ", lineNo.Warnings);
             }
 
             var (isKnownLocation, resolvedLocationCode) = await this.ResolveAsync("Location", locationCode);
@@ -790,7 +811,12 @@ namespace CARDIS.Controllers
         /// is what keeps a blocked record out of a line even when the code is typed or
         /// posted directly. A type with no table behind it (Comment) is taken as written.
         /// </summary>
-        private Task<(bool IsKnown, string? Code)> ResolveLineNoAsync(string? type, string? typedNo)
+        /// <summary>
+        /// Which code table a line's No. belongs to, for the types this document offers.
+        /// The checking itself - and creating an item the dealer does not stock yet - is
+        /// shared with every other document in <see cref="LookupFields"/>.
+        /// </summary>
+        private Task<LineNoResult> ResolveLineNoAsync(string? type, string? typedNo)
         {
             var entity = type switch
             {
@@ -801,13 +827,7 @@ namespace CARDIS.Controllers
                 _ => null
             };
 
-            if (entity == null)
-            {
-                return Task.FromResult<(bool, string?)>(
-                    (true, string.IsNullOrWhiteSpace(typedNo) ? null : typedNo));
-            }
-
-            return this.ResolveAsync(entity, typedNo);
+            return this.ResolveLineEntityAsync(entity, typedNo);
         }
 
         private async Task<(string? Description, string? ProductGroupCode, string? VatGroupCode, string? UnitOfMeasure)> ResolveLineMasterDataAsync(string? type, string? itemNo)

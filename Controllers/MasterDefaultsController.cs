@@ -1,4 +1,4 @@
-using CARDIS.Authorization;
+﻿using CARDIS.Authorization;
 using CARDIS.Data;
 using CARDIS.Models;
 using CARDIS.Services;
@@ -21,6 +21,13 @@ namespace CARDIS.Controllers
     [HasPermission(Permissions.SetupMasterDefaultsView)]
     public class MasterDefaultsController : Controller
     {
+        /// <summary>
+        /// How many distinct catalogue values one scan offers. A catalogue of millions of
+        /// parts can still use only a handful of group codes, but nothing guarantees it,
+        /// and a page of two thousand rows nobody can fill in helps no one.
+        /// </summary>
+        private const int ScanLimit = 200;
+
         private readonly CardisDbContext _context;
         private readonly IMasterDefaultsService _defaults;
         private readonly LookupService _lookups;
@@ -59,9 +66,11 @@ namespace CARDIS.Controllers
         /// because the two are keyed differently: a default is one row per field, a
         /// conversion is one row per value of a field.
         /// </summary>
-        public async Task<IActionResult> Conversions(string? recordType, string? make)
+        public async Task<IActionResult> Conversions(
+            string? recordType, string? make,
+            string? filterField, string? filterSource, bool scan = false)
         {
-            return View(await BuildConversionsAsync(recordType, make));
+            return View(await BuildConversionsAsync(recordType, make, filterField, filterSource, scan));
         }
 
         [HttpPost]
@@ -124,7 +133,18 @@ namespace CARDIS.Controllers
                 }
             }
 
-            return RedirectToAction(nameof(Conversions), new { recordType = type, make = makeCode });
+            return RedirectToAction(nameof(Conversions), new
+            {
+                recordType = type,
+                make = makeCode,
+                filterField = (Request.Form["filterField"].ToString() ?? "").Trim(),
+                filterSource = (Request.Form["filterSource"].ToString() ?? "").Trim(),
+
+                // Whoever was working through the list of unmapped values is still working
+                // through it; reading the catalogue again is cheaper than making them ask
+                // for it after every single line.
+                scan = Request.Form["scan"].ToString() == "true"
+            });
         }
 
         /// <summary>
@@ -173,7 +193,18 @@ namespace CARDIS.Controllers
                 }
             }
 
-            return RedirectToAction(nameof(Conversions), new { recordType = type, make = makeCode });
+            return RedirectToAction(nameof(Conversions), new
+            {
+                recordType = type,
+                make = makeCode,
+                filterField = (Request.Form["filterField"].ToString() ?? "").Trim(),
+                filterSource = (Request.Form["filterSource"].ToString() ?? "").Trim(),
+
+                // Whoever was working through the list of unmapped values is still working
+                // through it; reading the catalogue again is cheaper than making them ask
+                // for it after every single line.
+                scan = Request.Form["scan"].ToString() == "true"
+            });
         }
 
         [HttpPost]
@@ -202,7 +233,18 @@ namespace CARDIS.Controllers
                 TempData["Result"] = "Převod smazán.";
             }
 
-            return RedirectToAction(nameof(Conversions), new { recordType = type, make = makeCode });
+            return RedirectToAction(nameof(Conversions), new
+            {
+                recordType = type,
+                make = makeCode,
+                filterField = (Request.Form["filterField"].ToString() ?? "").Trim(),
+                filterSource = (Request.Form["filterSource"].ToString() ?? "").Trim(),
+
+                // Whoever was working through the list of unmapped values is still working
+                // through it; reading the catalogue again is cheaper than making them ask
+                // for it after every single line.
+                scan = Request.Form["scan"].ToString() == "true"
+            });
         }
 
         [HttpPost]
@@ -320,13 +362,34 @@ namespace CARDIS.Controllers
             return View(nameof(Index), await BuildAsync(type, make, testMake, no));
         }
 
-        private async Task<MasterConversionsViewModel> BuildConversionsAsync(string? recordType, string? make)
+        private async Task<MasterConversionsViewModel> BuildConversionsAsync(
+            string? recordType, string? make,
+            string? filterField = null, string? filterSource = null, bool scan = false)
         {
             var type = MasterFieldCatalog.IsKnown(recordType) ? recordType! : MasterFieldCatalog.Item;
             var makeCode = (make ?? "").Trim();
             var fields = MasterFieldCatalog.For(type);
 
+            var target = MasterFieldCatalog.Find(type, filterField);
+            var fieldFilter = target?.Name ?? "";
+
+            // Empty means the field translates itself; that is both the common case and
+            // what the stored rows hold, so it is kept as the empty string throughout.
+            var source = MasterFieldCatalog.Find(type, filterSource)?.Name ?? "";
+
+            if (source == fieldFilter)
+            {
+                source = "";
+            }
+
             var stored = await _defaults.GetConversionsAsync(type, makeCode);
+
+            if (fieldFilter.Length > 0)
+            {
+                stored = stored
+                    .Where(c => string.Equals(c.Field_Name, fieldFilter, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
 
             var rows = stored
                 .OrderByDescending(c => c.Make_Code.Length > 0)
@@ -349,6 +412,45 @@ namespace CARDIS.Controllers
                 })
                 .ToList();
 
+            var candidates = new List<MasterValueCandidateViewModel>();
+            string? scanMessage = null;
+
+            if (scan && target != null)
+            {
+                // Read from the source field when one is named, because that is the column
+                // the values will be matched against when a part is created.
+                var readFrom = source.Length > 0 ? source : target.Name;
+                var found = await _defaults.ScanMasterValuesAsync(type, makeCode, readFrom, ScanLimit);
+
+                scanMessage = found.Message;
+
+                if (found.Truncated)
+                {
+                    scanMessage = $"Hodnot je víc než {ScanLimit}, zobrazeno prvních "
+                        + $"{ScanLimit} podle počtu dílů. Zužte filtr značkou.";
+                }
+
+                // A value already translated is in the grid above; offering it again would
+                // only invite a duplicate the add refuses anyway.
+                var known = stored
+                    .Where(c => string.Equals(c.Field_Name, target.Name, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(c.Source_Field.Trim(), source, StringComparison.OrdinalIgnoreCase))
+                    .Select(c => c.Master_Value.Trim())
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                candidates = found.Values
+                    .Where(v => !known.Contains(v.Value.Trim()))
+                    .Select(v => new MasterValueCandidateViewModel { Value = v.Value, Count = v.Count })
+                    .ToList();
+
+                if (candidates.Count == 0 && scanMessage == null)
+                {
+                    scanMessage = found.Values.Count == 0
+                        ? null
+                        : "Všechny hodnoty z master katalogu už převod mají.";
+                }
+            }
+
             return new MasterConversionsViewModel
             {
                 RecordType = type,
@@ -356,7 +458,14 @@ namespace CARDIS.Controllers
                 Makes = await _context.Makes.OrderBy(m => m.Code).ToListAsync(),
                 Fields = fields.ToList(),
                 Rows = rows,
-                CanEdit = _currentUser.HasPermission(Permissions.SetupMasterDefaultsEdit)
+                CanEdit = _currentUser.HasPermission(Permissions.SetupMasterDefaultsEdit),
+                FieldFilter = fieldFilter,
+                SourceFilter = source,
+                Scanned = scan && target != null,
+                Candidates = candidates,
+                ScanMessage = scanMessage,
+                ScannedField = scan ? target : null,
+                ScannedSource = source
             };
         }
 
@@ -415,13 +524,7 @@ namespace CARDIS.Controllers
                     // Only the fields the catalogue actually carries are handed over; the
                     // rest have nothing to say and fall through to the defaults.
                     preview = await _defaults.ResolveAsync(type, previewMake,
-                        new Dictionary<string, string?>(StringComparer.Ordinal)
-                        {
-                            ["Product_Group"] = master.Product_Group,
-                            ["VAT_Group"] = master.VAT_Group,
-                            ["Base_Unit_of_Measure"] = master.Base_Unit_of_Measure,
-                            ["Item_Group"] = master.Item_Group
-                        });
+                        ItemFromMasterService.MasterValuesOf(master));
                 }
             }
 

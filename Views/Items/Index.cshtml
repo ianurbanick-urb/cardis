@@ -1,4 +1,4 @@
-@model CARDIS.ViewModels.ItemListViewModel
+﻿@model CARDIS.ViewModels.ItemListViewModel
 
 @{
     ViewData["Title"] = "Zboží";
@@ -7,7 +7,15 @@
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h1 class="mb-0">Zboží</h1>
-    <a class="btn btn-success" asp-action="New">Nové zboží</a>
+    <div class="d-flex gap-2">
+        @* The catalogue is no longer a place of its own in the menu - this is the way in,
+           and it carries the make and the text already being searched for. *@
+        <a class="btn btn-outline-secondary" asp-controller="ItemMaster" asp-action="Index"
+           asp-route-make="@Model.Make" asp-route-search="@Model.Search">
+            Katalog výrobce
+        </a>
+        <a class="btn btn-success" asp-action="New">Nové zboží</a>
+    </div>
 </div>
 
 <form method="get" class="row g-2 align-items-end mb-3">
@@ -68,6 +76,19 @@
         }
     </tbody>
 </table>
+
+@* Nothing in stock is not the end of the search: the part may be in the manufacturer's
+   catalogue, and the dealer simply does not stock it yet. *@
+@if (Model.Rows.Count == 0 && !string.IsNullOrWhiteSpace(Model.Search))
+{
+    <p class="mb-3">
+        V zásobách nenalezeno.
+        <a asp-controller="ItemMaster" asp-action="Index"
+           asp-route-make="@Model.Make" asp-route-search="@Model.Search">
+            Hledat v katalogu výrobce
+        </a>
+    </p>
+}
 
 <div class="d-flex gap-2">
     @if (Model.Page > 1)

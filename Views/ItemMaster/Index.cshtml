@@ -1,15 +1,76 @@
+@using CARDIS.Models
+@using CARDIS.Services
+@inject ICurrentUserService CurrentUser
 @model CARDIS.ViewModels.ItemMasterListViewModel
 
 @{
-    ViewData["Title"] = "Master zboží";
+    ViewData["Title"] = "Katalog výrobce";
+    var canCreate = CurrentUser.HasPermission(Permissions.ItemCreateFromMaster);
+
+    var summary = TempData["CreateSummary"] is string summaryJson
+        ? System.Text.Json.JsonSerializer
+            .Deserialize<List<CARDIS.ViewModels.ItemMasterCreateRowViewModel>>(summaryJson)
+        : null;
 }
 
-<h1>Master zboží</h1>
+<h1>Katalog výrobce</h1>
 
 <p class="text-muted">
     Katalog dílů výrobce. Je to zdroj, ze kterého se zakládá skladové zboží - sám
     neobsahuje množství ani sklad.
 </p>
+
+@if (TempData["CreateResult"] is string createResult)
+{
+    <div class="alert alert-success">@createResult</div>
+}
+
+@if (TempData["CreateError"] is string createError)
+{
+    <div class="alert alert-danger">@createError</div>
+}
+
+@if (TempData["CreateWarnings"] is string createWarnings)
+{
+    <div class="alert alert-warning">@createWarnings</div>
+}
+
+@if (summary is { Count: > 0 })
+{
+    <div class="card mb-3">
+        <div class="card-header">
+            <strong>Hromadné založení</strong>
+            <span class="text-muted">
+                - založeno @summary.Count(r => r.Outcome == "Založeno"),
+                už existovalo @summary.Count(r => r.Outcome == "Už existuje"),
+                chyb @summary.Count(r => r.IsError)
+            </span>
+        </div>
+        <div class="card-body p-0">
+            <table class="table table-sm mb-0 align-middle">
+                <thead>
+                    <tr>
+                        <th style="width:110px">Značka</th>
+                        <th style="width:180px">Číslo dílu</th>
+                        <th style="width:130px">Výsledek</th>
+                        <th>Podrobnost</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in summary)
+                    {
+                        <tr class="@(row.IsError ? "table-danger" : "")">
+                            <td>@row.Make_Code</td>
+                            <td>@row.No_</td>
+                            <td>@row.Outcome</td>
+                            <td class="small">@row.Detail</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
 
 <form method="get" asp-action="Index" class="row g-2 align-items-end mb-3">
     <div class="col-md-3">
@@ -29,52 +90,128 @@
         <a class="btn btn-outline-secondary" asp-action="Index">Zrušit filtr</a>
 
         <a class="btn btn-success" asp-action="New" asp-route-make="@Model.Make">Nový díl</a>
+
+        <a class="btn btn-outline-secondary" asp-controller="Items" asp-action="Index"
+           asp-route-make="@Model.Make" asp-route-search="@Model.Search">
+            Zpět na zboží
+        </a>
     </div>
 </form>
 
-<table class="table table-striped table-hover align-middle">
-    <thead>
-        <tr>
-            <th>Značka</th>
-            <th>Číslo dílu</th>
-            <th>Popis</th>
-            <th>Hledací popis</th>
-            <th>Skupina</th>
-            <th>MJ</th>
-            <th></th>
-        </tr>
-    </thead>
-    <tbody>
-        @foreach (var row in Model.Rows)
-        {
-            <tr>
-                <td>@row.Make_Code</td>
-                <td>
-                    <a asp-action="Card" asp-route-makeCode="@row.Make_Code" asp-route-no="@row.No_">
-                        @row.No_
-                    </a>
-                </td>
-                <td>@row.Description</td>
-                <td>@row.Search_Description</td>
-                <td>@row.Product_Group</td>
-                <td>@row.Base_Unit_of_Measure</td>
-                <td>
-                    @if (row.Blocked)
-                    {
-                        <span class="badge text-bg-secondary">Blokováno</span>
-                    }
-                </td>
-            </tr>
-        }
+<form asp-action="CreateSelected" method="post" id="createSelected">
+    <input type="hidden" name="make" value="@Model.Make" />
+    <input type="hidden" name="search" value="@Model.Search" />
+    <input type="hidden" name="page" value="@Model.Page" />
 
-        @if (Model.Rows.Count == 0)
-        {
+    <table class="table table-striped table-hover align-middle">
+        <thead>
             <tr>
-                <td colspan="7" class="text-muted">Nic nenalezeno.</td>
+                @if (canCreate)
+                {
+                    <th style="width:36px">
+                        <input type="checkbox" class="form-check-input" id="selectAll"
+                               aria-label="Vybrat vše na straně" />
+                    </th>
+                }
+                <th>Značka</th>
+                <th>Číslo dílu</th>
+                <th>Popis</th>
+                <th>Hledací popis</th>
+                <th>Skupina</th>
+                <th>MJ</th>
+                <th style="width:110px">Založeno</th>
+                <th style="width:170px"></th>
             </tr>
-        }
-    </tbody>
-</table>
+        </thead>
+        <tbody>
+            @foreach (var row in Model.Rows)
+            {
+                <tr>
+                    @if (canCreate)
+                    {
+                        <td>
+                            @* A part already stocked, blocked, or taken by another make has
+                               nothing to create, so it offers no tick box. *@
+                            @if (!row.IsStocked && !row.Blocked && row.StockedUnderMake == null)
+                            {
+                                <input type="checkbox" class="form-check-input create-pick"
+                                       name="selected" value="@row.Make_Code|@row.No_"
+                                       aria-label="Vybrat @row.No_" />
+                            }
+                        </td>
+                    }
+                    <td>@row.Make_Code</td>
+                    <td>
+                        <a asp-action="Card" asp-route-makeCode="@row.Make_Code" asp-route-no="@row.No_">
+                            @row.No_
+                        </a>
+                    </td>
+                    <td>@row.Description</td>
+                    <td>@row.Search_Description</td>
+                    <td>@row.Product_Group</td>
+                    <td>@row.Base_Unit_of_Measure</td>
+                    <td>
+                        @if (row.IsStocked)
+                        {
+                            <span class="badge text-bg-success">Ano</span>
+                        }
+                        else if (row.StockedUnderMake is string otherMake)
+                        {
+                            <span class="badge text-bg-danger" title="Číslo je ve skladu u jiné značky">
+                                @otherMake
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="text-muted">Ne</span>
+                        }
+                    </td>
+                    <td class="text-nowrap">
+                        @if (row.IsStocked)
+                        {
+                            <a class="btn btn-sm btn-outline-primary"
+                               asp-controller="Items" asp-action="Card" asp-route-code="@row.No_">
+                                Karta zboží
+                            </a>
+                        }
+                        else if (row.Blocked)
+                        {
+                            <span class="badge text-bg-secondary">Blokováno</span>
+                        }
+                        else if (canCreate && row.StockedUnderMake == null)
+                        {
+                            <button type="submit" class="btn btn-sm btn-success"
+                                    formaction="@Url.Action("CreateItem", new {
+                                        makeCode = row.Make_Code,
+                                        no = row.No_,
+                                        make = Model.Make,
+                                        search = Model.Search,
+                                        page = Model.Page
+                                    })">
+                                Založit zboží
+                            </button>
+                        }
+                    </td>
+                </tr>
+            }
+
+            @if (Model.Rows.Count == 0)
+            {
+                <tr>
+                    <td colspan="@(canCreate ? 9 : 8)" class="text-muted">Nic nenalezeno.</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (canCreate && Model.Rows.Count > 0)
+    {
+        <div class="mb-3">
+            <button type="submit" class="btn btn-primary">Založit vybrané</button>
+            <span class="text-muted small">Najednou nejvýš 200 dílů.</span>
+        </div>
+    }
+</form>
 
 <div class="d-flex gap-2 align-items-center">
     @if (Model.HasPreviousPage)
@@ -101,3 +238,22 @@
         </a>
     }
 </div>
+
+@if (canCreate)
+{
+    <script>
+        (function () {
+            var all = document.getElementById('selectAll');
+
+            if (!all) {
+                return;
+            }
+
+            all.addEventListener('change', function () {
+                document.querySelectorAll('.create-pick').forEach(function (box) {
+                    box.checked = all.checked;
+                });
+            });
+        })();
+    </script>
+}

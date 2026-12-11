@@ -11,12 +11,15 @@ namespace CARDIS.Services
     /// <summary>Everything one lookup query needs: the data, who is asking, and what for.</summary>
     public class LookupQuery
     {
-        public LookupQuery(CardisDbContext db, ICurrentUserService user, string term, string? filter)
+        public LookupQuery(
+            CardisDbContext db, ICurrentUserService user, string term, string? filter,
+            bool wideSearch = false)
         {
             Db = db;
             User = user;
             Term = term;
             Filter = filter;
+            WideSearch = wideSearch;
         }
 
         public CardisDbContext Db { get; }
@@ -26,6 +29,14 @@ namespace CARDIS.Services
         public string Term { get; }
 
         public bool HasTerm => Term.Length > 0;
+
+        /// <summary>
+        /// True in the search window, false in the type-ahead. A catalogue of millions of
+        /// rows is searched by number prefix while someone types - that is the one form
+        /// that seeks an index - and by description only once they have opened the window
+        /// and asked for it.
+        /// </summary>
+        public bool WideSearch { get; }
 
         /// <summary>
         /// Narrowing handed down by the page - a make, so only its models are offered.
@@ -56,6 +67,24 @@ namespace CARDIS.Services
         public List<LookupColumn> Columns { get; init; } = new();
 
         public required Func<LookupQuery, IQueryable<LookupRow>> Query { get; init; }
+
+        /// <summary>
+        /// Rows offered below the table's own: records that exist somewhere else and would
+        /// be created on being picked. Null for every lookup that has no such source.
+        /// </summary>
+        public Func<LookupQuery, IQueryable<LookupRow>>? CatalogueQuery { get; init; }
+
+        /// <summary>How much must be typed before the second source is asked at all.</summary>
+        public int CatalogueMinChars { get; init; } = 1;
+
+        /// <summary>The heading those rows are listed under.</summary>
+        public string? CatalogueLabel { get; init; }
+
+        /// <summary>
+        /// Where the browser posts to create one of them. Also what tells the browser that
+        /// a number it cannot find might still be creatable.
+        /// </summary>
+        public string? CreateFromAction { get; init; }
     }
 
     /// <summary>
@@ -100,6 +129,28 @@ namespace CARDIS.Services
                     .ThenBy(r => r.Code);
 
             return await query.Skip(skip).Take(take).ToListAsync();
+        }
+
+        /// <summary>
+        /// The second source's rows, already ordered by number. Kept apart from
+        /// <see cref="SearchAsync"/> rather than unioned into it, because these rows go
+        /// below the table's own and must never displace one of them.
+        /// </summary>
+        public async Task<List<LookupRow>> SearchCatalogueAsync(
+            LookupDefinition definition, string? term, int take, string? filter, bool wideSearch)
+        {
+            var trimmed = (term ?? "").Trim();
+
+            if (definition.CatalogueQuery == null || trimmed.Length < definition.CatalogueMinChars)
+            {
+                return new List<LookupRow>();
+            }
+
+            return await definition
+                .CatalogueQuery(new LookupQuery(_context, _currentUser, trimmed, filter, wideSearch))
+                .OrderBy(r => r.Code)
+                .Take(take)
+                .ToListAsync();
         }
 
         /// <summary>
@@ -254,6 +305,53 @@ namespace CARDIS.Services
                         Number = q.Db.ItemLedgerEntries
                             .Where(e => e.Item_No == i.Code && locations.Contains(e.Location_Code))
                             .Sum(e => (decimal?)e.Quantity)
+                    });
+                },
+
+                CatalogueLabel = "z katalogu, bude založeno",
+                CreateFromAction = "/ItemFromMaster/Create",
+
+                // Searching by description over a catalogue of millions of rows is not
+                // something to do on every keystroke, so it waits for the search window
+                // and for three characters.
+                CatalogueMinChars = 1,
+
+                CatalogueQuery = q =>
+                {
+                    // Creating an item is a right of its own. Without it the catalogue is
+                    // not offered at all, so nobody is shown a row they cannot pick.
+                    if (!q.User.HasPermission(Permissions.ItemCreateFromMaster))
+                    {
+                        return q.Db.ItemMasters.Where(m => false).Select(m => new LookupRow { Code = m.No_ });
+                    }
+
+                    var rows = q.Db.ItemMasters.Where(m => !m.Blocked);
+
+                    if (!string.IsNullOrWhiteSpace(q.Filter))
+                    {
+                        rows = rows.Where(m => m.Make_Code == q.Filter);
+                    }
+
+                    // Prefix on No_ is the leading column of IX_Item_Master_No, so this
+                    // seeks. The database collation is case-insensitive, so no casing work
+                    // is done here - any would stop the index being used.
+                    rows = q.WideSearch && q.Term.Length >= 3
+                        ? rows.Where(m => m.No_.StartsWith(q.Term)
+                            || (m.Search_Description != null && m.Search_Description.Contains(q.Term))
+                            || (m.Description != null && m.Description.Contains(q.Term)))
+                        : rows.Where(m => m.No_.StartsWith(q.Term));
+
+                    // What this dealer already stocks is in the list above; offering it
+                    // twice would invite creating what exists.
+                    rows = rows.Where(m => !q.Db.Items.Any(i => i.Code == m.No_));
+
+                    return rows.Select(m => new LookupRow
+                    {
+                        Code = m.No_,
+                        Description = m.Description,
+                        Extra = m.Make_Code,
+                        Extra2 = m.Search_Description,
+                        IsCatalogue = true
                     });
                 }
             },

@@ -1,4 +1,4 @@
-using CARDIS.Data;
+﻿using CARDIS.Data;
 using CARDIS.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -86,6 +86,23 @@ namespace CARDIS.Services
         public bool CanCreate => MissingRequired.Count == 0;
     }
 
+    /// <summary>One value the catalogue actually uses, and on how many parts.</summary>
+    /// <param name="Value">The value as the catalogue spells it.</param>
+    /// <param name="Count">How many catalogue rows carry it, so the common ones come first.</param>
+    public record MasterValueCount(string Value, int Count);
+
+    /// <summary>What reading one catalogue column turned up.</summary>
+    public class MasterValueScan
+    {
+        public List<MasterValueCount> Values { get; } = new();
+
+        /// <summary>True when there were more values than were asked for.</summary>
+        public bool Truncated { get; set; }
+
+        /// <summary>Why there is nothing to read, when there is nothing to read.</summary>
+        public string? Message { get; set; }
+    }
+
     public interface IMasterDefaultsService
     {
         /// <summary>
@@ -102,6 +119,14 @@ namespace CARDIS.Services
         /// make, both kept, because the Setup page shows which is which.
         /// </summary>
         Task<List<MasterValueConvert>> GetConversionsAsync(string recordType, string? makeCode);
+
+        /// <summary>
+        /// The values one field actually carries in the manufacturer's catalogue, commonest
+        /// first. This is what makes the conversion table fillable: without it somebody has
+        /// to guess what spellings the catalogue uses before they can translate them.
+        /// </summary>
+        Task<MasterValueScan> ScanMasterValuesAsync(
+            string recordType, string? makeCode, string? fieldName, int take);
 
         /// <summary>
         /// What a record created from master would hold: the catalogue's own value where it
@@ -291,6 +316,17 @@ namespace CARDIS.Services
                     result.MissingRequired.Add(field);
                     result.Messages.Add(MissingMessage(make, field));
                 }
+                else if (resolved.Value == null && resolved.RejectedMasterValue != null)
+                {
+                    // The catalogue did say something and it was thrown away. On a field
+                    // nobody has to fill in, that would otherwise happen in silence and be
+                    // found months later as an empty column, so it is said out loud - with
+                    // where to go to fix it, which is the conversion table.
+                    result.Warnings.Add(
+                        $"{field.Label}: master uvádí '{resolved.RejectedMasterValue}', "
+                        + "takový kód ale v číselníku není - pole zůstalo prázdné. "
+                        + "Doplňte převod v Setup > Výchozí hodnoty > Převodník hodnot.");
+                }
 
                 result.Fields.Add(resolved);
                 result.Values[field.Name] = resolved.Value;
@@ -412,6 +448,78 @@ namespace CARDIS.Services
                 default:
                     return false;
             }
+        }
+
+        public async Task<MasterValueScan> ScanMasterValuesAsync(
+            string recordType, string? makeCode, string? fieldName, int take)
+        {
+            var scan = new MasterValueScan();
+            var field = MasterFieldCatalog.Find(recordType, fieldName);
+
+            if (field == null)
+            {
+                scan.Message = "Vyberte pole, jehož hodnoty se mají z master katalogu načíst.";
+
+                return scan;
+            }
+
+            if (recordType != MasterFieldCatalog.Item)
+            {
+                scan.Message = $"Typ záznamu {MasterFieldCatalog.TitleOf(recordType)} nemá "
+                    + "v databázi master katalog, ze kterého by se dalo číst.";
+
+                return scan;
+            }
+
+            var make = Normalize(makeCode);
+            var rows = _context.ItemMasters.AsNoTracking().Where(m => !m.Blocked);
+
+            if (make.Length > 0)
+            {
+                rows = rows.Where(m => m.Make_Code == make);
+            }
+
+            // Named one by one rather than built from the field name: a column name put
+            // together from a string is a query nobody can check, and only these four
+            // columns are what the catalogue carries anyway.
+            var column = field.Name switch
+            {
+                "Product_Group" => rows.Select(m => m.Product_Group),
+                "VAT_Group" => rows.Select(m => m.VAT_Group),
+                "Base_Unit_of_Measure" => rows.Select(m => m.Base_Unit_of_Measure),
+                "Item_Group" => rows.Select(m => m.Item_Group),
+                _ => null
+            };
+
+            if (column == null)
+            {
+                scan.Message = $"Pole {field.Label} v master katalogu není - vyberte ve "
+                    + "zdrojovém poli to, ze kterého se má hodnota odvodit.";
+
+                return scan;
+            }
+
+            // One more than asked for, so "there are others" needs no second count.
+            var found = await column
+                .Where(value => value != null && value != "")
+                .GroupBy(value => value!)
+                .Select(g => new { Value = g.Key, Count = g.Count() })
+                .OrderByDescending(x => x.Count)
+                .ThenBy(x => x.Value)
+                .Take(take + 1)
+                .ToListAsync();
+
+            scan.Truncated = found.Count > take;
+            scan.Values.AddRange(found.Take(take).Select(x => new MasterValueCount(x.Value, x.Count)));
+
+            if (scan.Values.Count == 0)
+            {
+                scan.Message = $"Pole {field.Label} není v master katalogu "
+                    + (make.Length > 0 ? $"značky {make} " : "")
+                    + "vyplněné u žádného dílu.";
+            }
+
+            return scan;
         }
 
         private static string Normalize(string? makeCode) => (makeCode ?? "").Trim();

@@ -49,5 +49,11 @@ namespace CARDIS.Models
         public string? Item_Category { get; set; }
 
         public bool? Blocked { get; set; }
+
+        /// <summary>
+        /// True for an item the application created out of a manufacturer's catalogue row,
+        /// rather than one somebody wrote by hand.
+        /// </summary>
+        public bool Created_From_Master { get; set; }
     }
 }

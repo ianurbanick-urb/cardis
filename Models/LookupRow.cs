@@ -1,4 +1,4 @@
-namespace CARDIS.Models
+﻿namespace CARDIS.Models
 {
     /// <summary>
     /// One suggestion. Every lookup, whatever table it reads, is reduced to this shape so
@@ -29,6 +29,13 @@ namespace CARDIS.Models
         /// format it to the page's taste.
         /// </summary>
         public decimal? Number { get; set; }
+
+        /// <summary>
+        /// True for a row offered from somewhere other than the table itself - a part in
+        /// the manufacturer's catalogue that this dealer does not stock yet. Picking one
+        /// creates the record first, so the browser has to tell them apart.
+        /// </summary>
+        public bool IsCatalogue { get; set; }
     }
 
     public enum LookupMode

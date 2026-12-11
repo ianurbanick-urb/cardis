@@ -1,8 +1,12 @@
-@using CARDIS.Services
+﻿@using CARDIS.Services
 @model CARDIS.ViewModels.MasterConversionsViewModel
 
 @{
     ViewData["Title"] = "Převodník hodnot";
+
+    // 1 díl, 2-4 díly, 5+ dílů - the same rule the rest of the app counts by.
+    Func<int, string> parts = count => count == 1 ? "díl" : count < 5 ? "díly" : "dílů";
+    Func<int, string> values = count => count == 1 ? "hodnota" : count < 5 ? "hodnoty" : "hodnot";
 }
 
 <h1>Výchozí hodnoty pro zakládání z master</h1>
@@ -57,9 +61,58 @@
     </div>
 
     <div class="col-auto">
+        <label class="form-label">Cílové pole</label>
+        <select name="filterField" class="form-select" onchange="this.form.submit()">
+            <option value="" selected="@(Model.FieldFilter.Length == 0)">Všechna pole</option>
+            @foreach (var field in Model.Fields)
+            {
+                <option value="@field.Name" selected="@(field.Name == Model.FieldFilter)">
+                    @field.Label
+                </option>
+            }
+        </select>
+    </div>
+
+    <div class="col-auto">
+        <label class="form-label">Zdrojové pole</label>
+        <select name="filterSource" class="form-select" onchange="this.form.submit()">
+            <option value="" selected="@(Model.SourceFilter.Length == 0)">(stejné jako cílové)</option>
+            @foreach (var field in Model.Fields)
+            {
+                <option value="@field.Name" selected="@(field.Name == Model.SourceFilter)">
+                    @field.Label
+                </option>
+            }
+        </select>
+    </div>
+
+    <div class="col-auto">
+        @* Reads the catalogue and offers what it finds; nothing is written until a line
+           below is filled in and added. *@
+        <button type="submit" name="scan" value="true"
+                class="btn btn-outline-primary"
+                disabled="@(Model.FieldFilter.Length == 0)">
+            Načti hodnoty z masteru
+        </button>
+    </div>
+
+    <div class="col-auto">
         <noscript><button type="submit" class="btn btn-secondary">Zobrazit</button></noscript>
     </div>
 </form>
+
+@if (Model.FieldFilter.Length == 0)
+{
+    <p class="text-muted small">
+        Vyberte cílové pole a tlačítkem <em>Načti hodnoty z masteru</em> se doplní hodnoty,
+        které katalog pro to pole skutečně používá - stačí k nim dopsat své.
+    </p>
+}
+
+@if (Model.ScanMessage is string scanMessage)
+{
+    <div class="alert alert-warning">@scanMessage</div>
+}
 
 @if (Model.Fields.Count == 0)
 {
@@ -80,7 +133,7 @@ else
             </tr>
         </thead>
         <tbody>
-            @if (Model.Rows.Count == 0)
+            @if (Model.Rows.Count == 0 && Model.Candidates.Count == 0)
             {
                 <tr>
                     <td colspan="5" class="text-muted">
@@ -132,6 +185,9 @@ else
                             <form asp-action="UpdateConversion" method="post" id="@formId">
                                 <input type="hidden" name="recordType" value="@Model.RecordType" />
                                 <input type="hidden" name="make" value="@Model.MakeCode" />
+                                <input type="hidden" name="filterField" value="@Model.FieldFilter" />
+                                <input type="hidden" name="filterSource" value="@Model.SourceFilter" />
+                                <input type="hidden" name="scan" value="@(Model.Scanned ? "true" : "")" />
                                 <input type="hidden" name="fieldName" value="@row.Row.Field_Name" />
                                 <input type="hidden" name="sourceField" value="@row.Row.Source_Field" />
                                 <input type="hidden" name="masterValue" value="@row.Row.Master_Value" />
@@ -181,6 +237,9 @@ else
                             <form asp-action="DeleteConversion" method="post" class="d-inline">
                                 <input type="hidden" name="recordType" value="@Model.RecordType" />
                                 <input type="hidden" name="make" value="@Model.MakeCode" />
+                                <input type="hidden" name="filterField" value="@Model.FieldFilter" />
+                                <input type="hidden" name="filterSource" value="@Model.SourceFilter" />
+                                <input type="hidden" name="scan" value="@(Model.Scanned ? "true" : "")" />
                                 <input type="hidden" name="fieldName" value="@row.Row.Field_Name" />
                                 <input type="hidden" name="sourceField" value="@row.Row.Source_Field" />
                                 <input type="hidden" name="masterValue" value="@row.Row.Master_Value" />
@@ -197,6 +256,95 @@ else
                     </td>
                 </tr>
             }
+
+            @* What the catalogue uses and nothing translates yet. These are not rows of
+               the table - nothing is stored until one is filled in and added - so they
+               are marked and carry Přidat rather than Uložit. *@
+            @if (Model.Candidates.Count > 0 && Model.ScannedField is MasterField scanned)
+            {
+                <tr class="table-secondary">
+                    <td colspan="5" class="small fw-semibold">
+                        Z master katalogu - zatím bez převodu
+                        (@Model.Candidates.Count @values(Model.Candidates.Count))
+                    </td>
+                </tr>
+
+                @foreach (var candidate in Model.Candidates)
+                {
+                    var addId = $"add-{scanned.Name}-{candidate.Value}".Replace(" ", "_");
+                    var editorName = "convertedValue_" + scanned.Name;
+
+                    <tr class="table-warning">
+                        <td><strong>@scanned.Label</strong></td>
+                        <td>
+                            @if (Model.ScannedSource.Length == 0)
+                            {
+                                @scanned.Label <span class="text-muted small">(stejné pole)</span>
+                            }
+                            else
+                            {
+                                @(Model.Fields.FirstOrDefault(f => f.Name == Model.ScannedSource)?.Label
+                                    ?? Model.ScannedSource)
+                            }
+                        </td>
+                        <td>
+                            <code>@candidate.Value</code>
+                            <div class="text-muted small">@candidate.Count @parts(candidate.Count)</div>
+                        </td>
+                        <td>
+                            @if (Model.CanEdit)
+                            {
+                                <form asp-action="AddConversion" method="post" id="@addId">
+                                    <input type="hidden" name="recordType" value="@Model.RecordType" />
+                                    <input type="hidden" name="make" value="@Model.MakeCode" />
+                                    <input type="hidden" name="fieldName" value="@scanned.Name" />
+                                    <input type="hidden" name="sourceField" value="@Model.ScannedSource" />
+                                    <input type="hidden" name="masterValue" value="@candidate.Value" />
+                                    <input type="hidden" name="filterField" value="@Model.FieldFilter" />
+                                    <input type="hidden" name="filterSource" value="@Model.SourceFilter" />
+                                    <input type="hidden" name="scan" value="@(Model.Scanned ? "true" : "")" />
+
+                                    @if (scanned.Editor == MasterFieldEditor.Lookup)
+                                    {
+                                        <lookup name="@editorName" entity="@scanned.LookupEntity"
+                                                filter="@(scanned.LookupFilteredByMake ? Model.MakeCode : null)"
+                                                compact />
+                                    }
+                                    else if (scanned.Editor == MasterFieldEditor.Boolean)
+                                    {
+                                        <select name="@editorName" class="form-select form-select-sm">
+                                            <option value="">(zahodit hodnotu)</option>
+                                            <option value="1">Ano</option>
+                                            <option value="0">Ne</option>
+                                        </select>
+                                    }
+                                    else if (scanned.Editor == MasterFieldEditor.Number)
+                                    {
+                                        <input name="@editorName" type="number" step="0.01"
+                                               class="form-control form-control-sm text-end" />
+                                    }
+                                    else
+                                    {
+                                        <input name="@editorName" class="form-control form-control-sm" />
+                                    }
+                                </form>
+                            }
+                            else
+                            {
+                                <span class="text-muted">bez převodu</span>
+                            }
+                        </td>
+                        <td class="text-nowrap">
+                            @if (Model.CanEdit)
+                            {
+                                <button type="submit" form="@addId" class="btn btn-sm btn-success">
+                                    Přidat
+                                </button>
+                            }
+                        </td>
+                    </tr>
+                }
+            }
         </tbody>
     </table>
 
@@ -208,6 +356,9 @@ else
                 <form asp-action="AddConversion" method="post" class="row g-2 align-items-end">
                     <input type="hidden" name="recordType" value="@Model.RecordType" />
                     <input type="hidden" name="make" value="@Model.MakeCode" />
+                    <input type="hidden" name="filterField" value="@Model.FieldFilter" />
+                    <input type="hidden" name="filterSource" value="@Model.SourceFilter" />
+                    <input type="hidden" name="scan" value="@(Model.Scanned ? "true" : "")" />
 
                     <div class="col-md-3">
                         <label class="form-label">Cílové pole</label>

@@ -1,6 +1,7 @@
 ﻿using CARDIS.Authorization;
 using CARDIS.Data;
 using CARDIS.Models;
+using CARDIS.Services;
 using CARDIS.ViewModels;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -20,11 +21,20 @@ namespace CARDIS.Controllers
     {
         private const int PageSize = 50;
 
-        private readonly CardisDbContext _context;
+        /// <summary>
+        /// How many parts one "create the selected ones" may cover. A page holds fifty, so
+        /// this is four pages' worth - enough to be useful, small enough that the request
+        /// finishes while somebody is still watching it.
+        /// </summary>
+        private const int MaxBatch = 200;
 
-        public ItemMasterController(CardisDbContext context)
+        private readonly CardisDbContext _context;
+        private readonly IItemFromMasterService _fromMaster;
+
+        public ItemMasterController(CardisDbContext context, IItemFromMasterService fromMaster)
         {
             _context = context;
+            _fromMaster = fromMaster;
         }
 
         public async Task<IActionResult> Index(string? make, string? search, int page = 1)
@@ -70,6 +80,8 @@ namespace CARDIS.Controllers
                     Blocked = m.Blocked
                 })
                 .ToListAsync();
+
+            await MarkStockedAsync(rows);
 
             var vm = new ItemMasterListViewModel
             {
@@ -176,6 +188,138 @@ namespace CARDIS.Controllers
             await _context.SaveChangesAsync();
 
             return RedirectToAction(nameof(Card), new { makeCode = part.Make_Code, no = part.No_ });
+        }
+
+        // ====================================================================
+        // Creating stock items out of the catalogue
+        // ====================================================================
+
+        /// <summary>One part, created from the row the button sits on.</summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.ItemCreateFromMaster)]
+        public async Task<IActionResult> CreateItem(
+            string makeCode, string no, string? make, string? search, int page = 1)
+        {
+            var result = await _fromMaster.CreateAsync(makeCode, no);
+
+            if (!result.Succeeded)
+            {
+                TempData["CreateError"] = result.Error;
+            }
+            else if (result.AlreadyExisted)
+            {
+                TempData["CreateResult"] = $"Zboží {no} už existuje.";
+            }
+            else
+            {
+                TempData["CreateResult"] = $"Zboží {no} založeno z katalogu značky {makeCode}.";
+            }
+
+            if (result.Warnings.Count > 0)
+            {
+                TempData["CreateWarnings"] = string.Join(" ", result.Warnings);
+            }
+
+            return RedirectToAction(nameof(Index), new { make, search, page });
+        }
+
+        /// <summary>
+        /// The ticked parts, each in a transaction of its own. One part failing - a missing
+        /// default, a number already stocked under another make - must not undo the rest,
+        /// so the summary reports every row on its own terms.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.ItemCreateFromMaster)]
+        public async Task<IActionResult> CreateSelected(
+            string[] selected, string? make, string? search, int page = 1)
+        {
+            var keys = (selected ?? Array.Empty<string>())
+                .Select(value => value.Split('|', 2))
+                .Where(parts => parts.Length == 2
+                    && parts[0].Length > 0
+                    && parts[1].Length > 0)
+                .ToList();
+
+            if (keys.Count == 0)
+            {
+                TempData["CreateError"] = "Nevybrali jste žádný díl.";
+
+                return RedirectToAction(nameof(Index), new { make, search, page });
+            }
+
+            if (keys.Count > MaxBatch)
+            {
+                TempData["CreateError"] = $"Najednou lze založit nejvýš {MaxBatch} dílů, "
+                    + $"vybráno {keys.Count}.";
+
+                return RedirectToAction(nameof(Index), new { make, search, page });
+            }
+
+            var summary = new List<ItemMasterCreateRowViewModel>();
+
+            foreach (var key in keys)
+            {
+                var result = await _fromMaster.CreateAsync(key[0], key[1]);
+
+                summary.Add(new ItemMasterCreateRowViewModel
+                {
+                    Make_Code = key[0],
+                    No_ = key[1],
+                    Outcome = !result.Succeeded
+                        ? "Chyba"
+                        : result.AlreadyExisted ? "Už existuje" : "Založeno",
+                    Detail = !result.Succeeded
+                        ? result.Error
+                        : (result.Warnings.Count > 0 ? string.Join(" ", result.Warnings) : null),
+                    IsError = !result.Succeeded
+                });
+            }
+
+            TempData["CreateSummary"] = System.Text.Json.JsonSerializer.Serialize(summary);
+
+            return RedirectToAction(nameof(Index), new { make, search, page });
+        }
+
+        /// <summary>
+        /// Which of these catalogue parts the dealer already stocks. One query for the
+        /// page rather than one per row, and the make is carried back because a number
+        /// stocked under another make cannot be created at all.
+        /// </summary>
+        private async Task MarkStockedAsync(List<ItemMasterListRowViewModel> rows)
+        {
+            if (rows.Count == 0)
+            {
+                return;
+            }
+
+            var numbers = rows.Select(r => r.No_).Distinct().ToList();
+
+            var stocked = await _context.Items
+                .AsNoTracking()
+                .Where(i => numbers.Contains(i.Code))
+                .Select(i => new { i.Code, i.Make_Code })
+                .ToListAsync();
+
+            var byNumber = stocked.ToDictionary(i => i.Code, i => i.Make_Code, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var row in rows)
+            {
+                if (!byNumber.TryGetValue(row.No_, out var stockedMake))
+                {
+                    continue;
+                }
+
+                if (string.Equals(stockedMake, row.Make_Code, StringComparison.OrdinalIgnoreCase))
+                {
+                    row.IsStocked = true;
+                }
+                else
+                {
+                    row.StockedUnderMake = stockedMake ?? "(bez značky)";
+                }
+            }
         }
 
         // ====================================================================

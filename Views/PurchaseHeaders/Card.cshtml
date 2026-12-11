@@ -32,6 +32,13 @@
     <div class="alert alert-warning">@lineWarning</div>
 }
 
+@* An item created out of the manufacturer's catalogue while the line was being written.
+   Said plainly, because the dealer's stock list just gained a row. *@
+@if (TempData["LineNotice"] is string lineNotice)
+{
+    <div class="alert alert-info">@lineNotice</div>
+}
+
 <form asp-controller="PurchaseHeaders" asp-action="Card" method="post" data-document-header>
 
     <input type="hidden" asp-for="OriginalDocumentType" />
