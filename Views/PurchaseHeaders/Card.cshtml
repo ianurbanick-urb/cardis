@@ -16,6 +16,10 @@
     };
 
     ViewData["Title"] = $"{documentCaption} {Model.No_}";
+
+    // A converted document is read-only: it gets no autosave URL, so the header does not
+    // save itself and the line actions have nothing to wait for.
+    var isEditable = Model.Status != "Converted";
 }
 
 <h1>@documentCaption @Model.No_</h1>
@@ -39,7 +43,15 @@
     <div class="alert alert-info">@lineNotice</div>
 }
 
-<form asp-controller="PurchaseHeaders" asp-action="Card" method="post" data-document-header>
+@*
+    The header saves itself: every change to a field is posted to SaveHeader by
+    wwwroot/js/document-autosave.js, and the line actions below wait for that save before
+    they run. Without it, Add Line would redirect the page and the card would come back from
+    the database without whatever had been typed up here. The form still posts to Card
+    without JavaScript, so the Save button keeps working either way.
+*@
+<form asp-controller="PurchaseHeaders" asp-action="Card" method="post"
+      document-header="SaveHeader" editable="@isEditable">
 
     <input type="hidden" asp-for="OriginalDocumentType" />
     <input type="hidden" asp-for="OriginalNo" />
@@ -225,11 +237,13 @@
         Back to list
     </a>
 
-    @if (Model.Status != "Converted")
+    @if (isEditable)
     {
         <button type="submit" class="btn btn-primary">
             Save
         </button>
+
+        <span class="document-save-status" data-save-status role="status" aria-live="polite"></span>
     }
 
 </form>
@@ -398,11 +412,14 @@
                             <input type="hidden" name="documentType" value="@Model.Document_Type" />
                             <input type="hidden" name="no" value="@Model.No_" />
 
+                            @* The type a new line starts as comes from the server (see
+                               CARDIS.Models.DocumentLineTypes), so a line added without
+                               JavaScript starts as the same one. *@
                             <select id="lineType" name="type" class="form-control form-control-sm" style="max-width:120px">
-                                <option value="">-- type --</option>
-                                <option value="Item">Item</option>
-                                <option value="Model">Model</option>
-                                <option value="Account">Account</option>
+                                @foreach (var lineType in Model.LineTypes)
+                                {
+                                    <option value="@lineType" selected="@(lineType == Model.DefaultLineType)">@lineType</option>
+                                }
                             </select>
 
                             <input id="lineNoPlaceholder" placeholder="No." class="form-control form-control-sm" style="max-width:160px" disabled />

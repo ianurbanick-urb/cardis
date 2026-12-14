@@ -1,16 +1,20 @@
 // Autosave for document cards.
 //
-// A card's header form carries data-autosave-url; every change to a field is sent there
-// (debounced) and the answer comes back as JSON. There is no Save button: the bar above the
-// card says "Ukládám… / Uloženo", and validation errors land next to the field that caused
-// them, the same places the server-rendered errors used to appear.
+// A card's header form carries data-document-header and data-autosave-url (see
+// TagHelpers/DocumentHeaderFormTagHelper); every change to a field is sent there (debounced)
+// and the answer comes back as JSON. The bar above the card says "Ukládám… / Uloženo", and
+// validation errors land next to the field that caused them, the same places the
+// server-rendered errors used to appear.
 //
-// Actions that change the document (Účtovat and friends) carry data-requires-save on their
-// form. They wait for a pending save to finish and do not run if it failed, so nothing is
-// ever posted from a document whose header did not make it to the database.
+// The header and the lines are separate forms on the same page, and the lines' form carries
+// nothing of the header. So every other form on the card - Add Line, Delete, Účtovat and
+// friends - waits here for a pending header save to finish, and does not run if it failed.
+// That is what keeps adding a line from throwing away what was typed into the header: the
+// header is in the database before the line action redirects, and the card then comes back
+// showing it. Nothing has to be marked for this; a form that is not the header waits.
 //
-// A document that cannot be edited any more simply does not render data-autosave-url, so
-// nothing here starts.
+// A document that cannot be edited any more renders an empty data-autosave-url, so nothing
+// here starts and the page behaves as a plain set of forms.
 (function () {
     'use strict';
 
@@ -18,7 +22,7 @@
 
     // The form tag helper renders data-autosave-url="" rather than dropping the attribute
     // when the card passes no URL, so an empty value is what "not editable" looks like here.
-    var form = document.querySelector('[data-autosave-url]');
+    var form = document.querySelector('[data-document-header], [data-autosave-url]');
 
     if (form && !form.dataset.autosaveUrl) {
         form = null;
@@ -198,32 +202,49 @@
         });
     }
 
-    // Actions wait for the save. form.submit() is used deliberately: it does not re-run this
-    // handler, so the confirmation is asked exactly once.
-    document.querySelectorAll('form[data-requires-save]').forEach(function (actionForm) {
-        actionForm.addEventListener('submit', function (event) {
-            if (event.defaultPrevented) {
+    // Everything else that posts from this card waits for the header: the lines (Add Line,
+    // Delete), the actions above it (Účtovat, Convert), anything a card adds later. Opting
+    // in was the mistake this replaces - a line form nobody marked went first and the header
+    // never reached the database. data-requires-save="false" opts a form out explicitly.
+    //
+    // form.submit() is used deliberately: it does not re-run this handler, so a confirmation
+    // is asked exactly once.
+    //
+    // Only the card itself: the page's own frame (the sign-out form in the navigation bar)
+    // is left alone, so a header that will not save can never keep anyone from signing out.
+    if (form) {
+        var card = form.closest('main') || document;
+
+        card.querySelectorAll('form[method="post" i]').forEach(function (actionForm) {
+            if (actionForm === form || actionForm.dataset.requiresSave === 'false') {
                 return;
             }
 
-            event.preventDefault();
-
-            var question = actionForm.dataset.confirm;
-
-            if (question && !window.confirm(question)) {
-                return;
-            }
-
-            flush().then(function (ok) {
-                if (!ok) {
-                    setStatus('Chyba při ukládání', 'is-error');
+            actionForm.addEventListener('submit', function (event) {
+                // An inline onsubmit that asked its own question and was answered "no".
+                if (event.defaultPrevented) {
                     return;
                 }
 
-                actionForm.submit();
+                event.preventDefault();
+
+                var question = actionForm.dataset.confirm;
+
+                if (question && !window.confirm(question)) {
+                    return;
+                }
+
+                flush().then(function (ok) {
+                    if (!ok) {
+                        setStatus('Chyba při ukládání', 'is-error');
+                        return;
+                    }
+
+                    actionForm.submit();
+                });
             });
         });
-    });
+    }
 
     window.cardisDocumentAutosave = {
         flush: flush,

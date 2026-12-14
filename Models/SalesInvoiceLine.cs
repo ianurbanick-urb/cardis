@@ -82,5 +82,12 @@ namespace CARDIS.Models
         public string? Order_No { get; set; }
 
         public int? Order_Line_No { get; set; }
+
+        /// <summary>
+        /// How much of this line is covered by reservations - the sum of the open
+        /// Reservation_Entry rows that name it as the demand. Only order lines of type Item
+        /// ever carry anything but zero. Always recomputed from those rows, never incremented.
+        /// </summary>
+        public decimal Reserved_Quantity { get; set; }
     }
 }

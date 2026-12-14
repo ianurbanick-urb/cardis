@@ -28,15 +28,18 @@ namespace CARDIS.Services
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
         private readonly ICurrentUserService _currentUser;
+        private readonly IReservationService _reservations;
 
         public PurchaseReceiptPostingService(
             CardisDbContext context,
             NumberSeriesService numberSeriesService,
-            ICurrentUserService currentUser)
+            ICurrentUserService currentUser,
+            IReservationService reservations)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
             _currentUser = currentUser;
+            _reservations = reservations;
         }
 
         /// <summary>True for a line the receipt flow is responsible for.</summary>
@@ -46,7 +49,15 @@ namespace CARDIS.Services
         public static decimal OutstandingQuantity(PurchaseLine line) =>
             (line.Quantity ?? 0m) - (line.Quantity_Received ?? 0m);
 
-        public async Task<ReceiptResult> ReceiveAsync(
+        public Task<ReceiptResult> ReceiveAsync(
+            string orderNo,
+            DateOnly postingDate,
+            string? vendorShipmentNo,
+            IReadOnlyDictionary<int, decimal> quantitiesToReceive) =>
+            ReservationPosting.RetryOnDeadlockAsync(_context,
+                () => ReceiveCoreAsync(orderNo, postingDate, vendorShipmentNo, quantitiesToReceive));
+
+        private async Task<ReceiptResult> ReceiveCoreAsync(
             string orderNo,
             DateOnly postingDate,
             string? vendorShipmentNo,
@@ -96,7 +107,7 @@ namespace CARDIS.Services
                     .ToListAsync();
 
                 var receiptLines = new List<PurchaseReceiptLine>();
-                var ledgerEntries = new List<ItemLedgerEntry>();
+                var ledgerEntries = new List<(int OrderLineNo, decimal Quantity, ItemLedgerEntry Layer)>();
                 var receiptLineNo = 0;
 
                 foreach (var (lineNo, quantity) in requested.OrderBy(pair => pair.Key))
@@ -168,7 +179,7 @@ namespace CARDIS.Services
                         Quantity_Invoiced = 0m
                     });
 
-                    ledgerEntries.Add(new ItemLedgerEntry
+                    ledgerEntries.Add((line.Line_No, quantity, new ItemLedgerEntry
                     {
                         Entry_Type = "Purchase",
                         Item_No = line.No_!,
@@ -181,7 +192,7 @@ namespace CARDIS.Services
                         Remaining_Quantity = quantity,
                         Is_Open = true,
                         Branch_ID = header.Branch_ID
-                    });
+                    }));
 
                     line.Quantity_Received = (line.Quantity_Received ?? 0m) + quantity;
                     line.Qty_Rcd_Not_Invoiced = (line.Qty_Rcd_Not_Invoiced ?? 0m) + quantity;
@@ -221,7 +232,7 @@ namespace CARDIS.Services
                     _context.PurchaseReceiptLines.Add(receiptLine);
                 }
 
-                foreach (var entry in ledgerEntries)
+                foreach (var (_, _, entry) in ledgerEntries)
                 {
                     entry.Document_No = receiptNo;
                     entry.Receipt_No = receiptNo;
@@ -230,15 +241,102 @@ namespace CARDIS.Services
 
                 header.Status = DeriveOrderStatus(lines);
 
+                // The layers need their identity values before a reservation can point at one.
+                await _context.SaveChangesAsync();
+
+                await TransferReservationsAsync(header.No_, ledgerEntries);
+
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
+
+                // Committed; from here a disagreement between the entries and the cached sums
+                // is a fault in the posting path, so the check runs and says so in the log.
+                await _reservations.AuditAfterPostingAsync(receiptNo, lines.Select(l => l.No_));
 
                 return new ReceiptResult(true, null, receiptNo);
             }
             catch (Exception ex)
             {
                 await transaction.RollbackAsync();
+
+                if (ReservationPosting.IsDeadlock(ex))
+                {
+                    // Somebody else was moving the same part. Let the retry decide, rather
+                    // than telling the warehouse the receipt failed.
+                    throw;
+                }
+
                 return new ReceiptResult(false, $"Příjem selhal, transakce byla vrácena zpět: {ex.Message}", null);
+            }
+        }
+
+        /// <summary>
+        /// The goods a sales order was waiting for have arrived. A reservation that named the
+        /// purchase order line now names the layer on the shelf, and the link between the two
+        /// is kept: the closed purchase-line entry is the parent of the new stock entry, so
+        /// the chain still reads back to the order the goods were bought on.
+        ///
+        /// Oldest promise first, up to what actually arrived. A promise only partly covered
+        /// splits - the covered part closes and moves, the rest keeps waiting on the order.
+        /// Nothing here runs when the line had no reservations, which is the ordinary receipt.
+        /// </summary>
+        private async Task TransferReservationsAsync(
+            string orderNo,
+            List<(int OrderLineNo, decimal Quantity, ItemLedgerEntry Layer)> ledgerEntries)
+        {
+            var user = _currentUser.UserName;
+            var now = DateTime.Now;
+            var touched = new List<ReservationEntry>();
+
+            foreach (var (orderLineNo, received, layer) in ledgerEntries)
+            {
+                var waiting = await _context.ReservationEntries
+                    .Where(e => e.Status == ReservationStatus.Open
+                                && e.Reservation_Type == ReservationType.PurchaseLine
+                                && e.Supply_Document_No == orderNo
+                                && e.Supply_Line_No == orderLineNo)
+                    .OrderBy(e => e.Entry_No)
+                    .ToListAsync();
+
+                if (waiting.Count == 0)
+                {
+                    continue;
+                }
+
+                var remaining = received;
+
+                foreach (var entry in waiting)
+                {
+                    if (remaining <= 0m)
+                    {
+                        break;
+                    }
+
+                    var moved = Math.Min(entry.Quantity, remaining);
+                    var closed = ReservationPosting.CloseOrSplit(_context, entry, moved, user, now);
+
+                    touched.Add(closed);
+
+                    if (entry.Status == ReservationStatus.Open)
+                    {
+                        touched.Add(entry);
+                    }
+
+                    // The closed entry needs its identity value before the new one can name it
+                    // as parent.
+                    await _context.SaveChangesAsync();
+
+                    touched.Add(ReservationPosting.TransferToLayer(
+                        _context, closed, moved, layer.Entry_No, user, now));
+
+                    remaining -= moved;
+                }
+            }
+
+            if (touched.Count > 0)
+            {
+                await _context.SaveChangesAsync();
+                await ReservationPosting.RecalculateTouchedAsync(_context, touched);
             }
         }
 

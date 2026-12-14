@@ -14,6 +14,14 @@
         public const string SalesOrderEdit = "Sales.Order.Edit";
         public const string SalesOrderPost = "Sales.Order.Post";
         public const string SalesOrderDelete = "Sales.Order.Delete";
+
+        /// <summary>
+        /// Promising stock to a customer, and letting go of that promise. Two codes, not one:
+        /// cancelling hands the goods to whoever asks next, which is a different decision from
+        /// making the promise in the first place.
+        /// </summary>
+        public const string SalesOrderReserve = "Sales.Order.Reserve";
+        public const string SalesOrderCancelReservation = "Sales.Order.CancelReservation";
         public const string SalesInvoiceView = "Sales.Invoice.View";
         public const string SalesInvoiceEdit = "Sales.Invoice.Edit";
         public const string SalesInvoicePost = "Sales.Invoice.Post";
@@ -67,6 +75,9 @@
         public const string VendorsEdit = "Vendors.Edit";
 
         public const string InventoryView = "Inventory.View";
+
+        /// <summary>Seeing what is promised to whom - the reservation overview.</summary>
+        public const string InventoryReservationView = "Inventory.Reservation.View";
 
         /// <summary>The manufacturer's parts catalogue, the source stock items come from.</summary>
         public const string ItemMasterView = "Master.ItemMaster.View";

@@ -91,6 +91,7 @@ namespace CARDIS.Data
         public DbSet<ItemCategory> ItemCategories { get; set; }
         public DbSet<MasterDefault> MasterDefaults { get; set; }
         public DbSet<MasterValueConvert> MasterValueConverts { get; set; }
+        public DbSet<ReservationEntry> ReservationEntries { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -890,6 +891,12 @@ namespace CARDIS.Data
                 .WithMany()
                 .HasForeignKey(e => e.Location_Code)
                 .HasPrincipalKey(l => l.Code);
+
+            modelBuilder.Entity<ReservationEntry>()
+                .HasOne(e => e.Item)
+                .WithMany()
+                .HasForeignKey(e => e.Item_No)
+                .HasPrincipalKey(i => i.Code);
 
             modelBuilder.Entity<ItemApplicationEntry>()
                 .HasOne(e => e.OutboundItemLedgerEntry)

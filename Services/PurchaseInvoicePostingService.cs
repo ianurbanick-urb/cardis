@@ -8,11 +8,16 @@ namespace CARDIS.Services
     {
         private readonly CardisDbContext _context;
         private readonly ICurrentUserService _currentUser;
+        private readonly IReservationService _reservations;
 
-        public PurchaseInvoicePostingService(CardisDbContext context, ICurrentUserService currentUser)
+        public PurchaseInvoicePostingService(
+            CardisDbContext context,
+            ICurrentUserService currentUser,
+            IReservationService reservations)
         {
             _context = context;
             _currentUser = currentUser;
+            _reservations = reservations;
         }
 
         public async Task<string?> ResolveVatGroupCodeAsync(string? type, string? no)
@@ -223,8 +228,12 @@ namespace CARDIS.Services
                                 // (the credited price), not the FIFO cost - the two are
                                 // independent concerns here, same as a normal Purchase Invoice
                                 // never re-derives its GL amount from stock valuation either.
+                                // No reservedFor: returning goods to the vendor has no claim
+                                // on what a sales order was promised, so only free stock goes
+                                // back.
                                 var (success, errorMessage, _) = await InventoryFifoConsumer.ConsumeAsync(
-                                    _context, "Purchase Return", line.No_!, line.Location_Code!, quantity, no, postingDate);
+                                    _context, "Purchase Return", line.No_!, line.Location_Code!, quantity, no, postingDate,
+                                    userName: _currentUser.UserName);
 
                                 if (!success)
                                 {
@@ -426,6 +435,10 @@ namespace CARDIS.Services
 
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
+
+                // Committed; from here a disagreement between the entries and the cached sums
+                // is a fault in the posting path, so the check runs and says so in the log.
+                await _reservations.AuditAfterPostingAsync(no, lines.Select(l => l.No_));
 
                 return new PostingResult(true, null);
             }

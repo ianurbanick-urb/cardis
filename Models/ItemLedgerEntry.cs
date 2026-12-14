@@ -46,6 +46,14 @@ namespace CARDIS.Models
 
         public bool Is_Open { get; set; }
 
+        /// <summary>
+        /// How much of <see cref="Remaining_Quantity"/> is promised to document lines -
+        /// the sum of the open Reservation_Entry rows pointing at this layer. Always
+        /// recomputed from those rows, never incremented, so a half-finished transaction
+        /// cannot leave it drifting.
+        /// </summary>
+        public decimal Reserved_Quantity { get; set; }
+
         /// <summary>The branch the document belongs to - the code, e.g. PRAHA.</summary>
         [StringLength(10)]
         public string? Branch_ID { get; set; }

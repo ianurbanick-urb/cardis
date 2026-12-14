@@ -28,15 +28,18 @@ namespace CARDIS.Services
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
         private readonly ICurrentUserService _currentUser;
+        private readonly IReservationService _reservations;
 
         public SalesShipmentPostingService(
             CardisDbContext context,
             NumberSeriesService numberSeriesService,
-            ICurrentUserService currentUser)
+            ICurrentUserService currentUser,
+            IReservationService reservations)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
             _currentUser = currentUser;
+            _reservations = reservations;
         }
 
         /// <summary>True for a line the shipment flow is responsible for.</summary>
@@ -50,7 +53,14 @@ namespace CARDIS.Services
         public static string? LocationOf(SalesInvoiceLine line, SalesInvoiceHeader header) =>
             string.IsNullOrWhiteSpace(line.Location_Code) ? header.Location_Code : line.Location_Code;
 
-        public async Task<ShipmentResult> ShipAsync(
+        public Task<ShipmentResult> ShipAsync(
+            string orderNo,
+            DateOnly postingDate,
+            IReadOnlyDictionary<int, decimal> quantitiesToShip) =>
+            ReservationPosting.RetryOnDeadlockAsync(_context,
+                () => ShipCoreAsync(orderNo, postingDate, quantitiesToShip));
+
+        private async Task<ShipmentResult> ShipCoreAsync(
             string orderNo,
             DateOnly postingDate,
             IReadOnlyDictionary<int, decimal> quantitiesToShip)
@@ -82,14 +92,35 @@ namespace CARDIS.Services
 
             try
             {
+                // Locks are taken in the order ReservationPosting lays down - layers, then
+                // purchase lines (none here), then the demand lines. Which layers to lock is
+                // only knowable from the lines, so they are read once without a lock and read
+                // again under one below; nothing is decided on the first reading.
+                var preview = await _context.SalesInvoiceLines
+                    .AsNoTracking()
+                    .Where(l => l.Document_Type == "Order" && l.Document_No == orderNo)
+                    .Select(l => new { l.Line_No, l.No_, l.Location_Code })
+                    .ToListAsync();
+
+                foreach (var supply in preview
+                    .Where(l => requested.ContainsKey(l.Line_No) && l.No_ != null)
+                    .Select(l => new
+                    {
+                        ItemNo = l.No_!,
+                        Location = string.IsNullOrWhiteSpace(l.Location_Code) ? header.Location_Code : l.Location_Code
+                    })
+                    .Where(x => !string.IsNullOrWhiteSpace(x.Location))
+                    .Distinct()
+                    .OrderBy(x => x.ItemNo, StringComparer.Ordinal)
+                    .ThenBy(x => x.Location, StringComparer.Ordinal))
+                {
+                    await ReservationPosting.LockOpenLayersAsync(_context, supply.ItemNo, supply.Location!);
+                }
+
                 // UPDLOCK held for the rest of the transaction: two shipments posted against
                 // the same order at once would otherwise both read the same Quantity_Shipped
                 // and each ship the full outstanding quantity.
-                var lines = await _context.SalesInvoiceLines
-                    .FromSqlInterpolated($@"
-                        SELECT * FROM dbo.Sales_Invoice_Line WITH (UPDLOCK, ROWLOCK)
-                        WHERE Document_Type = {"Order"} AND Document_No = {orderNo}")
-                    .ToListAsync();
+                var lines = await ReservationPosting.LockSalesLinesAsync(_context, orderNo);
 
                 // ----------------------------------------------------------------
                 // Pass 1: validate everything, write nothing. A shipment that cannot
@@ -159,7 +190,7 @@ namespace CARDIS.Services
                     planned.Add((line, quantity, location!));
                 }
 
-                var stockError = await CheckStockAsync(planned);
+                var stockError = await CheckStockAsync(orderNo, planned);
 
                 if (stockError != null)
                 {
@@ -203,7 +234,9 @@ namespace CARDIS.Services
 
                     var (success, errorMessage, totalCost) = await InventoryFifoConsumer.ConsumeAsync(
                         _context, "Sale", line.No_!, location, quantity, shipmentNo, postingDate,
-                        shipmentLineNo, header.Branch_ID);
+                        shipmentLineNo, header.Branch_ID,
+                        reservedFor: ReservationDemand.SalesLine(orderNo, line.Line_No),
+                        userName: _currentUser.UserName);
 
                     if (!success)
                     {
@@ -240,11 +273,23 @@ namespace CARDIS.Services
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
 
+                // Committed; from here a disagreement between the entries and the cached sums
+                // is a fault in the posting path, so the check runs and says so in the log.
+                await _reservations.AuditAfterPostingAsync(shipmentNo, lines.Select(l => l.No_));
+
                 return new ShipmentResult(true, null, shipmentNo);
             }
             catch (Exception ex)
             {
                 await transaction.RollbackAsync();
+
+                if (ReservationPosting.IsDeadlock(ex))
+                {
+                    // Somebody else was moving the same part. Let the retry decide, rather
+                    // than telling the warehouse the shipment failed.
+                    throw;
+                }
+
                 return new ShipmentResult(false, $"Výdej selhal, transakce byla vrácena zpět: {ex.Message}", null);
             }
         }
@@ -254,31 +299,58 @@ namespace CARDIS.Services
         /// location over the whole shipment at once, so two lines asking for the same part
         /// cannot both be told there is enough when together they exceed it.
         ///
-        /// Reading the layers here also takes the UPDLOCK the consumption below relies on.
+        /// What counts as "enough" is free quantity plus whatever these very lines have
+        /// reserved - goods promised to a different order are not available here, however
+        /// physically present they are. The check runs before anything is written, so a
+        /// shipment that would break somebody's reservation posts nothing at all.
         /// </summary>
         private async Task<string?> CheckStockAsync(
+            string orderNo,
             List<(SalesInvoiceLine Line, decimal Quantity, string Location)> planned)
         {
             foreach (var group in planned.GroupBy(p => (ItemNo: p.Line.No_!, p.Location)))
             {
                 var itemNo = group.Key.ItemNo;
                 var location = group.Key.Location;
-
-                var layers = await _context.ItemLedgerEntries
-                    .FromSqlInterpolated($@"
-                        SELECT * FROM Item_Ledger_Entry WITH (UPDLOCK, ROWLOCK)
-                        WHERE Item_No = {itemNo} AND Location_Code = {location} AND Is_Open = 1
-                        ORDER BY Posting_Date, Entry_No")
-                    .ToListAsync();
-
-                var available = layers.Sum(l => l.Remaining_Quantity);
                 var wanted = group.Sum(p => p.Quantity);
 
-                if (available < wanted)
+                var layers = await ReservationPosting.LockOpenLayersAsync(_context, itemNo, location);
+                var onHand = layers.Sum(l => l.Remaining_Quantity);
+
+                var free = 0m;
+                var mine = 0m;
+
+                foreach (var line in group)
+                {
+                    var available = await InventoryFifoConsumer.AvailableAsync(
+                        _context, itemNo, location,
+                        ReservationDemand.SalesLine(orderNo, line.Line.Line_No));
+
+                    free = available.Free;
+                    mine += available.ReservedForLine;
+                }
+
+                if (free + mine >= wanted)
+                {
+                    continue;
+                }
+
+                // Nothing is promised to anybody, so this is the plain "there is not enough
+                // of it" the warehouse has always been told.
+                if (onHand <= free)
                 {
                     return $"Nedostatek skladu pro položku '{itemNo}' na lokaci '{location}': " +
-                           $"k dispozici {available}, požadováno {wanted}, chybí {wanted - available}.";
+                           $"k dispozici {onHand}, požadováno {wanted}, chybí {wanted - onHand}.";
                 }
+
+                var message = $"Zboží je rezervováno pro jiný doklad, volně dostupné množství je {free}.";
+
+                if (mine > 0m)
+                {
+                    message += $" Rezervováno pro tento řádek: {mine}.";
+                }
+
+                return message;
             }
 
             return null;
@@ -288,16 +360,24 @@ namespace CARDIS.Services
         /// How much of an item a location can still give out - what the shipment form offers
         /// as the default quantity, capped by what is physically there.
         /// </summary>
-        public async Task<decimal> AvailableStockAsync(string? itemNo, string? locationCode)
+        public async Task<decimal> AvailableStockAsync(
+            string? itemNo, string? locationCode, string? orderNo = null, int? lineNo = null)
         {
             if (string.IsNullOrWhiteSpace(itemNo) || string.IsNullOrWhiteSpace(locationCode))
             {
                 return 0m;
             }
 
-            return await _context.ItemLedgerEntries
-                .Where(e => e.Item_No == itemNo && e.Location_Code == locationCode && e.Is_Open)
-                .SumAsync(e => (decimal?)e.Remaining_Quantity) ?? 0m;
+            // Free stock plus what this line has already had promised to it. Goods reserved
+            // for another order are on the shelf but not on offer here.
+            var demand = orderNo != null && lineNo.HasValue
+                ? ReservationDemand.SalesLine(orderNo, lineNo.Value)
+                : null;
+
+            var (free, reservedForLine) = await InventoryFifoConsumer.AvailableAsync(
+                _context, itemNo, locationCode, demand);
+
+            return free + reservedForLine;
         }
 
         /// <summary>

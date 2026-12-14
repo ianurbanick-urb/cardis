@@ -10,11 +10,16 @@ namespace CARDIS.Services
     {
         private readonly CardisDbContext _context;
         private readonly ICurrentUserService _currentUser;
+        private readonly IReservationService _reservations;
 
-        public SalesInvoicePostingService(CardisDbContext context, ICurrentUserService currentUser)
+        public SalesInvoicePostingService(
+            CardisDbContext context,
+            ICurrentUserService currentUser,
+            IReservationService reservations)
         {
             _context = context;
             _currentUser = currentUser;
+            _reservations = reservations;
         }
 
         public async Task<string?> ResolveVatGroupCodeAsync(string? type, string? no)
@@ -294,9 +299,21 @@ namespace CARDIS.Services
                                 {
                                     // A direct invoice - no order, no shipment - still has to
                                     // take the goods off stock, so it consumes FIFO itself.
+                                    //
+                                    // An invoice made from an order wholesale (the pre-shipment
+                                    // shortcut) is the same code path, but it is not a stranger
+                                    // to the goods: whatever the order line reserved is its to
+                                    // use, which is what reservedFor says here. A direct
+                                    // invoice passes null and may only touch free stock.
+                                    var reservedFor = !string.IsNullOrWhiteSpace(line.Order_No) && line.Order_Line_No.HasValue
+                                        ? ReservationDemand.SalesLine(line.Order_No!, line.Order_Line_No.Value)
+                                        : null;
+
                                     var (success, errorMessage, totalCost) = await InventoryFifoConsumer.ConsumeAsync(
                                         _context, "Sale", line.No_!, line.Location_Code!, quantity, documentNo, postingDate,
-                                        line.Line_No, header.Branch_ID);
+                                        line.Line_No, header.Branch_ID,
+                                        reservedFor: reservedFor,
+                                        userName: _currentUser.UserName);
 
                                     if (!success)
                                     {
@@ -472,6 +489,10 @@ namespace CARDIS.Services
 
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
+
+                // Committed; from here a disagreement between the entries and the cached sums
+                // is a fault in the posting path, so the check runs and says so in the log.
+                await _reservations.AuditAfterPostingAsync(documentNo, lines.Select(l => l.No_));
 
                 return new PostingResult(true, null);
             }

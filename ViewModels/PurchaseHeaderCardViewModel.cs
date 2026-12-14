@@ -48,6 +48,20 @@ namespace CARDIS.ViewModels
         public string? General_Group_Code { get; set; }
         public string? VAT_Group_Code { get; set; }
 
+        /// <summary>
+        /// The line types the new-line row offers, in the order they are shown. They live
+        /// here rather than in the view, so the server decides both what can be picked and
+        /// what is picked to begin with.
+        /// </summary>
+        public IReadOnlyList<string> LineTypes { get; set; } = Array.Empty<string>();
+
+        /// <summary>
+        /// The type a new, empty line starts as (see <see cref="CARDIS.Models.DocumentLineTypes"/>).
+        /// Decided on the server; the card only shows it, so a line added without JavaScript
+        /// starts as the same type.
+        /// </summary>
+        public string DefaultLineType { get; set; } = CARDIS.Models.DocumentLineTypes.Item;
+
         public List<PurchaseLineRowViewModel> Lines { get; set; } = new();
     }
 }

@@ -1,0 +1,481 @@
+@using CARDIS.Models
+@model CARDIS.ViewModels.ReservationsViewModel
+
+@{
+    ViewData["Title"] = "Rezervace - přehled";
+}
+
+<h1>Rezervace - přehled</h1>
+
+<p class="text-muted">
+    Rezervace není číslo na lokaci, ale závazek: tenhle kus z téhle vrstvy, nebo tenhle kus
+    z téhle nákupní objednávky, patří tomuhle řádku prodejní objednávky. Stránka je dočasná -
+    rezervace budou nakonec přímo na kartě objednávky. Záznamy se nikdy nemažou, zrušení jen
+    přepne stav a uloží, kdo a kdy.
+</p>
+
+@if (TempData["Result"] is string result)
+{
+    <div class="alert alert-success">@result</div>
+}
+
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card mb-4">
+            <div class="card-header">Dostupnost</div>
+            <div class="card-body">
+                <form asp-action="Index" method="get" class="row g-2 align-items-end">
+                    <input type="hidden" name="itemNo" value="@Model.ItemNo" />
+                    <input type="hidden" name="documentNo" value="@Model.DocumentNo" />
+                    <input type="hidden" name="status" value="@Model.Status" />
+                    <input type="hidden" name="type" value="@Model.Type" />
+
+                    <div class="col-sm-6">
+                        <label class="form-label">Zboží</label>
+                        <lookup entity="Item" name="availabilityItemNo" value="@Model.AvailabilityItemNo" compact="true" />
+                    </div>
+
+                    <div class="col-sm-4">
+                        <label class="form-label">Lokace</label>
+                        <lookup entity="Location" name="availabilityLocationCode" value="@Model.AvailabilityLocationCode" compact="true" />
+                    </div>
+
+                    <div class="col-sm-2">
+                        <button type="submit" class="btn btn-primary w-100">Spočítat</button>
+                    </div>
+                </form>
+
+                @if (Model.Availability != null)
+                {
+                    var availability = Model.Availability;
+
+                    <table class="table table-sm mt-3 mb-0">
+                        <tbody>
+                            <tr>
+                                <th colspan="2" class="text-muted">Na skladě</th>
+                            </tr>
+                            <tr>
+                                <td>Na skladě (otevřené vrstvy)</td>
+                                <td class="text-end">@availability.StockQuantity</td>
+                            </tr>
+                            <tr>
+                                <td>Rezervováno ze skladu</td>
+                                <td class="text-end">@availability.StockReserved</td>
+                            </tr>
+                            <tr class="table-light fw-semibold">
+                                <td>Dostupné ze skladu</td>
+                                <td class="text-end" data-test="stock-available">@availability.StockAvailable</td>
+                            </tr>
+                            <tr>
+                                <th colspan="2" class="text-muted">Na cestě</th>
+                            </tr>
+                            <tr>
+                                <td>Na cestě (nevyexpedováno na NO)</td>
+                                <td class="text-end">@availability.IncomingQuantity</td>
+                            </tr>
+                            <tr>
+                                <td>Rezervováno na nákup</td>
+                                <td class="text-end">@availability.IncomingReserved</td>
+                            </tr>
+                            <tr class="table-light fw-semibold">
+                                <td>Dostupné z nákupu</td>
+                                <td class="text-end" data-test="purchase-available">@availability.IncomingAvailable</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card mb-4">
+            <div class="card-header">Test: rezervovat / zrušit na řádku objednávky</div>
+            <div class="card-body">
+                <form method="post" class="row g-2 align-items-end">
+                    @Html.AntiForgeryToken()
+
+                    <div class="col-sm-4">
+                        <label class="form-label">Prodejní objednávka</label>
+                        <input name="testDocumentNo" value="@Model.TestDocumentNo" class="form-control" autocomplete="off" />
+                    </div>
+
+                    <div class="col-sm-2">
+                        <label class="form-label">Řádek</label>
+                        <input name="testLineNo" value="@Model.TestLineNo" type="number" class="form-control" />
+                    </div>
+
+                    <div class="col-sm-4">
+                        <label class="form-label">Režim</label>
+                        <select name="testMode" class="form-select">
+                            @foreach (var mode in ReservationMode.All)
+                            {
+                                <option value="@mode" selected="@(mode == Model.TestMode)">@ReservationMode.Describe(mode)</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="col-sm-2">
+                        <label class="form-label">Množství</label>
+                        <input name="testQuantity" value="@Model.TestQuantity" type="number" step="any"
+                               class="form-control" placeholder="vše" />
+                    </div>
+
+                    <div class="col-12 d-flex gap-2 flex-wrap">
+                        @if (Model.CanReserve)
+                        {
+                            <button type="submit" asp-action="Reserve" class="btn btn-primary">Rezervovat</button>
+                        }
+
+                        @if (Model.CanCancel)
+                        {
+                            <button type="submit" asp-action="Cancel" class="btn btn-outline-secondary">Zrušit rezervaci řádku</button>
+                        }
+
+                        @if (Model.CanEditLines)
+                        {
+                            <button type="submit" asp-action="ChangeLineQuantity" class="btn btn-outline-secondary">
+                                Změnit množství řádku
+                            </button>
+
+                            <button type="submit" asp-action="ChangePurchaseLineQuantity" class="btn btn-outline-secondary">
+                                Změnit množství nákupního řádku
+                            </button>
+                        }
+                    </div>
+
+                    <div class="col-12">
+                        <p class="form-text mb-0">
+                            Prázdné množství u rezervace znamená „co zbývá nerezervováno z nevydaného
+                            množství řádku“. Změna množství je tu jen proto, aby šlo vyzkoušet pravidlo
+                            o rezervovaném řádku - karta objednávky ani nákupní karta editaci množství
+                            zatím nemají. U nákupního řádku se doklad a řádek čtou ze stejných dvou
+                            polí výše, jen se berou jako nákupní objednávka.
+                        </p>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Konzistence</span>
+    </div>
+    <div class="card-body">
+        <form method="post" class="d-flex gap-2 flex-wrap align-items-end">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="itemNo" value="@Model.ItemNo" />
+            <input type="hidden" name="documentNo" value="@Model.DocumentNo" />
+            <input type="hidden" name="status" value="@Model.Status" />
+            <input type="hidden" name="type" value="@Model.Type" />
+
+            <button type="submit" asp-action="CheckConsistency" class="btn btn-outline-primary">
+                Zkontrolovat konzistenci
+            </button>
+
+            @if (Model.CanReserve)
+            {
+                <button type="submit" asp-action="Recalculate" class="btn btn-outline-secondary">
+                    Přepočítat Reserved_Quantity
+                </button>
+            }
+
+            <span class="form-text">
+                Kontrola i přepočet respektují filtr Zboží nad seznamem; prázdný filtr znamená celá DB.
+            </span>
+        </form>
+
+        @if (Model.ConsistencyChecked)
+        {
+            @if (Model.Issues.Count == 0)
+            {
+                <div class="alert alert-success mt-3 mb-0" data-test="consistency-ok">
+                    Kontrola nenašla žádný rozdíl.
+                </div>
+            }
+            else
+            {
+                <table class="table table-sm table-striped mt-3 mb-0" data-test="consistency-issues">
+                    <thead>
+                        <tr>
+                            <th>Co</th>
+                            <th>Kde</th>
+                            <th>Zboží</th>
+                            <th class="text-end">Uloženo</th>
+                            <th class="text-end">Má být</th>
+                            <th>Popis</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var issue in Model.Issues)
+                        {
+                            <tr class="@(issue.CanRecalculate ? "" : "table-warning")">
+                                <td>@issue.Kind</td>
+                                <td>@issue.Target</td>
+                                <td>@issue.ItemNo</td>
+                                <td class="text-end">@issue.Stored</td>
+                                <td class="text-end">@issue.Expected</td>
+                                <td>
+                                    @issue.Message
+                                    @if (!issue.CanRecalculate)
+                                    {
+                                        <span class="badge text-bg-warning ms-1">přepočet nepomůže</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        }
+    </div>
+</div>
+
+<h2 class="h5">Záznamy</h2>
+
+<form asp-action="Index" method="get" class="row g-2 align-items-end mb-3">
+    <div class="col-sm-3">
+        <label class="form-label">Zboží</label>
+        <lookup entity="Item" name="itemNo" value="@Model.ItemNo" compact="true" />
+    </div>
+
+    <div class="col-sm-3">
+        <label class="form-label">Doklad (poptávka i zdroj)</label>
+        <input name="documentNo" value="@Model.DocumentNo" class="form-control" autocomplete="off" />
+    </div>
+
+    <div class="col-sm-2">
+        <label class="form-label">Stav</label>
+        <select name="status" class="form-select">
+            <option value="">Vše</option>
+            @foreach (var state in ReservationStatus.All)
+            {
+                <option value="@state" selected="@(state == Model.Status)">@ReservationStatus.Describe(state)</option>
+            }
+        </select>
+    </div>
+
+    <div class="col-sm-2">
+        <label class="form-label">Typ</label>
+        <select name="type" class="form-select">
+            <option value="">Vše</option>
+            @foreach (var type in ReservationType.All)
+            {
+                <option value="@type" selected="@(type == Model.Type)">@ReservationType.Describe(type)</option>
+            }
+        </select>
+    </div>
+
+    <div class="col-sm-2">
+        <button type="submit" class="btn btn-secondary w-100">Filtrovat</button>
+    </div>
+</form>
+
+@if (Model.Entries.Count == 0)
+{
+    <p class="cardis-empty">Žádné rezervace neodpovídají filtru</p>
+}
+else
+{
+    @if (Model.TotalCount > Model.Entries.Count)
+    {
+        <p class="text-muted">
+            Zobrazeno @Model.Entries.Count z @Model.TotalCount záznamů - zužte filtr.
+        </p>
+    }
+
+    <table class="table table-sm table-striped align-middle" data-test="reservation-entries">
+        <thead>
+            <tr>
+                <th>Č.</th>
+                <th>Stav</th>
+                <th>Typ</th>
+                <th>Zboží</th>
+                <th>Lokace</th>
+                <th class="text-end">Množství</th>
+                <th>Poptávka</th>
+                <th>Zdroj</th>
+                <th>Vytvořeno</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var entry in Model.Entries)
+            {
+                <tr>
+                    <td>@entry.Entry_No</td>
+                    <td>
+                        <span class="badge @(entry.Status == ReservationStatus.Open ? "text-bg-success" : "text-bg-secondary")">
+                            @ReservationStatus.Describe(entry.Status)
+                        </span>
+                    </td>
+                    <td>@ReservationType.Describe(entry.Reservation_Type)</td>
+                    <td>
+                        @entry.Item_No
+                        @if (!string.IsNullOrWhiteSpace(entry.Item_Description))
+                        {
+                            <span class="text-muted d-block small">@entry.Item_Description</span>
+                        }
+                    </td>
+                    <td>@entry.Location_Code</td>
+                    <td class="text-end">@entry.Quantity</td>
+                    <td>@entry.Source_Document_No / @entry.Source_Line_No</td>
+                    <td>@entry.Supply</td>
+                    <td>
+                        @entry.Created_Date.ToString("dd.MM.yyyy HH:mm")
+                        <span class="text-muted d-block small">@entry.Created_By</span>
+                    </td>
+                    <td class="text-end">
+                        <a class="btn btn-sm btn-outline-secondary"
+                           asp-action="Index"
+                           asp-route-itemNo="@Model.ItemNo"
+                           asp-route-documentNo="@Model.DocumentNo"
+                           asp-route-status="@Model.Status"
+                           asp-route-type="@Model.Type"
+                           asp-route-entryNo="@entry.Entry_No">Detail</a>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (Model.Detail != null)
+{
+    var detail = Model.Detail;
+    var entry = detail.Entry;
+
+    <div class="card mt-4" data-test="reservation-detail">
+        <div class="card-header">Detail záznamu @entry.Entry_No</div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <table class="table table-sm mb-0">
+                        <tbody>
+                            <tr><th>Stav</th><td>@ReservationStatus.Describe(entry.Status) (@entry.Status)</td></tr>
+                            <tr><th>Typ rezervace</th><td>@ReservationType.Describe(entry.Reservation_Type) (@entry.Reservation_Type)</td></tr>
+                            <tr><th>Zboží</th><td>@entry.Item_No @detail.Item_Description</td></tr>
+                            <tr><th>Lokace</th><td>@entry.Location_Code</td></tr>
+                            <tr><th>Množství</th><td>@entry.Quantity</td></tr>
+                            <tr><th>Poptávka</th><td>@ReservationSourceType.Describe(entry.Source_Type): @entry.Source_Document_No / @entry.Source_Line_No</td></tr>
+                            <tr><th>Supply_Entry_No</th><td>@(entry.Supply_Entry_No?.ToString() ?? "-")</td></tr>
+                            <tr><th>Supply_Document_No / Line</th><td>@(entry.Supply_Document_No ?? "-") / @(entry.Supply_Line_No?.ToString() ?? "-")</td></tr>
+                            <tr>
+                                <th>Parent_Entry_No</th>
+                                <td>
+                                    @(entry.Parent_Entry_No?.ToString() ?? "-")
+                                    @if (detail.Child_Entry_Nos.Count > 0)
+                                    {
+                                        <span class="text-muted d-block small">
+                                            Z tohoto záznamu vznikly: @string.Join(", ", detail.Child_Entry_Nos)
+                                        </span>
+                                    }
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="col-md-6">
+                    <table class="table table-sm mb-0">
+                        <tbody>
+                            <tr><th>Vytvořil</th><td>@(entry.Created_By ?? "-")</td></tr>
+                            <tr><th>Vytvořeno</th><td>@entry.Created_Date.ToString("dd.MM.yyyy HH:mm:ss")</td></tr>
+                            <tr><th>Stav změnil</th><td>@(entry.Status_Changed_By ?? "-")</td></tr>
+                            <tr><th>Stav změněn</th><td>@entry.Status_Changed_Date.ToString("dd.MM.yyyy HH:mm:ss")</td></tr>
+                            <tr>
+                                <th>Řádek objednávky</th>
+                                <td>
+                                    množství @(detail.Line_Quantity?.ToString() ?? "-"),
+                                    vydáno @(detail.Line_Quantity_Shipped?.ToString() ?? "0"),
+                                    rezervováno @(detail.Line_Reserved_Quantity?.ToString() ?? "-")
+                                </td>
+                            </tr>
+                            @if (entry.Reservation_Type == ReservationType.Stock)
+                            {
+                                <tr>
+                                    <th>Vrstva</th>
+                                    <td>
+                                        datum @(detail.Layer_Posting_Date?.ToString("dd.MM.yyyy") ?? "-"),
+                                        zbývá @(detail.Layer_Remaining_Quantity?.ToString() ?? "-"),
+                                        rezervováno @(detail.Layer_Reserved_Quantity?.ToString() ?? "-")
+                                    </td>
+                                </tr>
+                            }
+                            @if (entry.Reservation_Type == ReservationType.PurchaseLine)
+                            {
+                                <tr>
+                                    <th>Nákupní řádek</th>
+                                    <td>
+                                        očekáván @(detail.Supply_Expected_Receipt_Date?.ToString("dd.MM.yyyy") ?? "-"),
+                                        nevyexpedováno @(detail.Supply_Outstanding_Quantity?.ToString() ?? "-"),
+                                        rezervováno @(detail.Supply_Reserved_Quantity?.ToString() ?? "-")
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <h6 class="mt-4 mb-2">Řetěz rezervace</h6>
+            <p class="form-text mt-0">
+                Jak promise vznikl a co se s ním dělo: nahoře nejstarší záznam, pod ním každé
+                přepnutí na jinou dodávku. U skladové rezervace je díky tomu vidět, na kterou
+                nákupní objednávku a řádek byla původně rezervována.
+            </p>
+
+            <table class="table table-sm" data-test="reservation-chain">
+                <thead>
+                    <tr>
+                        <th>Entry_No</th>
+                        <th>Stav</th>
+                        <th>Typ</th>
+                        <th class="text-end">Množství</th>
+                        <th>Dodávka</th>
+                        <th>Změnil</th>
+                        <th>Kdy</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var step in detail.Chain)
+                    {
+                        <tr class="@(step.Is_Current ? "table-active" : null)">
+                            <td>
+                                <span style="padding-left:@(step.Depth * 16)px">
+                                    @if (step.Depth > 0)
+                                    {
+                                        <span class="text-muted">&#8627;</span>
+                                    }
+                                    @if (step.Is_Current)
+                                    {
+                                        <strong>@step.Entry_No</strong>
+                                    }
+                                    else
+                                    {
+                                        <a asp-action="Index" asp-route-entryNo="@step.Entry_No"
+                                           asp-route-itemNo="@Model.ItemNo" asp-route-documentNo="@Model.DocumentNo"
+                                           asp-route-status="@Model.Status" asp-route-type="@Model.Type">@step.Entry_No</a>
+                                    }
+                                </span>
+                            </td>
+                            <td>@ReservationStatus.Describe(step.Status)</td>
+                            <td>@ReservationType.Describe(step.Reservation_Type)</td>
+                            <td class="text-end">@step.Quantity</td>
+                            <td>@step.Supply</td>
+                            <td>@(step.Status_Changed_By ?? "-")</td>
+                            <td>@step.Status_Changed_Date.ToString("dd.MM.yyyy HH:mm:ss")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}

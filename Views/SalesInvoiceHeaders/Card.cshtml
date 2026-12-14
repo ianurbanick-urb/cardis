@@ -134,7 +134,7 @@
     run. A document that can no longer be edited gets no autosave URL, so nothing starts.
 *@
 <form asp-controller="SalesInvoiceHeaders" asp-action="Card" method="post"
-      data-autosave-url="@(isEditable ? Url.Action("SaveHeader", "SalesInvoiceHeaders") : null)">
+      document-header="SaveHeader" editable="@isEditable">
 
     <input type="hidden" asp-for="OriginalDocumentType" />
     <input type="hidden" asp-for="OriginalNo" />
@@ -407,13 +407,14 @@
                             <input type="hidden" name="documentType" value="@Model.Document_Type" />
                             <input type="hidden" name="no" value="@Model.Document_No" />
 
+                            @* The type a new line starts as comes from the server (see
+                               CARDIS.Models.DocumentLineTypes), so a line added without
+                               JavaScript starts as the same one. *@
                             <select id="lineType" name="type" class="form-control form-control-sm" style="max-width:120px">
-                                <option value="">-- type --</option>
-                                <option value="Item">Item</option>
-                                <option value="Vehicle">Vehicle</option>
-                                <option value="Account">Account</option>
-                                <option value="Labor">Labor</option>
-                                <option value="Comment">Comment</option>
+                                @foreach (var lineType in Model.LineTypes)
+                                {
+                                    <option value="@lineType" selected="@(lineType == Model.DefaultLineType)">@lineType</option>
+                                }
                             </select>
 
                             <input id="lineNoPlaceholder" placeholder="No." class="form-control form-control-sm" style="max-width:160px" disabled />

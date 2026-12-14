@@ -10,7 +10,7 @@ using CARDIS.ViewModels;
 namespace CARDIS.Controllers
 {
     [HasDocumentPermission("Purchase", "View")]
-    public class PurchaseHeadersController : Controller
+    public class PurchaseHeadersController : DocumentCardController
     {
         // The document types a new Purchase document can be created as - i.e. the ones that
         // have a No. Series behind them. Document_Type itself is never shown on the card
@@ -18,12 +18,23 @@ namespace CARDIS.Controllers
         // the Index page offers in its "New ..." buttons.
         private static readonly string[] DocumentTypes = { "Quote", "Order", "Invoice", "Credit Memo" };
 
+        // What a line on a purchase document can be. A vehicle arrives here as a Model - the
+        // manufacturer's model, not a VIN, because the car is not in stock until it is
+        // received - which is what the vehicle purchase entry writes onto the order it makes.
+        private static readonly string[] LineTypes =
+        {
+            DocumentLineTypes.Item,
+            DocumentLineTypes.Model,
+            DocumentLineTypes.Account
+        };
+
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
         private readonly PurchaseInvoicePostingService _postingService;
         private readonly PurchaseReceiptPostingService _receiptPostingService;
         private readonly ICurrentUserService _currentUser;
         private readonly IDocumentDefaultsService _defaults;
+        private readonly IReservationService _reservations;
 
         public PurchaseHeadersController(
             
@@ -32,7 +43,8 @@ namespace CARDIS.Controllers
             PurchaseInvoicePostingService postingService,
             PurchaseReceiptPostingService receiptPostingService,
             ICurrentUserService currentUser,
-            IDocumentDefaultsService defaults)
+            IDocumentDefaultsService defaults,
+            IReservationService reservations)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
@@ -40,6 +52,7 @@ namespace CARDIS.Controllers
             _receiptPostingService = receiptPostingService;
             _currentUser = currentUser;
             _defaults = defaults;
+            _reservations = reservations;
         }
 
         private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
@@ -273,8 +286,37 @@ namespace CARDIS.Controllers
                 })
                 .ToListAsync();
 
+            FillLineTypeChoices(vm, vm.Lines.Select(l => l.Type));
+
             return View(vm);
         }
+
+        /// <summary>
+        /// What the new-line row offers and what it starts on. Both come from the server, so
+        /// a line added without JavaScript starts as the same type as one added from the card.
+        /// </summary>
+        private static void FillLineTypeChoices(PurchaseHeaderCardViewModel vm, IEnumerable<string?> lineTypes)
+        {
+            vm.LineTypes = LineTypes;
+            vm.DefaultLineType = DocumentLineTypes.DefaultFor(lineTypes, LineTypes);
+        }
+
+        /// <summary>The types of the lines this document already has.</summary>
+        private async Task<List<string?>> LineTypesOfAsync(string documentType, string no) =>
+            await _context.PurchaseLines
+                .Where(pl => pl.Document_Type == documentType && pl.Document_No == no)
+                .Select(pl => pl.Type)
+                .ToListAsync();
+
+        private Task<List<string?>> LineTypesOfAsync(PurchaseHeader header) =>
+            LineTypesOfAsync(header.Document_Type, header.No_);
+
+        /// <summary>
+        /// The type a new line on this document starts as, read from the document itself -
+        /// used when a line is posted without one at all.
+        /// </summary>
+        private async Task<string> DefaultLineTypeAsync(string documentType, string no) =>
+            DocumentLineTypes.DefaultFor(await LineTypesOfAsync(documentType, no), LineTypes);
 
         [HttpPost]
         [ValidateAntiForgeryToken]
@@ -295,6 +337,7 @@ namespace CARDIS.Controllers
 
             if (!ModelState.IsValid)
             {
+                FillLineTypeChoices(vm, await LineTypesOfAsync(existing));
 
                 return View(vm);
             }
@@ -311,40 +354,135 @@ namespace CARDIS.Controllers
             {
                 ModelState.AddModelError(nameof(vm.Buy_from_Vendor_No), refusal);
 
+                FillLineTypeChoices(vm, await LineTypesOfAsync(existing));
+
                 return View(vm);
             }
 
-            var header = existing;
-            var vendorChanged = !string.Equals(
-                header.Buy_from_Vendor_No, vm.Buy_from_Vendor_No, StringComparison.OrdinalIgnoreCase);
+            await ApplyHeaderEditsAsync(existing, vm);
 
-            header.Buy_from_Vendor_No = vm.Buy_from_Vendor_No;
-            header.Buy_from_Vendor_Name = vm.Buy_from_Vendor_Name;
-            header.Pay_to_Vendor_No = vm.Pay_to_Vendor_No;
-            header.Posting_Date = vm.Posting_Date;
-            header.Document_Date = vm.Document_Date;
-            header.Due_Date = vm.Due_Date;
-            header.Expected_Receipt_Date = vm.Expected_Receipt_Date;
-            header.Vendor_Invoice_No = vm.Vendor_Invoice_No;
-            header.Currency_Code = vm.Currency_Code;
-            header.Payment_Terms_Code = vm.Payment_Terms_Code;
-            header.Payment_Method_Code = vm.Payment_Method_Code;
-            // Location_Code is deliberately not copied: the location is decided when the
-            // document is created, because the number it was given came from it.
-            header.Status = vm.Status;
-            header.General_Group_Code = vm.General_Group_Code;
-            header.VAT_Group_Code = vm.VAT_Group_Code;
-            header.Vendor_Posting_Group = vm.Vendor_Posting_Group;
-            header.Purch_Order_Type = vm.Purch_Order_Type;
+            await _context.SaveChangesAsync();
+
+            return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.No_ });
+        }
+
+        /// <summary>
+        /// Writes the card's fields onto the stored document and then lets the vendor fill
+        /// what is still blank. The browser normally filled those the moment the vendor was
+        /// picked; doing it again here is what makes a document written without JavaScript -
+        /// an import, a direct post - come out the same.
+        ///
+        /// Only the fields this post actually carried are written. A post that says nothing
+        /// about the vendor leaves the vendor as the database has it, so no action can blank
+        /// a header by posting less than the whole card.
+        /// </summary>
+        private async Task ApplyHeaderEditsAsync(PurchaseHeader header, PurchaseHeaderCardViewModel vm)
+        {
+            var posted = PostedHeaderFields();
+
+            var vendorChanged = posted.Has(nameof(vm.Buy_from_Vendor_No))
+                && !string.Equals(
+                    header.Buy_from_Vendor_No, vm.Buy_from_Vendor_No, StringComparison.OrdinalIgnoreCase);
+
+            if (posted.Has(nameof(vm.Buy_from_Vendor_No))) header.Buy_from_Vendor_No = vm.Buy_from_Vendor_No;
+            if (posted.Has(nameof(vm.Buy_from_Vendor_Name))) header.Buy_from_Vendor_Name = vm.Buy_from_Vendor_Name;
+            if (posted.Has(nameof(vm.Pay_to_Vendor_No))) header.Pay_to_Vendor_No = vm.Pay_to_Vendor_No;
+            if (posted.Has(nameof(vm.Posting_Date))) header.Posting_Date = vm.Posting_Date;
+            if (posted.Has(nameof(vm.Document_Date))) header.Document_Date = vm.Document_Date;
+            if (posted.Has(nameof(vm.Due_Date))) header.Due_Date = vm.Due_Date;
+            if (posted.Has(nameof(vm.Expected_Receipt_Date))) header.Expected_Receipt_Date = vm.Expected_Receipt_Date;
+            if (posted.Has(nameof(vm.Vendor_Invoice_No))) header.Vendor_Invoice_No = vm.Vendor_Invoice_No;
+            if (posted.Has(nameof(vm.Currency_Code))) header.Currency_Code = vm.Currency_Code;
+            if (posted.Has(nameof(vm.Payment_Terms_Code))) header.Payment_Terms_Code = vm.Payment_Terms_Code;
+            if (posted.Has(nameof(vm.Payment_Method_Code))) header.Payment_Method_Code = vm.Payment_Method_Code;
+            if (posted.Has(nameof(vm.General_Group_Code))) header.General_Group_Code = vm.General_Group_Code;
+            if (posted.Has(nameof(vm.VAT_Group_Code))) header.VAT_Group_Code = vm.VAT_Group_Code;
+            if (posted.Has(nameof(vm.Vendor_Posting_Group))) header.Vendor_Posting_Group = vm.Vendor_Posting_Group;
+            if (posted.Has(nameof(vm.Purch_Order_Type))) header.Purch_Order_Type = vm.Purch_Order_Type;
+
+            // The card locks these, so what the form says about them is ignored: the No. and
+            // the branch identify the document, the location picked the number series it was
+            // given, and the totals are added up from the lines.
+            //   No_, Branch_ID, Location_Code, Amount, Amount_Including_VAT, Order_No, Quote_No
+
+            // A status the form left out keeps the one the document has - a draft does not
+            // become statusless because something posted without it.
+            if (posted.Has(nameof(vm.Status)) && !string.IsNullOrWhiteSpace(vm.Status))
+            {
+                header.Status = vm.Status;
+            }
 
             // A new vendor brings their own terms wholesale; otherwise only the gaps are
             // filled, which is what makes a document posted without JavaScript come out
             // the same as one written on the card.
             await _defaults.ApplyToPurchaseHeaderAsync(header, overwrite: vendorChanged);
+        }
+
+        /// <summary>
+        /// The card sends every change to the header here and gets JSON back (see
+        /// wwwroot/js/document-autosave.js), so what the user typed is in the database before
+        /// a line action redirects the page. Validation is the same as the full post - a value
+        /// the card refuses when posted is refused here too; the answer only names the fields
+        /// instead of re-rendering the page.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Purchase", "Edit")]
+        public async Task<IActionResult> SaveHeader(PurchaseHeaderCardViewModel vm)
+        {
+            var existing = await _context.PurchaseHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == vm.OriginalDocumentType && h.No_ == vm.OriginalNo);
+
+            if (existing == null)
+            {
+                return HeaderMissing();
+            }
+
+            if (existing.Status == "Converted")
+            {
+                return HeaderLocked("Doklad byl zkonvertován a nelze ho dále upravovat.");
+            }
+
+            await ValidateLookupFieldsAsync(vm);
+
+            if (!ModelState.IsValid)
+            {
+                return HeaderInvalid();
+            }
+
+            var refusal = await VendorChangeRefusalAsync(existing, vm);
+
+            if (refusal != null)
+            {
+                return HeaderRefused(refusal, nameof(vm.Buy_from_Vendor_No));
+            }
+
+            await ApplyHeaderEditsAsync(existing, vm);
 
             await _context.SaveChangesAsync();
 
-            return RedirectToAction("Card", new { documentType = header.Document_Type, no = header.No_ });
+            // What the server owns goes back to the card: the totals computed from the lines,
+            // the lookup codes as they were normalized (a code typed in the wrong case or
+            // picked by description snaps back to the stored one), and anything the vendor
+            // filled in - so a card whose JavaScript did not fire still catches up on save.
+            return HeaderSaved(new Dictionary<string, string?>
+            {
+                ["Amount"] = existing.Amount?.ToString(),
+                ["Amount_Including_VAT"] = existing.Amount_Including_VAT?.ToString(),
+                ["Buy_from_Vendor_No"] = existing.Buy_from_Vendor_No,
+                ["Buy_from_Vendor_Name"] = existing.Buy_from_Vendor_Name,
+                ["Pay_to_Vendor_No"] = existing.Pay_to_Vendor_No,
+                ["General_Group_Code"] = existing.General_Group_Code,
+                ["VAT_Group_Code"] = existing.VAT_Group_Code,
+                ["Vendor_Posting_Group"] = existing.Vendor_Posting_Group,
+                ["Purch_Order_Type"] = existing.Purch_Order_Type,
+                ["Currency_Code"] = existing.Currency_Code,
+                ["Payment_Terms_Code"] = existing.Payment_Terms_Code,
+                ["Payment_Method_Code"] = existing.Payment_Method_Code,
+                ["Due_Date"] = existing.Due_Date?.ToString("yyyy-MM-dd"),
+                ["Location_Code"] = existing.Location_Code,
+                ["Status"] = existing.Status
+            });
         }
 
         [HttpPost]
@@ -409,6 +547,20 @@ namespace CARDIS.Controllers
             {
                 TempData["PostError"] = "Order nemá žádné řádky.";
                 return RedirectToAction("Card", new { documentType, no });
+            }
+
+            // Converting retires the order without a receipt, so goods a sales order is
+            // waiting for here would never arrive on a layer at all.
+            foreach (var orderLine in lines)
+            {
+                var refusal = await _reservations.CheckPurchaseLineChangeAsync(
+                    no, orderLine.Line_No, newQuantity: null);
+
+                if (refusal != null)
+                {
+                    TempData["PostError"] = refusal;
+                    return RedirectToAction("Card", new { documentType, no });
+                }
             }
 
             var (invoiceNo, invoiceError) = await _numberSeriesService.GetNextNoAsync(
@@ -1007,6 +1159,14 @@ namespace CARDIS.Controllers
                 return RedirectToAction("Card", new { documentType, no });
             }
 
+            // The card shows the default picked already, but the server is what decides it:
+            // a line posted without a type - straight to this action, no JavaScript - starts
+            // as the same type as one added from the card.
+            if (string.IsNullOrWhiteSpace(type))
+            {
+                type = await DefaultLineTypeAsync(documentType, no);
+            }
+
             // No. is typed into a type-ahead field, so what arrives here is whatever the user
             // wrote - it has to be checked against the lookup table and normalised to the
             // code as that table spells it.
@@ -1179,6 +1339,19 @@ namespace CARDIS.Controllers
                 return RedirectToAction("Card", new { documentType, no });
             }
 
+            // A sales order may be waiting for exactly these goods. Deleting the line would
+            // leave that promise pointing at nothing, so the refusal names who is waiting.
+            if (line != null)
+            {
+                var refusal = await _reservations.CheckPurchaseLineChangeAsync(no, lineNo, newQuantity: null);
+
+                if (refusal != null)
+                {
+                    TempData["PostError"] = refusal;
+                    return RedirectToAction("Card", new { documentType, no });
+                }
+            }
+
             if (line != null)
             {
                 _context.PurchaseLines.Remove(line);
@@ -1199,6 +1372,13 @@ namespace CARDIS.Controllers
         /// </summary>
         private async Task<string?> VendorChangeRefusalAsync(PurchaseHeader existing, PurchaseHeaderCardViewModel vm)
         {
+            // A post that says nothing about the vendor is not changing the vendor - the
+            // field simply did not travel with it, and the stored one stays.
+            if (!PostedHeaderFields().Has(nameof(vm.Buy_from_Vendor_No)))
+            {
+                return null;
+            }
+
             if (string.Equals(existing.Buy_from_Vendor_No, vm.Buy_from_Vendor_No, StringComparison.OrdinalIgnoreCase))
             {
                 return null;

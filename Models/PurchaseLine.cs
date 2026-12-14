@@ -102,7 +102,12 @@ namespace CARDIS.Models
         [StringLength(10)]
         public string? Currency_Code { get; set; }
 
-        public decimal? Reserved_Quantity { get; set; }
+        /// <summary>
+        /// How much of this order line's outstanding quantity is already promised to sales
+        /// order lines - the sum of the open Reservation_Entry rows naming it as supply.
+        /// Always recomputed from those rows, never incremented.
+        /// </summary>
+        public decimal Reserved_Quantity { get; set; }
 
         [StringLength(50)]
         public string? Reserve { get; set; }

@@ -1,4 +1,4 @@
-# CARDIS – DMS pro automotive
+﻿# CARDIS – DMS pro automotive
 
 Webová aplikace typu dealer management system (DMS). ASP.NET Core MVC 
 (Razor Views) + Entity Framework Core nad SQL Server.
@@ -162,6 +162,126 @@ Fyzický příjem je oddělený od faktury dodavatele (skript 013):
   Index + Card). **Storno příjmu zatím není implementované.** 
 - No. Series: registr `PURCH_RECEIPT` → řada `PR-PRAHA-001`. 
 
+## Rezervace zboží (tabulka, služba, diagnostika)
+Rezervace není množství na lokaci, ale **závazek vůči konkrétnímu
+zdroji**: tenhle kus z téhle vrstvy `Item_Ledger_Entry`, nebo tenhle
+kus z tohohle řádku nákupní objednávky, patří tomuhle řádku prodejní
+objednávky. Proto je vidět, čí zboží to je, až přijde na sklad.
+- **`Reservation_Entry`** (skript 025) je jediný zdroj pravdy. Jeden
+  řádek = jeden závazek mezi poptávkou (`Source_Type` /
+  `Source_Document_No` / `Source_Line_No`, zatím jen `SalesLine`) a
+  zdrojem (`Reservation_Type`: `Stock` → `Supply_Entry_No`,
+  `PurchaseLine` → `Supply_Document_No` + `Supply_Line_No`;
+  `Worksheet` je připravený pro sešit požadavků a zatím ho nic
+  nezapisuje). `Quantity` je vždy kladné. `Parent_Entry_No` ukazuje
+  na záznam, ze kterého tenhle vznikl převodem nebo dělením.
+- **Záznamy se nikdy nemažou.** `Status` jde `Open` → `Closed`
+  (splněno nebo převedeno) nebo `Canceled` (zrušil uživatel) a
+  `Status_Changed_By` / `Status_Changed_Date` říkají kdo a kdy; u
+  nově založeného záznamu jsou shodné s `Created_*`.
+- **`Reserved_Quantity` je cache, ne účetnictví.** Je na vrstvě
+  (`Item_Ledger_Entry`), na řádku prodejní objednávky
+  (`Sales_Invoice_Line`) i na řádku nákupní objednávky
+  (`Purchase_Line`), všude `decimal(18,2) NOT NULL DEFAULT 0`, a
+  **vždy se přepočítává ze součtu otevřených záznamů** v téže
+  transakci – nikdy se nepřičítá ani neodečítá. Spadlá transakce tak
+  nemůže nechat číslo, které tiše lže.
+- **`IReservationService` / `ReservationService`** umí
+  `GetAvailabilityAsync` (na skladě / rezervováno / dostupné, zvlášť
+  pro sklad a pro zboží na cestě), `ReserveAsync` (`Auto` =
+  nejdřív sklad pak nákup, `StockOnly`, `PurchaseOnly`),
+  `CancelAsync`, `CheckLineChangeAsync` / `CheckDocumentChangeAsync`,
+  `RecalculateReservedQuantitiesAsync` a `CheckConsistencyAsync`.
+  Rezervovat lze jen řádek prodejní **objednávky** typu `Item`
+  s lokací a nejvýš do nevydaného množství řádku.
+- Ze skladu se bere **FIFO** (`Posting_Date`, pak `Entry_No`),
+  z nákupu podle **očekávaného data příjmu**, pak čísla objednávky a
+  řádku; řádek bez data jde naschvál na konec. Jeden záznam na
+  vrstvu / na nákupní řádek. Co se nepokryje, zůstane nepokryté –
+  sešit požadavků přijde v další fázi.
+- **Souběh:** všechno běží v jedné transakci a všechny zámky jdou
+  přes `ReservationPosting`, které je **jediná odpověď na otázku
+  „v jakém pořadí“**: nejdřív vrstvy `Item_Ledger_Entry`, pak řádky
+  nákupních objednávek, nakonec řádky prodejních. Příkazy
+  (`LockOpenLayersAsync`, `LockOutstandingPurchaseLinesAsync`,
+  `LockSalesLinesAsync`) jsou pro rezervaci, výdej i příjem tytéž,
+  s `UPDLOCK, ROWLOCK`. Cesta, která potřebuje hodnotu dřív, než umí
+  pojmenovat co zamknout, si ji přečte **bez zámku** a pod zámkem ji
+  ověří znovu. Po zamčení se volné množství spočítá **znovu ze
+  záznamů**, ne z cache. Přepočet po akci se dělá jen na řádky,
+  kterých se daná transakce dotkla – přepočet „po položce“ by sahal
+  na řádky, které drží jiná transakce, což je deadlock, ne pojistka.
+  Oběť deadlocku (SQL 1205) se celá zopakuje, nejvýš třikrát
+  (`RetryOnDeadlockAsync`, obaluje i účtování výdeje a příjmu).
+- **Změna řádku s rezervací:** `CheckLineChangeAsync` vrací buď
+  `null` (smí se), nebo hlášku `Řádek má rezervaci, nejdřív ji
+  zrušte.` Snížení množství, které rezervaci pořád pokryje, je
+  povolené. Napojeno na `SalesInvoiceHeaders.DeleteLine`.
+- **Oprávnění:** `Sales.Order.Reserve`,
+  `Sales.Order.CancelReservation`, `Inventory.Reservation.View`
+  (v rolích ADMIN, PARTS_SALES a WAREHOUSE; MANAGER dostal `.View`
+  svým blanket pravidlem).
+- **Diagnostická stránka** `Reservations/Index` (dlaždice Setup →
+  Sklad) je **dočasná**, než rezervace dostanou UI přímo na kartě
+  objednávky: seznam záznamů s filtry, detail, výpočet dostupnosti,
+  testovací rezervování/rušení na řádku a tlačítka kontroly
+  konzistence a přepočtu.
+
+## Rezervace a účtování skladových pohybů
+Sklad opouští zboží v CARDIS **jedinou cestou** –
+`InventoryFifoConsumer.ConsumeAsync`. Volá ji výdej z prodejní
+objednávky, přímá prodejní faktura, servisní faktura i dobropis
+nákupu (vratka dodavateli); jiné místo záporný skladový pohyb
+nevytváří. Proto stačí jedno místo, které ví o rezervacích:
+- Parametr `reservedFor` říká, **čí** ten výdej je. Řádek s ním
+  nejdřív spotřebuje **své vlastní otevřené rezervace typu `Stock`,
+  a to z těch vrstev, které jmenují** (`Supply_Entry_No`), v pořadí
+  stáří vrstev. Není to prosté FIFO: nejstarší vrstva může patřit
+  někomu jinému a vzít ji by tiše porušilo jeho závazek.
+- Zbytek nad rezervované se bere **jen z volného množství**
+  (`Remaining_Quantity` − rezervováno na vrstvě), FIFO. Když volné
+  nestačí, **nezaúčtuje se vůbec nic** a vrátí se hláška
+  `Zboží je rezervováno pro jiný doklad, volně dostupné množství je
+  X.` Pokud na položce není rezervováno nic, zůstává původní hláška
+  `Nedostatek skladu…` – chování mimo rezervace se nemění.
+- Cesty bez `reservedFor` (servis, dobropis nákupu, přímá faktura
+  bez objednávky) **smí sáhnout jen na volné množství**. Faktura
+  udělaná z objednávky `reservedFor` dostane, protože rezervace
+  patří tomu řádku objednávky.
+- **Spotřebovaná rezervace** se zavře celá (`Closed`, uživatel a čas
+  účtování), nebo se **rozdělí**: spotřebovaná část vznikne jako
+  nový `Closed` záznam s `Parent_Entry_No` na původní a původní
+  zůstane `Open` se sníženým `Quantity` (`CloseOrSplit`). Žádný
+  řádek se nepřepisuje do neexistence.
+- **Rezervace typu `PurchaseLine` výdej nemění.** Řádek proto nelze
+  vydat nad to, co má ze skladu (vlastní rezervované + volné) – že
+  mu něco slíbila nákupní objednávka, mu cizí zboží nedává.
+
+**Příjem převádí závazek** (`TransferReservationsAsync`): po vzniku
+vrstvy z řádku nákupní objednávky se otevřené rezervace typu
+`PurchaseLine` na tom řádku (nejstarší první) převedou do výše
+přijatého množství. Plně převedená se zavře, částečně převedená se
+rozdělí stejně jako výše, a pro převedené množství vznikne **nový
+otevřený záznam typu `Stock`** se stejnou poptávkou,
+`Supply_Entry_No` = nová vrstva a `Parent_Entry_No` = uzavřený
+`PurchaseLine` záznam, ze kterého vznikl. Řetěz se tím dá číst až
+k objednávce, na které se zboží koupilo. Příjem bez rezervací se
+nemění.
+
+**Změna nákupního řádku:** `CheckPurchaseLineChangeAsync` odmítne
+snížení pod rezervované množství i smazání řádku hláškou, která
+**jmenuje prodejní objednávku a řádek** (`Řádek je rezervován pro
+SO… řádek N, nejdřív zrušte rezervaci.`) – uživatel musí jít za tím,
+kdo čeká. Napojeno na `PurchaseHeaders.DeleteLine` a na
+`ConvertToInvoice` (konverze objednávku vyřadí bez příjmu, takže by
+slíbené zboží nikdy nedorazilo).
+
+**Kontrola po zaúčtování:** `AuditAfterPostingAsync` proběhne po
+každém úspěšném commitu účtování nad položkami, kterých se doklad
+týkal, a nesrovnalost zapíše přes `ILogger` jako error; ve vývojovém
+režimu zaloguje i to, že je vše v pořádku. Běžící kontrola nesmí
+dobře zaúčtovaný doklad shodit – výjimka se jen zaloguje.
+
 ## Setup: rozcestník a skrývání položek menu
 - Setup je v levém menu jediná položka bez skupiny, která vede na 
   rozcestník `Setup/Index`: dlaždice seskupené po oblastech (Obecné, 
@@ -182,27 +302,67 @@ Fyzický příjem je oddělený od faktury dodavatele (skript 013):
   `Views/Shared/_DocumentActions.cshtml`, model 
   `DocumentActionsViewModel`): vlevo název a číslo dokladu, vpravo 
   stav ukládání a akce. Pod formulářem už tlačítka nejsou. 
-- Karta nemá Save. Formulář nese `data-autosave-url` a 
+- Hlavička se ukládá sama. Formulář karty se označí tag helperem 
+  `document-header="SaveHeader"` (+ `editable`, viz 
+  `TagHelpers/DocumentHeaderFormTagHelper.cs`), který vyrenderuje 
+  `data-document-header` a `data-autosave-url`; 
   `wwwroot/js/document-autosave.js` posílá každou změnu pole (change 
-  i input, debounce 500 ms) na JSON endpoint 
-  `SalesInvoiceHeaders/SaveHeader`. Stav se píše do lišty: 
-  „Ukládám… / Uloženo / Chyba při ukládání“. 
+  i input, debounce 500 ms) na JSON endpoint `<Ctrl>/SaveHeader`. 
+  Stav se píše do lišty (nebo vedle tlačítka Save): „Ukládám… / 
+  Uloženo / Chyba při ukládání“. 
 - Validace je stejná jako u plného postu (`ValidateLookupFieldsAsync`), 
   odpověď jen vrací chyby po polích – JS je vypíše do 
   `asp-validation-for` spanu a pole označí `is-invalid`. Pole, která 
   počítá server (Amount, Amount Including VAT, normalizované kódy 
   číselníků), se z odpovědi obnoví; pole, ve kterém se zrovna píše, 
   se nepřepisuje. 
-- Akce, která mění doklad (Účtovat, Convert to Order, Post), má 
-  `data-requires-save`: nejdřív dokončí rozpracované uložení a když 
-  selže, akci neprovede. Dotaz na potvrzení je v `data-confirm`, ne 
-  v inline `onsubmit`. 
+- **Každý další POST formulář na kartě čeká na hlavičku** – řádky 
+  (Add Line, Delete) i akce (Účtovat, Convert to Order, Post). 
+  Nejdřív se dokončí rozpracované uložení a když selže, akce se 
+  neprovede. Nic se kvůli tomu neoznačuje; opt-in přes 
+  `data-requires-save` byla právě ta chyba, kvůli které formulář 
+  řádku odešel dřív a hlavička se nikdy nedostala do DB – karta se 
+  pak vrátila z DB bez toho, co uživatel nahoře napsal. Vyřadit 
+  formulář jde `data-requires-save="false"`. Dotaz na potvrzení 
+  patří do `data-confirm`, ne do inline `onsubmit`. 
 - Needitovatelný doklad (Status `Converted`) nedostane URL pro 
   autosave, takže se nespustí; `SaveHeader` ho navíc odmítne s 409. 
+- **Hlavička se vždy čte z DB a zapisují se jen pole, která post 
+  opravdu přinesl.** Společný základ `DocumentCardController` 
+  (předek Purchase/Sales/Service controlleru) dává 
+  `PostedHeaderFields()` – `posted.Has("Pole")` se ptá, jestli pole 
+  ve formuláři vůbec přišlo. Post, který o dodavateli nic neříká, 
+  ho nemění (ani kontrola „dodavatele už nelze změnit“ se 
+  nespustí); pole přišlé prázdné je uživatelovo vymazání. Pole, 
+  která karta zamyká (`No.`, Branch, Location, Amount, Amount 
+  Including VAT, Order/Quote No.), se z formuláře nekopírují vůbec. 
+  Stejnou cestou jde plný post `Card` i JSON `SaveHeader`. 
+- Tentýž základ dává i tvar odpovědi autosave endpointu 
+  (`HeaderSaved` / `HeaderInvalid` / `HeaderRefused` / 
+  `HeaderMissing` / `HeaderLocked`), takže všechny karty odpovídají 
+  stejně. 
 - Novou kartu na to napojíš trojicí: lištu postav do 
-  `DocumentActionsViewModel`, formuláři dej `data-autosave-url` a do 
-  sekce Scripts přidej `document-autosave.js`. Zatím je to jen na 
-  prodejní kartě. 
+  `DocumentActionsViewModel`, formuláři dej 
+  `document-header="SaveHeader"` a controller poděď z 
+  `DocumentCardController`. Napojené jsou nákupní, prodejní 
+  i servisní karta. 
+
+## Výchozí typ řádku 
+- Typ nového (prázdného) řádku určuje server, karta ho jen ukáže – 
+  řádek přidaný bez JavaScriptu (přímý POST, import) tak vyjde 
+  stejně. Nabídku typů i výchozí hodnotu nese view model 
+  (`LineTypes`, `DefaultLineType`), `AddLine` prázdný `type` doplní 
+  sám. 
+- Pravidlo je v `Models/DocumentLineTypes.cs`: **Item** na dílovém 
+  dokladu, **Model** na vozidlovém. 
+- Vozidlový doklad nemá v hlavičce žádnou vlastní značku – 
+  `VehiclePurchaseController` i `VehicleSalesController` zakládají 
+  obyčejný nákupní / prodejní doklad a předávají ho stejné kartě. 
+  Poznávacím znamením je řádek, který po sobě nechají, takže se 
+  výchozí typ určuje z typů řádků dokladu. 
+- Prodejní (a servisní) karta typ Model vůbec nemá – vozidlo se tam 
+  prodává přes typ **Vehicle** (VIN, ne model z katalogu) – takže 
+  vozidlový prodejní doklad zůstává na Item. 
 
 ## Rámec aplikace, role a domovská stránka
 - Rám je v `Views/Shared/_Layout.cshtml`: horní lišta (globální 

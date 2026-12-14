@@ -10,7 +10,7 @@ using CARDIS.ViewModels;
 namespace CARDIS.Controllers
 {
     [HasDocumentPermission("Sales", "View")]
-    public class SalesInvoiceHeadersController : Controller
+    public class SalesInvoiceHeadersController : DocumentCardController
     {
         // The document types a new Sales document can be created as - i.e. the ones that
         // have a No. Series behind them. Document_Type itself is never shown on the card
@@ -18,17 +18,30 @@ namespace CARDIS.Controllers
         // the Index page offers in its "New ..." buttons.
         private static readonly string[] DocumentTypes = { "Quote", "Order", "Invoice", "Credit Memo" };
 
+        // What a line on a sales document can be. A vehicle is sold by its VIN - the car in
+        // stock, not a model from the catalogue - which is what the vehicle sales entry
+        // writes onto the invoice it makes, so there is no Model here.
+        private static readonly string[] LineTypes =
+        {
+            DocumentLineTypes.Item,
+            DocumentLineTypes.Vehicle,
+            DocumentLineTypes.Account,
+            DocumentLineTypes.Labor,
+            DocumentLineTypes.Comment
+        };
+
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
         private readonly SalesInvoicePostingService _postingService;
         private readonly SalesShipmentPostingService _shipmentPostingService;
         private readonly ICurrentUserService _currentUser;
         private readonly IDocumentDefaultsService _defaults;
+        private readonly IReservationService _reservations;
 
         public SalesInvoiceHeadersController(
             CardisDbContext context, NumberSeriesService numberSeriesService, SalesInvoicePostingService postingService,
             SalesShipmentPostingService shipmentPostingService, ICurrentUserService currentUser,
-            IDocumentDefaultsService defaults)
+            IDocumentDefaultsService defaults, IReservationService reservations)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
@@ -36,6 +49,7 @@ namespace CARDIS.Controllers
             _shipmentPostingService = shipmentPostingService;
             _currentUser = currentUser;
             _defaults = defaults;
+            _reservations = reservations;
         }
 
         private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
@@ -266,8 +280,37 @@ namespace CARDIS.Controllers
                 })
                 .ToListAsync();
 
+            FillLineTypeChoices(vm, vm.Lines.Select(l => l.Type));
+
             return View(vm);
         }
+
+        /// <summary>
+        /// What the new-line row offers and what it starts on. Both come from the server, so
+        /// a line added without JavaScript starts as the same type as one added from the card.
+        /// </summary>
+        private static void FillLineTypeChoices(SalesInvoiceHeaderCardViewModel vm, IEnumerable<string?> lineTypes)
+        {
+            vm.LineTypes = LineTypes;
+            vm.DefaultLineType = DocumentLineTypes.DefaultFor(lineTypes, LineTypes);
+        }
+
+        /// <summary>The types of the lines this document already has.</summary>
+        private async Task<List<string?>> LineTypesOfAsync(string documentType, string no) =>
+            await _context.SalesInvoiceLines
+                .Where(l => l.Document_Type == documentType && l.Document_No == no)
+                .Select(l => l.Type)
+                .ToListAsync();
+
+        private Task<List<string?>> LineTypesOfAsync(SalesInvoiceHeader header) =>
+            LineTypesOfAsync(header.Document_Type, header.Document_No);
+
+        /// <summary>
+        /// The type a new line on this document starts as, read from the document itself -
+        /// used when a line is posted without one at all.
+        /// </summary>
+        private async Task<string> DefaultLineTypeAsync(string documentType, string no) =>
+            DocumentLineTypes.DefaultFor(await LineTypesOfAsync(documentType, no), LineTypes);
 
         [HttpPost]
         [ValidateAntiForgeryToken]
@@ -286,6 +329,7 @@ namespace CARDIS.Controllers
 
             if (!ModelState.IsValid)
             {
+                FillLineTypeChoices(vm, await LineTypesOfAsync(existing));
 
                 return View(vm);
             }
@@ -301,6 +345,8 @@ namespace CARDIS.Controllers
             if (refusal != null)
             {
                 ModelState.AddModelError(nameof(vm.Customer_No), refusal);
+
+                FillLineTypeChoices(vm, await LineTypesOfAsync(existing));
 
                 return View(vm);
             }
@@ -320,25 +366,39 @@ namespace CARDIS.Controllers
         /// </summary>
         private async Task ApplyHeaderEditsAsync(SalesInvoiceHeader existing, SalesInvoiceHeaderCardViewModel vm)
         {
-            var customerChanged = !string.Equals(existing.Customer_No, vm.Customer_No, StringComparison.OrdinalIgnoreCase);
+            // Only the fields this post actually carried are written. A post that says
+            // nothing about the customer leaves the customer as the database has it, so no
+            // action can blank a header by posting less than the whole card.
+            var posted = PostedHeaderFields();
 
-            existing.Posting_Date = vm.Posting_Date;
-            existing.Document_Date = vm.Document_Date;
-            existing.Due_Date = vm.Due_Date;
-            existing.Promised_Delivery_Date = vm.Promised_Delivery_Date;
-            existing.Customer_No = vm.Customer_No;
-            existing.Sell_to_Customer_Name = vm.Sell_to_Customer_Name;
-            existing.General_Group_Code = vm.General_Group_Code;
-            existing.VAT_Group_Code = vm.VAT_Group_Code;
-            existing.Customer_Posting_Group = vm.Customer_Posting_Group;
-            existing.Salesperson_Code = vm.Salesperson_Code;
-            existing.Purch_Order_Type = vm.Purch_Order_Type;
-            existing.Currency_Code = vm.Currency_Code;
-            existing.Payment_Terms_Code = vm.Payment_Terms_Code;
-            existing.Payment_Method_Code = vm.Payment_Method_Code;
-            // Location_Code is deliberately not copied: the location is decided when the
-            // document is created, because the number it was given came from it.
-            existing.Status = vm.Status ?? existing.Status;
+            var customerChanged = posted.Has(nameof(vm.Customer_No))
+                && !string.Equals(existing.Customer_No, vm.Customer_No, StringComparison.OrdinalIgnoreCase);
+
+            if (posted.Has(nameof(vm.Posting_Date))) existing.Posting_Date = vm.Posting_Date;
+            if (posted.Has(nameof(vm.Document_Date))) existing.Document_Date = vm.Document_Date;
+            if (posted.Has(nameof(vm.Due_Date))) existing.Due_Date = vm.Due_Date;
+            if (posted.Has(nameof(vm.Promised_Delivery_Date))) existing.Promised_Delivery_Date = vm.Promised_Delivery_Date;
+            if (posted.Has(nameof(vm.Customer_No))) existing.Customer_No = vm.Customer_No;
+            if (posted.Has(nameof(vm.Sell_to_Customer_Name))) existing.Sell_to_Customer_Name = vm.Sell_to_Customer_Name;
+            if (posted.Has(nameof(vm.General_Group_Code))) existing.General_Group_Code = vm.General_Group_Code;
+            if (posted.Has(nameof(vm.VAT_Group_Code))) existing.VAT_Group_Code = vm.VAT_Group_Code;
+            if (posted.Has(nameof(vm.Customer_Posting_Group))) existing.Customer_Posting_Group = vm.Customer_Posting_Group;
+            if (posted.Has(nameof(vm.Salesperson_Code))) existing.Salesperson_Code = vm.Salesperson_Code;
+            if (posted.Has(nameof(vm.Purch_Order_Type))) existing.Purch_Order_Type = vm.Purch_Order_Type;
+            if (posted.Has(nameof(vm.Currency_Code))) existing.Currency_Code = vm.Currency_Code;
+            if (posted.Has(nameof(vm.Payment_Terms_Code))) existing.Payment_Terms_Code = vm.Payment_Terms_Code;
+            if (posted.Has(nameof(vm.Payment_Method_Code))) existing.Payment_Method_Code = vm.Payment_Method_Code;
+
+            // The card locks these, so what the form says about them is ignored: the No. and
+            // the branch identify the document, the location picked the number series it was
+            // given, and the totals are added up from the lines.
+            //   Document_No, Branch_ID, Location_Code, Amount, Amount_Including_VAT, Order_No, Quote_No
+
+            // A status the form left out keeps the one the document has.
+            if (posted.Has(nameof(vm.Status)) && !string.IsNullOrWhiteSpace(vm.Status))
+            {
+                existing.Status = vm.Status;
+            }
 
             // A new customer brings their own terms wholesale; otherwise only the gaps are
             // filled, so a value someone typed over is never pulled back.
@@ -371,6 +431,13 @@ namespace CARDIS.Controllers
         private async Task<string?> CustomerChangeRefusalAsync(
             SalesInvoiceHeader existing, SalesInvoiceHeaderCardViewModel vm)
         {
+            // A post that says nothing about the customer is not changing the customer - the
+            // field simply did not travel with it, and the stored one stays.
+            if (!PostedHeaderFields().Has(nameof(vm.Customer_No)))
+            {
+                return null;
+            }
+
             if (string.Equals(existing.Customer_No, vm.Customer_No, StringComparison.OrdinalIgnoreCase))
             {
                 return null;
@@ -406,41 +473,26 @@ namespace CARDIS.Controllers
 
             if (existing == null)
             {
-                return NotFound(new { saved = false, message = "Doklad nebyl nalezen." });
+                return HeaderMissing();
             }
 
             if (existing.Status == "Converted")
             {
-                return Conflict(new
-                {
-                    saved = false,
-                    message = "Doklad byl zkonvertován a nelze ho dále upravovat."
-                });
+                return HeaderLocked("Doklad byl zkonvertován a nelze ho dále upravovat.");
             }
 
             await ValidateLookupFieldsAsync(vm);
 
             if (!ModelState.IsValid)
             {
-                var errors = ModelState
-                    .Where(entry => entry.Value != null && entry.Value.Errors.Count > 0)
-                    .ToDictionary(
-                        entry => entry.Key,
-                        entry => string.Join(" ", entry.Value!.Errors.Select(error => error.ErrorMessage)));
-
-                return BadRequest(new { saved = false, message = "Chyba při ukládání", errors });
+                return HeaderInvalid();
             }
 
             var refusal = await CustomerChangeRefusalAsync(existing, vm);
 
             if (refusal != null)
             {
-                return BadRequest(new
-                {
-                    saved = false,
-                    message = refusal,
-                    errors = new Dictionary<string, string> { ["Customer_No"] = refusal }
-                });
+                return HeaderRefused(refusal, nameof(vm.Customer_No));
             }
 
             await ApplyHeaderEditsAsync(existing, vm);
@@ -451,26 +503,22 @@ namespace CARDIS.Controllers
             // the lookup codes as they were normalized (a code typed in the wrong case or
             // picked by description snaps back to the stored one), and anything the customer
             // filled in - so a card whose JavaScript did not fire still catches up on save.
-            return Json(new
+            return HeaderSaved(new Dictionary<string, string?>
             {
-                saved = true,
-                fields = new Dictionary<string, string?>
-                {
-                    ["Amount"] = existing.Amount?.ToString(),
-                    ["Amount_Including_VAT"] = existing.Amount_Including_VAT?.ToString(),
-                    ["Customer_No"] = existing.Customer_No,
-                    ["Sell_to_Customer_Name"] = existing.Sell_to_Customer_Name,
-                    ["General_Group_Code"] = existing.General_Group_Code,
-                    ["VAT_Group_Code"] = existing.VAT_Group_Code,
-                    ["Customer_Posting_Group"] = existing.Customer_Posting_Group,
-                    ["Salesperson_Code"] = existing.Salesperson_Code,
-                    ["Currency_Code"] = existing.Currency_Code,
-                    ["Payment_Terms_Code"] = existing.Payment_Terms_Code,
-                    ["Payment_Method_Code"] = existing.Payment_Method_Code,
-                    ["Due_Date"] = existing.Due_Date?.ToString("yyyy-MM-dd"),
-                    ["Location_Code"] = existing.Location_Code,
-                    ["Status"] = existing.Status
-                }
+                ["Amount"] = existing.Amount?.ToString(),
+                ["Amount_Including_VAT"] = existing.Amount_Including_VAT?.ToString(),
+                ["Customer_No"] = existing.Customer_No,
+                ["Sell_to_Customer_Name"] = existing.Sell_to_Customer_Name,
+                ["General_Group_Code"] = existing.General_Group_Code,
+                ["VAT_Group_Code"] = existing.VAT_Group_Code,
+                ["Customer_Posting_Group"] = existing.Customer_Posting_Group,
+                ["Salesperson_Code"] = existing.Salesperson_Code,
+                ["Currency_Code"] = existing.Currency_Code,
+                ["Payment_Terms_Code"] = existing.Payment_Terms_Code,
+                ["Payment_Method_Code"] = existing.Payment_Method_Code,
+                ["Due_Date"] = existing.Due_Date?.ToString("yyyy-MM-dd"),
+                ["Location_Code"] = existing.Location_Code,
+                ["Status"] = existing.Status
             });
         }
 
@@ -618,6 +666,14 @@ namespace CARDIS.Controllers
                 return RedirectToAction("Card", new { documentType, no });
             }
 
+            // The card shows the default picked already, but the server is what decides it:
+            // a line posted without a type - straight to this action, no JavaScript - starts
+            // as the same type as one added from the card.
+            if (string.IsNullOrWhiteSpace(type))
+            {
+                type = await DefaultLineTypeAsync(documentType, no);
+            }
+
             // No. is typed into a type-ahead field, so what arrives here is whatever the user
             // wrote - it has to be checked against the lookup table and normalised to the
             // code as that table spells it.
@@ -757,6 +813,18 @@ namespace CARDIS.Controllers
             if (header?.Status == "Converted")
             {
                 TempData["PostError"] = "Order byl již zkonvertován na Invoice a nelze dále upravovat.";
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            // Somebody is counting on this line. Dropping it would leave reservation entries
+            // pointing at a line that is not there, so the user cancels the reservation first
+            // and then decides again.
+            var refusal = await _reservations.CheckLineChangeAsync(
+                ReservationSourceType.SalesLine, no, lineNo, newQuantity: null);
+
+            if (refusal != null)
+            {
+                TempData["PostError"] = refusal;
                 return RedirectToAction("Card", new { documentType, no });
             }
 
@@ -1365,7 +1433,9 @@ namespace CARDIS.Controllers
                 {
                     var location = SalesShipmentPostingService.LocationOf(line, header);
                     var outstanding = SalesShipmentPostingService.OutstandingQuantity(line);
-                    var available = await _shipmentPostingService.AvailableStockAsync(line.No_, location);
+                    // What this line could take: free stock plus its own reservations.
+                    var available = await _shipmentPostingService.AvailableStockAsync(
+                        line.No_, location, header.Document_No, line.Line_No);
 
                     vm.Lines.Add(new SalesShipLineViewModel
                     {

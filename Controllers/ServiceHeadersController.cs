@@ -16,13 +16,23 @@ namespace CARDIS.Controllers
     /// sales one is VIN - the vehicle being serviced, looked up from Vehicle.
     /// </summary>
     [HasDocumentPermission("Service", "View")]
-    public class ServiceHeadersController : Controller
+    public class ServiceHeadersController : DocumentCardController
     {
         // The document types a new Service document can be created as - i.e. the ones that
         // have a No. Series behind them. Document_Type itself is never shown on the card
         // (it comes from the route and travels in a hidden field), so this list is what
         // the Index page offers in its "New ..." buttons.
         private static readonly string[] DocumentTypes = { "Quote", "Order", "Invoice", "Credit Memo" };
+
+        // What a line on a service document can be. The serviced vehicle belongs to the
+        // document (VIN in the header), not to a line, so there is no vehicle type here.
+        private static readonly string[] LineTypes =
+        {
+            DocumentLineTypes.Item,
+            DocumentLineTypes.Labor,
+            DocumentLineTypes.Account,
+            DocumentLineTypes.Comment
+        };
 
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
@@ -261,8 +271,37 @@ namespace CARDIS.Controllers
                 })
                 .ToListAsync();
 
+            FillLineTypeChoices(vm, vm.Lines.Select(l => l.Type));
+
             return View(vm);
         }
+
+        /// <summary>
+        /// What the new-line row offers and what it starts on. Both come from the server, so
+        /// a line added without JavaScript starts as the same type as one added from the card.
+        /// </summary>
+        private static void FillLineTypeChoices(ServiceHeaderCardViewModel vm, IEnumerable<string?> lineTypes)
+        {
+            vm.LineTypes = LineTypes;
+            vm.DefaultLineType = DocumentLineTypes.DefaultFor(lineTypes, LineTypes);
+        }
+
+        /// <summary>The types of the lines this document already has.</summary>
+        private async Task<List<string?>> LineTypesOfAsync(string documentType, string no) =>
+            await _context.ServiceLines
+                .Where(l => l.Document_Type == documentType && l.Document_No == no)
+                .Select(l => l.Type)
+                .ToListAsync();
+
+        private Task<List<string?>> LineTypesOfAsync(ServiceHeader header) =>
+            LineTypesOfAsync(header.Document_Type, header.Document_No);
+
+        /// <summary>
+        /// The type a new line on this document starts as, read from the document itself -
+        /// used when a line is posted without one at all.
+        /// </summary>
+        private async Task<string> DefaultLineTypeAsync(string documentType, string no) =>
+            DocumentLineTypes.DefaultFor(await LineTypesOfAsync(documentType, no), LineTypes);
 
         [HttpPost]
         [ValidateAntiForgeryToken]
@@ -282,6 +321,7 @@ namespace CARDIS.Controllers
             if (!ModelState.IsValid)
             {
                 vm.VehicleDescription = await DescribeVehicleAsync(vm.VIN);
+                FillLineTypeChoices(vm, await LineTypesOfAsync(existing));
 
                 return View(vm);
             }
@@ -292,24 +332,99 @@ namespace CARDIS.Controllers
                 return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.Document_No });
             }
 
-            existing.Posting_Date = vm.Posting_Date;
-            existing.Document_Date = vm.Document_Date;
-            existing.Due_Date = vm.Due_Date;
-            existing.Customer_No = vm.Customer_No;
-            existing.Sell_to_Customer_Name = vm.Sell_to_Customer_Name;
-            existing.VIN = vm.VIN;
-            existing.General_Group_Code = vm.General_Group_Code;
-            existing.VAT_Group_Code = vm.VAT_Group_Code;
-            existing.Currency_Code = vm.Currency_Code;
-            existing.Payment_Terms_Code = vm.Payment_Terms_Code;
-            existing.Payment_Method_Code = vm.Payment_Method_Code;
-            // Location_Code is deliberately not copied: the location is decided when the
-            // document is created, because the number it was given came from it.
-            existing.Status = vm.Status ?? existing.Status;
+            ApplyHeaderEdits(existing, vm);
 
             await _context.SaveChangesAsync();
 
             return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.Document_No });
+        }
+
+        /// <summary>
+        /// Writes the card's fields onto the stored document. Only the fields this post
+        /// actually carried are written: a post that says nothing about the customer leaves
+        /// the customer as the database has it, so no action can blank a header by posting
+        /// less than the whole card.
+        /// </summary>
+        private void ApplyHeaderEdits(ServiceHeader existing, ServiceHeaderCardViewModel vm)
+        {
+            var posted = PostedHeaderFields();
+
+            if (posted.Has(nameof(vm.Posting_Date))) existing.Posting_Date = vm.Posting_Date;
+            if (posted.Has(nameof(vm.Document_Date))) existing.Document_Date = vm.Document_Date;
+            if (posted.Has(nameof(vm.Due_Date))) existing.Due_Date = vm.Due_Date;
+            if (posted.Has(nameof(vm.Customer_No))) existing.Customer_No = vm.Customer_No;
+            if (posted.Has(nameof(vm.Sell_to_Customer_Name))) existing.Sell_to_Customer_Name = vm.Sell_to_Customer_Name;
+            if (posted.Has(nameof(vm.VIN))) existing.VIN = vm.VIN;
+            if (posted.Has(nameof(vm.General_Group_Code))) existing.General_Group_Code = vm.General_Group_Code;
+            if (posted.Has(nameof(vm.VAT_Group_Code))) existing.VAT_Group_Code = vm.VAT_Group_Code;
+            if (posted.Has(nameof(vm.Currency_Code))) existing.Currency_Code = vm.Currency_Code;
+            if (posted.Has(nameof(vm.Payment_Terms_Code))) existing.Payment_Terms_Code = vm.Payment_Terms_Code;
+            if (posted.Has(nameof(vm.Payment_Method_Code))) existing.Payment_Method_Code = vm.Payment_Method_Code;
+
+            // The card locks these, so what the form says about them is ignored: the No. and
+            // the branch identify the document, the location picked the number series it was
+            // given, and the totals are added up from the lines.
+            //   Document_No, Branch_ID, Location_Code, Amount, Amount_Including_VAT, Order_No, Quote_No
+
+            // A status the form left out keeps the one the document has.
+            if (posted.Has(nameof(vm.Status)) && !string.IsNullOrWhiteSpace(vm.Status))
+            {
+                existing.Status = vm.Status;
+            }
+        }
+
+        /// <summary>
+        /// The card sends every change to the header here and gets JSON back (see
+        /// wwwroot/js/document-autosave.js), so what the user typed is in the database before
+        /// a line action redirects the page. Validation is the same as the full post; the
+        /// answer only names the fields instead of re-rendering the page.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Service", "Edit")]
+        public async Task<IActionResult> SaveHeader(ServiceHeaderCardViewModel vm)
+        {
+            var existing = await _context.ServiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == vm.OriginalDocumentType && h.Document_No == vm.OriginalNo);
+
+            if (existing == null)
+            {
+                return HeaderMissing();
+            }
+
+            if (existing.Status == "Converted")
+            {
+                return HeaderLocked("Doklad byl zkonvertován a nelze ho dále upravovat.");
+            }
+
+            await ValidateLookupFieldsAsync(vm);
+
+            if (!ModelState.IsValid)
+            {
+                return HeaderInvalid();
+            }
+
+            ApplyHeaderEdits(existing, vm);
+
+            await _context.SaveChangesAsync();
+
+            // What the server owns goes back to the card: the totals computed from the lines
+            // and the lookup codes as they were normalized.
+            return HeaderSaved(new Dictionary<string, string?>
+            {
+                ["Amount"] = existing.Amount?.ToString(),
+                ["Amount_Including_VAT"] = existing.Amount_Including_VAT?.ToString(),
+                ["Customer_No"] = existing.Customer_No,
+                ["Sell_to_Customer_Name"] = existing.Sell_to_Customer_Name,
+                ["VIN"] = existing.VIN,
+                ["General_Group_Code"] = existing.General_Group_Code,
+                ["VAT_Group_Code"] = existing.VAT_Group_Code,
+                ["Currency_Code"] = existing.Currency_Code,
+                ["Payment_Terms_Code"] = existing.Payment_Terms_Code,
+                ["Payment_Method_Code"] = existing.Payment_Method_Code,
+                ["Location_Code"] = existing.Location_Code,
+                ["Status"] = existing.Status
+            });
         }
 
         [HttpPost]
@@ -530,6 +645,14 @@ namespace CARDIS.Controllers
             {
                 TempData["PostError"] = "Doklad byl již zkonvertován a nelze dále upravovat.";
                 return RedirectToAction("Card", new { documentType, no });
+            }
+
+            // The card shows the default picked already, but the server is what decides it:
+            // a line posted without a type - straight to this action, no JavaScript - starts
+            // as the same type as one added from the card.
+            if (string.IsNullOrWhiteSpace(type))
+            {
+                type = await DefaultLineTypeAsync(documentType, no);
             }
 
             // No. is typed into a type-ahead field, so what arrives here is whatever the user
