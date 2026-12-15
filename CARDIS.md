@@ -303,11 +303,76 @@ objednávky. Proto je vidět, čí zboží to je, až přijde na sklad.
   `Sales.Order.CancelReservation`, `Inventory.Reservation.View`
   (v rolích ADMIN, PARTS_SALES a WAREHOUSE; MANAGER dostal `.View`
   svým blanket pravidlem).
-- **Diagnostická stránka** `Reservations/Index` (dlaždice Setup →
-  Sklad) je **dočasná**, než rezervace dostanou UI přímo na kartě
-  objednávky: seznam záznamů s filtry, detail, výpočet dostupnosti,
-  testovací rezervování/rušení na řádku a tlačítka kontroly
-  konzistence a přepočtu.
+- **Stránka `Reservations/Index`** (dlaždice Setup → Sklad) už není
+  náhražka UI – od chvíle, kdy rezervace umí karta objednávky, drží
+  to, co jedna karta ukázat nemůže: záznamy napříč doklady s filtry,
+  detail, výpočet dostupnosti, kontrolu konzistence, přepočet a
+  testovací rezervování/rušení na libovolném řádku.
+
+## Rezervace na kartě prodejní objednávky
+Rezervovat se dá **jen na prodejní objednávce** a **jen na řádku typu
+Item s lokací a zbožím**. Nabídka ani nabídka/faktura/dobropis
+rezervace nemají: nabídka není odsouhlasená a faktura je vyrovnání
+slibu, ne slib sám (`ReservationsApply` na view modelu).
+- **Dva sloupce.** *Rezervováno* je cache na řádku (součet všech
+  otevřených záznamů) a je zároveň odkazem do okna Rezervace řádku.
+  *Krytí* je štítek, který říká, **čím** je to kryté – samotné číslo
+  nerozliší kus na regále od kusu na objednávce, kterou ještě nikdo
+  neposlal.
+- **Štítky** počítá `IReservationCoverageService` na serveru, karta
+  je jen vykreslí: `Kryto ze skladu` (celé nevydané množství ze
+  skladu), `Čeká na dodávku <PO> +N` (jen nákup; první objednávka
+  jménem, zbytek počtem, aby se štítek vešel), `V sešitu`,
+  `Bez krytí` a `Částečně`. **Částečně** je buď smíšené krytí, nebo
+  krytí, které nedosáhne na celé nevydané množství – řádek z půlky
+  na regále a z půlky na objednávce není ani jedno z toho, a tvrdit
+  jedno by tu druhou půlku zamlčelo. Rozpis je v tooltipu vždy.
+  Řádek, který rezervovat nejde, **nemá štítek žádný** – „Bez krytí“
+  u komentáře by bylo sebevědomé tvrzení o něčem, co se netýká.
+- **Rozsah akce**: zaškrtnuté řádky, jinak všechny. Zaškrtávátka
+  žijí jen v prohlížeči a jedou s akcí; tlačítko říká dopředu
+  „Rezervovat (3 označené)“ nebo „Rezervovat (všechny)“ a potvrzení
+  jmenuje počet řádků, které se opravdu zkusí – **stejné číslo pak
+  hlásí i souhrn**, jinak by si odporovaly.
+- **Čtyři volby** (Automaticky, Jen sklad, Jen sešit, Zrušit
+  rezervaci) jedou jednou akcí `Reserve`; `Cancel` není mód služby,
+  ale v menu je čtvrtou položkou, tak cestuje jako mód. Právo se
+  kontroluje **per volba** (`Sales.Order.Reserve` /
+  `Sales.Order.CancelReservation`) – skrytí položky v menu je
+  slušnost, rozhoduje server. `PurchaseOnly` karta nenabízí a
+  posláním pole si ho nikdo nevynutí.
+- **Množství se nepočítá tady.** `ReserveAsync` si nevydané mínus
+  rezervované odvodí samo; dopočítat to v controlleru by byl druhý
+  názor na tutéž otázku.
+- **Chyba jednoho řádku ostatní nezastaví** – doklad s osmi řádky a
+  jedním neznámým zbožím má skončit se sedmi rezervacemi a jednou
+  chybou, ne bez ničeho. Souhrn proto odděluje **chyby** (něco se
+  pokazilo) od **přeskočených** (doklad je takový, jaký je: jiný typ
+  řádku, chybí lokace, vše vydáno, vše rezervováno).
+- **Dvojklik**: formulář má příznak `submitting`. Tlačítka se
+  zneviditelňují **až o tik později** – zakázané tlačítko se do
+  odeslání nezapočítá, takže vypnout je rovnou v obsluze `submit` by
+  shodilo `mode` ze samotného odeslání (vyladěno proti živé kartě).
+  Server je navíc sám o sobě odolný: druhý pokus najde řádek už
+  rezervovaný a přeskočí ho.
+- **Formulář má `data-requires-save="false"`.** `document-autosave.js`
+  jinak každý POST v `<main>` zachytí, uloží hlavičku a pošle znovu
+  přes `form.submit()` – a to nenese stisknuté tlačítko, takže by se
+  volba ztratila. Rezervace čte řádky, ne neuloženou hlavičku, takže
+  tu není co flushovat.
+- **Okno Rezervace řádku** (`LineReservations`) ukazuje **i uzavřené
+  a zrušené** záznamy a u každého řetěz přes `Parent_Entry_No` –
+  záznamy se nemažou, takže tohle je místo, kde se odpoví „kdo to
+  slíbil a jak to dopadlo“. Zrušit jde celý řádek i jednotlivý
+  záznam. Čtení okna nepotřebuje víc práv než čtení objednávky.
+- **Řetěz staví `IReservationChainService`** – vytažený z
+  `ReservationsController`, protože ho teď kreslí dvě stránky a
+  druhá kopie té procházky by byla druhá šance splést si pojistku
+  proti smyčce v `Parent_Entry_No` (není to cizí klíč).
+- **Odmítnutí smazání řádku** (`CheckLineChangeAsync`) se na kartě
+  ukáže i s **odkazem do okna** té konkrétní řádky. Samotná věta
+  „nejdřív ji zrušte“ nechá uživatele stát – na kartě nic neříká,
+  kde se rezervace ruší.
 
 ## Rezervace a účtování skladových pohybů
 Sklad opouští zboží v CARDIS **jedinou cestou** –

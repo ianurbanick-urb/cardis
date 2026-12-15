@@ -33,6 +33,8 @@ builder.Services.AddScoped<IRequirementWorksheetService, RequirementWorksheetSer
 builder.Services.AddScoped<IRequirementWorksheetProcessingService, RequirementWorksheetProcessingService>();
 builder.Services.AddScoped<IPurchaseReceiptInvoicingService, PurchaseReceiptInvoicingService>();
 builder.Services.AddScoped<IReservationService, ReservationService>();
+builder.Services.AddScoped<IReservationChainService, ReservationChainService>();
+builder.Services.AddScoped<IReservationCoverageService, ReservationCoverageService>();
 
 // Sign-in. Identity carries the accounts and the password hashes only - what a user may do is
 // in the CARDIS tables (Role, User_Role, Permission, Role_Permission, User_Permission), so

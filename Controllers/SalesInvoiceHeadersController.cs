@@ -37,11 +37,23 @@ namespace CARDIS.Controllers
         private readonly ICurrentUserService _currentUser;
         private readonly IDocumentDefaultsService _defaults;
         private readonly IReservationService _reservations;
+        private readonly IReservationChainService _chains;
+        private readonly IReservationCoverageService _coverage;
+
+        /// <summary>
+        /// Cancelling is not one of the service's modes - it is the opposite of reserving -
+        /// but on the card it is a fourth item in the same menu, so it travels as a mode.
+        /// </summary>
+        private const string ReserveMode_Cancel = "Cancel";
+
+        /// <summary>Where the Rezervovat outcome waits while the card is redirected to.</summary>
+        private const string ReservationSummaryKey = "ReservationSummary";
 
         public SalesInvoiceHeadersController(
             CardisDbContext context, NumberSeriesService numberSeriesService, SalesInvoicePostingService postingService,
             SalesShipmentPostingService shipmentPostingService, ICurrentUserService currentUser,
-            IDocumentDefaultsService defaults, IReservationService reservations)
+            IDocumentDefaultsService defaults, IReservationService reservations,
+            IReservationChainService chains, IReservationCoverageService coverage)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
@@ -50,6 +62,8 @@ namespace CARDIS.Controllers
             _currentUser = currentUser;
             _defaults = defaults;
             _reservations = reservations;
+            _chains = chains;
+            _coverage = coverage;
         }
 
         private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
@@ -276,11 +290,41 @@ namespace CARDIS.Controllers
                     Product_Group_Code = l.Product_Group_Code,
                     Line_Amount = l.Line_Amount,
                     VAT_Percent = l.VAT_Percent,
-                    Amount_Including_VAT = l.Amount_Including_VAT
+                    Amount_Including_VAT = l.Amount_Including_VAT,
+                    Reserved_Quantity = l.Reserved_Quantity
                 })
                 .ToListAsync();
 
             FillLineTypeChoices(vm, vm.Lines.Select(l => l.Type));
+
+            // Only an order promises goods, so only an order shows the column, the labels
+            // and the button. A quote has not been agreed to and an invoice is the
+            // settlement of a promise already kept.
+            vm.ReservationsApply = header.Document_Type == "Order" && header.Status != "Converted";
+
+            if (vm.ReservationsApply)
+            {
+                vm.CanReserve = _currentUser.HasPermission(Permissions.SalesOrderReserve);
+                vm.CanCancelReservation =
+                    _currentUser.HasPermission(Permissions.SalesOrderCancelReservation);
+
+                var coverage = await _coverage.ForOrderAsync(header.Document_No);
+
+                foreach (var line in vm.Lines)
+                {
+                    if (coverage.TryGetValue(line.Line_No, out var lineCoverage))
+                    {
+                        line.Coverage = lineCoverage;
+                        line.Coverage_Badge = _coverage.BadgeFor(lineCoverage);
+                    }
+                }
+            }
+
+            if (TempData[ReservationSummaryKey] is string summaryJson)
+            {
+                ViewBag.ReservationSummary = System.Text.Json.JsonSerializer
+                    .Deserialize<ReservationActionSummary>(summaryJson);
+            }
 
             return View(vm);
         }
@@ -828,7 +872,12 @@ namespace CARDIS.Controllers
 
             if (refusal != null)
             {
+                // The refusal states the fact; on its own it leaves the user stuck, because
+                // nothing on the card says where a reservation is cancelled. The line number
+                // travels with it so the card can offer the window itself.
                 TempData["PostError"] = refusal;
+                TempData["ReservationRefusalLine"] = lineNo;
+
                 return RedirectToAction("Card", new { documentType, no });
             }
 
@@ -1551,5 +1600,332 @@ namespace CARDIS.Controllers
                     && l.Line_No == orderLineNo);
         }
 
+
+        // ----- Reservations on the order card -------------------------------------------
+        //
+        // Everything here goes through IReservationService. This controller decides which
+        // lines an action applies to and how the outcome reads; what a reservation is and in
+        // what order supply is taken is the service's business, and is not repeated.
+
+        /// <summary>
+        /// The Rezervovat button. Scope is the ticked lines, or every line when nothing is
+        /// ticked - the button says which before it is pressed.
+        ///
+        /// One line failing does not stop the others: a document with eight lines and one
+        /// unknown item should end up with seven reservations and one error, not nothing.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Reserve(string no, string mode, int[]? lineNos)
+        {
+            var canceling = mode == ReserveMode_Cancel;
+
+            // Checked here rather than with an attribute: one action serves four options and
+            // cancelling is a different right from reserving. Hiding the option in the menu
+            // is courtesy; this is the decision.
+            var required = canceling
+                ? Permissions.SalesOrderCancelReservation
+                : Permissions.SalesOrderReserve;
+
+            if (!_currentUser.HasPermission(required))
+            {
+                return RedirectToAction("Denied", "Account");
+            }
+
+            if (!ReservationMode.All.Contains(mode) && !canceling)
+            {
+                TempData["PostError"] = "Neznámý způsob rezervace.";
+                return RedirectToAction("Card", new { documentType = "Order", no });
+            }
+
+            // PurchaseOnly is a mode the service has and this card does not offer: the brief
+            // asks for stock, worksheet and the automatic walk. Letting it through a posted
+            // field would be a fifth option nobody can see.
+            if (mode == ReservationMode.PurchaseOnly)
+            {
+                TempData["PostError"] = "Rezervace jen z nákupu se z karty neprovádí.";
+                return RedirectToAction("Card", new { documentType = "Order", no });
+            }
+
+            var header = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == "Order" && h.Document_No == no);
+
+            if (header == null)
+            {
+                return NotFound();
+            }
+
+            if (header.Status == "Converted")
+            {
+                TempData["PostError"] = "Order byl již zkonvertován na Invoice a nelze dále upravovat.";
+                return RedirectToAction("Card", new { documentType = "Order", no });
+            }
+
+            var lines = await _context.SalesInvoiceLines
+                .AsNoTracking()
+                .Where(l => l.Document_Type == "Order" && l.Document_No == no)
+                .OrderBy(l => l.Line_No)
+                .ToListAsync();
+
+            var picked = lineNos is { Length: > 0 }
+                ? lines.Where(l => lineNos.Contains(l.Line_No)).ToList()
+                : lines;
+
+            var summary = new ReservationActionSummary
+            {
+                Mode = mode,
+                ModeLabel = ModeLabel(mode),
+
+                // What the action actually tries, which is what the confirmation asked
+                // about: a comment line and a line with no location are still reported
+                // below, but counting them here would contradict the question the user
+                // just answered.
+                LinesConsidered = picked.Count(CanEverBeReserved)
+            };
+
+            foreach (var line in picked)
+            {
+                var skip = WhyNotReservable(line, canceling);
+
+                if (skip != null)
+                {
+                    summary.Skipped.Add(new ReservationActionSkip
+                    {
+                        Line_No = line.Line_No,
+                        Item_No = line.No_,
+                        Reason = skip
+                    });
+
+                    continue;
+                }
+
+                if (canceling)
+                {
+                    var canceled = await _reservations.CancelAsync(
+                        ReservationSourceType.SalesLine, no, line.Line_No);
+
+                    if (!canceled.Success)
+                    {
+                        summary.Errors.Add(new ReservationActionSkip
+                        {
+                            Line_No = line.Line_No,
+                            Item_No = line.No_,
+                            Reason = canceled.ErrorMessage ?? "Zrušení se nepodařilo."
+                        });
+
+                        continue;
+                    }
+
+                    if (canceled.CanceledCount > 0)
+                    {
+                        summary.Lines.Add(new ReservationActionLine
+                        {
+                            Line_No = line.Line_No,
+                            Item_No = line.No_,
+                            CanceledCount = canceled.CanceledCount,
+                            CanceledQuantity = canceled.CanceledQuantity
+                        });
+                    }
+
+                    continue;
+                }
+
+                // Quantity is left to the service: outstanding minus what is already
+                // reserved is its own default, and working it out here would be a second
+                // opinion on the same question.
+                var result = await _reservations.ReserveAsync(
+                    ReservationSourceType.SalesLine, no, line.Line_No, mode);
+
+                if (!result.Success)
+                {
+                    summary.Errors.Add(new ReservationActionSkip
+                    {
+                        Line_No = line.Line_No,
+                        Item_No = line.No_,
+                        Reason = result.ErrorMessage ?? "Rezervace se nepodařila."
+                    });
+
+                    continue;
+                }
+
+                summary.Lines.Add(new ReservationActionLine
+                {
+                    Line_No = line.Line_No,
+                    Item_No = line.No_,
+                    FromStock = result.ReservedFromStock,
+                    FromPurchase = result.ReservedFromPurchase,
+                    ToWorksheet = result.ReservedToWorksheet,
+                    NotCovered = result.NotCovered,
+                    PurchaseOrders = result.Entries
+                        .Where(e => e.Reservation_Type == ReservationType.PurchaseLine
+                            && !string.IsNullOrWhiteSpace(e.Supply_Document_No))
+                        .Select(e => e.Supply_Document_No!)
+                        .Distinct()
+                        .OrderBy(n => n)
+                        .ToList(),
+                    Worksheet_Code = result.Worksheet_Code,
+                    Worksheet_Line_No = result.Worksheet_Line_No
+                });
+            }
+
+            TempData[ReservationSummaryKey] = System.Text.Json.JsonSerializer.Serialize(summary);
+
+            return RedirectToAction("Card", new { documentType = "Order", no });
+        }
+
+        /// <summary>
+        /// Why a line is left alone. Said in the user's terms rather than the service's,
+        /// because these are all facts about the document that the user can see and fix.
+        /// </summary>
+        /// <summary>
+        /// Whether the line could be reserved at all, whatever its quantities. The same
+        /// question the card asks when it decides whether to draw a checkbox, so the two
+        /// cannot drift apart.
+        /// </summary>
+        private static bool CanEverBeReserved(SalesInvoiceLine line) =>
+            DocumentLineTypes.IsItem(line.Type)
+            && !string.IsNullOrWhiteSpace(line.No_)
+            && !string.IsNullOrWhiteSpace(line.Location_Code);
+
+        private static string? WhyNotReservable(SalesInvoiceLine line, bool canceling)
+        {
+            if (!DocumentLineTypes.IsItem(line.Type))
+            {
+                return $"Řádek typu {line.Type} - rezervuje se jen zboží.";
+            }
+
+            if (string.IsNullOrWhiteSpace(line.No_))
+            {
+                return "Chybí zboží.";
+            }
+
+            if (string.IsNullOrWhiteSpace(line.Location_Code))
+            {
+                return "Chybí lokace.";
+            }
+
+            // A cancel has nothing to say about outstanding quantity: a line shipped in full
+            // can still carry an open entry somebody wants rid of.
+            if (canceling)
+            {
+                return line.Reserved_Quantity > 0m ? null : "Řádek nemá otevřenou rezervaci.";
+            }
+
+            var outstanding = (line.Quantity ?? 0m) - (line.Quantity_Shipped ?? 0m);
+
+            if (outstanding <= 0m)
+            {
+                return "Vše vydáno.";
+            }
+
+            if (line.Reserved_Quantity >= outstanding)
+            {
+                return "Vše rezervováno.";
+            }
+
+            return null;
+        }
+
+        private static string ModeLabel(string mode) => mode switch
+        {
+            ReservationMode.Auto => "Automaticky",
+            ReservationMode.StockOnly => "Jen sklad",
+            ReservationMode.WorksheetOnly => "Jen sešit",
+            ReserveMode_Cancel => "Zrušit rezervaci",
+            _ => mode
+        };
+
+        /// <summary>
+        /// The per-line window: every entry the line ever had, with its chain. Reading it
+        /// needs no more right than reading the order.
+        /// </summary>
+        [HttpGet]
+        public async Task<IActionResult> LineReservations(string no, int lineNo)
+        {
+            var line = await _context.SalesInvoiceLines
+                .AsNoTracking()
+                .FirstOrDefaultAsync(l =>
+                    l.Document_Type == "Order" && l.Document_No == no && l.Line_No == lineNo);
+
+            if (line == null)
+            {
+                return NotFound();
+            }
+
+            var entries = await _context.ReservationEntries
+                .AsNoTracking()
+                .Where(e => e.Source_Type == ReservationSourceType.SalesLine
+                    && e.Source_Document_No == no
+                    && e.Source_Line_No == lineNo)
+                .OrderByDescending(e => e.Entry_No)
+                .ToListAsync();
+
+            var vm = new SalesLineReservationsViewModel
+            {
+                Document_No = no,
+                Line_No = lineNo,
+                Item_No = line.No_,
+                Description = line.Description,
+                Location_Code = line.Location_Code,
+                Quantity = line.Quantity,
+                Quantity_Shipped = line.Quantity_Shipped,
+                Reserved_Quantity = line.Reserved_Quantity,
+                CanCancelReservation = _currentUser.HasPermission(Permissions.SalesOrderCancelReservation)
+            };
+
+            foreach (var entry in entries)
+            {
+                vm.Entries.Add(new SalesLineReservationRow
+                {
+                    Entry_No = entry.Entry_No,
+                    Parent_Entry_No = entry.Parent_Entry_No,
+                    Status = entry.Status,
+                    Reservation_Type = entry.Reservation_Type,
+                    Quantity = entry.Quantity,
+                    Supply = ReservationChainService.DescribeSupply(entry),
+                    Created_By = entry.Created_By,
+                    Created_Date = entry.Created_Date,
+                    Status_Changed_By = entry.Status_Changed_By,
+                    Status_Changed_Date = entry.Status_Changed_Date,
+                    Chain = await _chains.BuildChainAsync(entry.Entry_No)
+                });
+            }
+
+            return View(vm);
+        }
+
+        /// <summary>
+        /// Cancel from the window: the whole line, or one entry of it. The service decides
+        /// what cancelling means and recalculates what it touched.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> CancelLineReservations(string no, int lineNo, int? entryNo)
+        {
+            if (!_currentUser.HasPermission(Permissions.SalesOrderCancelReservation))
+            {
+                return RedirectToAction("Denied", "Account");
+            }
+
+            var result = await _reservations.CancelAsync(
+                ReservationSourceType.SalesLine, no, lineNo, entryNo);
+
+            if (!result.Success)
+            {
+                TempData["PostError"] = result.ErrorMessage;
+            }
+            else if (result.CanceledCount == 0)
+            {
+                TempData["PostError"] = "Na řádku nebyla žádná otevřená rezervace ke zrušení.";
+            }
+            else
+            {
+                TempData["PostResult"] =
+                    $"Zrušeno {result.CanceledCount} rezervací řádku {lineNo} "
+                    + $"({result.CanceledQuantity:0.##} ks uvolněno).";
+            }
+
+            return RedirectToAction("LineReservations", new { no, lineNo });
+        }
     }
 }

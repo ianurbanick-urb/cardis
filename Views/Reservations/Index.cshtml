@@ -1,4 +1,4 @@
-@using CARDIS.Models
+﻿@using CARDIS.Models
 @model CARDIS.ViewModels.ReservationsViewModel
 
 @{
@@ -9,9 +9,11 @@
 
 <p class="text-muted">
     Rezervace není číslo na lokaci, ale závazek: tenhle kus z téhle vrstvy, nebo tenhle kus
-    z téhle nákupní objednávky, patří tomuhle řádku prodejní objednávky. Stránka je dočasná -
-    rezervace budou nakonec přímo na kartě objednávky. Záznamy se nikdy nemažou, zrušení jen
-    přepne stav a uloží, kdo a kdy.
+    z téhle nákupní objednávky, patří tomuhle řádku prodejní objednávky. Běžná práce
+    s rezervacemi je na <strong>kartě prodejní objednávky</strong> (tlačítko Rezervovat,
+    sloupce Rezervováno a Krytí, okno Rezervace řádku); tahle stránka zůstává pro pohled
+    napříč doklady, dostupnost, kontrolu konzistence a přepočet. Záznamy se nikdy nemažou,
+    zrušení jen přepne stav a uloží, kdo a kdy.
 </p>
 
 @if (TempData["Result"] is string result)
@@ -153,8 +155,8 @@
                         <p class="form-text mb-0">
                             Prázdné množství u rezervace znamená „co zbývá nerezervováno z nevydaného
                             množství řádku“. Změna množství je tu jen proto, aby šlo vyzkoušet pravidlo
-                            o rezervovaném řádku - karta objednávky ani nákupní karta editaci množství
-                            zatím nemají. U nákupního řádku se doklad a řádek čtou ze stejných dvou
+                            o rezervovaném řádku - rezervovat a rušit jde z karty objednávky, ale
+                            editaci množství řádku karta pořád nemá. U nákupního řádku se doklad a řádek čtou ze stejných dvou
                             polí výše, jen se berou jako nákupní objednávka.
                         </p>
                     </div>

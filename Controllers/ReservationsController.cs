@@ -1,4 +1,4 @@
-using CARDIS.Authorization;
+﻿using CARDIS.Authorization;
 using CARDIS.Data;
 using CARDIS.Models;
 using CARDIS.Services;
@@ -11,11 +11,12 @@ namespace CARDIS.Controllers
     /// <summary>
     /// Setup → Sklad: the reservation overview.
     ///
-    /// A temporary diagnostic page. Reservations are going to live on the sales order card
-    /// itself; until they do, this is where they can be seen and exercised - the entries with
-    /// their filters, what one entry points at, the availability calculation, and a test form
-    /// that reserves or cancels on a named order line. Everything here goes through
-    /// <see cref="IReservationService"/>, so what it shows is what the document card will do.
+    /// The cross-document view. Day-to-day reserving now happens on the sales order card
+    /// (see SalesInvoiceHeadersController.Reserve); this page keeps what a single card cannot
+    /// show - entries across every document with their filters, what one entry points at, the
+    /// availability calculation, the consistency check and the recalculation, plus a test form
+    /// that reserves or cancels on a named line. Everything here goes through
+    /// <see cref="IReservationService"/>, the same service the card calls.
     /// </summary>
     [HasPermission(Permissions.InventoryReservationView)]
     public class ReservationsController : Controller
@@ -29,13 +30,16 @@ namespace CARDIS.Controllers
         private readonly CardisDbContext _context;
         private readonly IReservationService _reservations;
         private readonly ICurrentUserService _currentUser;
+        private readonly IReservationChainService _chains;
 
         public ReservationsController(
-            CardisDbContext context, IReservationService reservations, ICurrentUserService currentUser)
+            CardisDbContext context, IReservationService reservations,
+            ICurrentUserService currentUser, IReservationChainService chains)
         {
             _context = context;
             _reservations = reservations;
             _currentUser = currentUser;
+            _chains = chains;
         }
 
         public async Task<IActionResult> Index(
@@ -342,7 +346,7 @@ namespace CARDIS.Controllers
                     Source_Type = e.Source_Type,
                     Source_Document_No = e.Source_Document_No,
                     Source_Line_No = e.Source_Line_No,
-                    Supply = DescribeSupply(e),
+                    Supply = ReservationChainService.DescribeSupply(e),
                     Created_Date = e.Created_Date,
                     Created_By = e.Created_By
                 })
@@ -360,96 +364,6 @@ namespace CARDIS.Controllers
             }
 
             return vm;
-        }
-
-        private static string DescribeSupply(ReservationEntry entry) => entry.Reservation_Type switch
-        {
-            ReservationType.Stock => entry.Supply_Entry_No.HasValue ? $"ILE {entry.Supply_Entry_No}" : "-",
-            ReservationType.PurchaseLine => $"{entry.Supply_Document_No} / {entry.Supply_Line_No}",
-            ReservationType.Worksheet => $"{entry.Supply_Document_No} / {entry.Supply_Line_No}",
-            _ => "-"
-        };
-
-        /// <summary>
-        /// The promise read end to end. Walks up Parent_Entry_No to whatever started it, then
-        /// back down through everything made out of it, so one open stock reservation can be
-        /// traced back to the purchase order it was originally placed against and forward to
-        /// however it ended.
-        ///
-        /// A diagnostic page, so the walk is bounded rather than trusting the data: a parent
-        /// loop would otherwise hang the request.
-        /// </summary>
-        private async Task<IReadOnlyList<ReservationChainStep>> BuildChainAsync(int entryNo)
-        {
-            const int MaxLinks = 50;
-
-            var root = entryNo;
-            var seen = new HashSet<int> { entryNo };
-
-            while (seen.Count < MaxLinks)
-            {
-                var parent = await _context.ReservationEntries
-                    .AsNoTracking()
-                    .Where(e => e.Entry_No == root)
-                    .Select(e => e.Parent_Entry_No)
-                    .FirstOrDefaultAsync();
-
-                if (!parent.HasValue || !seen.Add(parent.Value))
-                {
-                    break;
-                }
-
-                root = parent.Value;
-            }
-
-            var chain = new List<ReservationChainStep>();
-            await AppendDescendantsAsync(root, 0, entryNo, chain, MaxLinks);
-
-            return chain;
-        }
-
-        private async Task AppendDescendantsAsync(
-            int entryNo, int depth, int current, List<ReservationChainStep> chain, int max)
-        {
-            if (chain.Count >= max)
-            {
-                return;
-            }
-
-            var entry = await _context.ReservationEntries
-                .AsNoTracking()
-                .FirstOrDefaultAsync(e => e.Entry_No == entryNo);
-
-            if (entry == null)
-            {
-                return;
-            }
-
-            chain.Add(new ReservationChainStep
-            {
-                Entry_No = entry.Entry_No,
-                Parent_Entry_No = entry.Parent_Entry_No,
-                Status = entry.Status,
-                Reservation_Type = entry.Reservation_Type,
-                Quantity = entry.Quantity,
-                Supply = DescribeSupply(entry),
-                Status_Changed_Date = entry.Status_Changed_Date,
-                Status_Changed_By = entry.Status_Changed_By,
-                Depth = depth,
-                Is_Current = entry.Entry_No == current
-            });
-
-            var children = await _context.ReservationEntries
-                .AsNoTracking()
-                .Where(e => e.Parent_Entry_No == entryNo)
-                .OrderBy(e => e.Entry_No)
-                .Select(e => e.Entry_No)
-                .ToListAsync();
-
-            foreach (var child in children)
-            {
-                await AppendDescendantsAsync(child, depth + 1, current, chain, max);
-            }
         }
 
         private async Task<ReservationDetailViewModel?> BuildDetailAsync(int entryNo)
@@ -477,7 +391,7 @@ namespace CARDIS.Controllers
                     .OrderBy(e => e.Entry_No)
                     .Select(e => e.Entry_No)
                     .ToListAsync(),
-                Chain = await BuildChainAsync(entryNo)
+                Chain = await _chains.BuildChainAsync(entryNo)
             };
 
             var line = await _context.SalesInvoiceLines

@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using System.Linq;
 
 namespace CARDIS.ViewModels
 {
@@ -70,5 +71,28 @@ namespace CARDIS.ViewModels
             CARDIS.Models.DocumentLineTypes.DefaultQuantityFor(DefaultLineType);
 
         public List<SalesInvoiceLineRowViewModel> Lines { get; set; } = new();
+
+        /// <summary>
+        /// Whether this card shows reservations at all. Only a sales order promises goods -
+        /// a quote has not been agreed to, and an invoice or credit memo is the settlement,
+        /// not the promise.
+        /// </summary>
+        public bool ReservationsApply { get; set; }
+
+        /// <summary>Sales.Order.Reserve: may offer Automaticky, Jen sklad and Jen sešit.</summary>
+        public bool CanReserve { get; set; }
+
+        /// <summary>Sales.Order.CancelReservation: may offer Zrušit rezervaci.</summary>
+        public bool CanCancelReservation { get; set; }
+
+        /// <summary>
+        /// The button is drawn for anybody holding either right; which options it carries
+        /// is then decided per right, so somebody who may only cancel does not see a menu
+        /// of things the server would refuse.
+        /// </summary>
+        public bool ShowReservationButton => ReservationsApply && (CanReserve || CanCancelReservation);
+
+        /// <summary>How many lines a reserve or cancel would consider, for the button label.</summary>
+        public int ReservableLineCount => Lines.Count(l => l.Reservable);
     }
 }

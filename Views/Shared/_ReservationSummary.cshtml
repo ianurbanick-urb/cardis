@@ -1,0 +1,131 @@
+﻿@model CARDIS.ViewModels.ReservationActionSummary
+
+@*
+    What the Rezervovat button just did, line by line. Shown on the card itself: the user is
+    working on this document, and a result page would take them away from it.
+*@
+
+<div class="card mb-3 border-primary" id="reservationSummary" data-test="reservation-summary">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>@Model.ModeLabel</strong>
+        <span class="text-muted small">
+            @Model.LinesConsidered @(Model.LinesConsidered == 1 ? "řádek" : "řádků") zpracováno
+        </span>
+    </div>
+
+    <div class="card-body">
+        @if (!Model.AnythingHappened && Model.Errors.Count == 0 && Model.Skipped.Count == 0)
+        {
+            <p class="mb-0 text-muted">Nebylo co udělat.</p>
+        }
+
+        @if (Model.AnythingHappened)
+        {
+            @if (Model.Mode == "Cancel")
+            {
+                <p class="mb-2">
+                    Zrušeno <strong>@Model.TotalCanceled</strong> rezervací.
+                </p>
+            }
+            else
+            {
+                <p class="mb-2">
+                    Ze skladu <strong>@Model.TotalFromStock.ToString("0.##")</strong>,
+                    z nákupu <strong>@Model.TotalFromPurchase.ToString("0.##")</strong>,
+                    do sešitu <strong>@Model.TotalToWorksheet.ToString("0.##")</strong>,
+                    bez krytí <strong>@Model.TotalNotCovered.ToString("0.##")</strong>.
+                </p>
+            }
+
+            <table class="table table-sm mb-0 align-middle" data-test="reservation-summary-lines">
+                <thead>
+                    <tr>
+                        <th>Řádek</th>
+                        <th>Zboží</th>
+                        @if (Model.Mode == "Cancel")
+                        {
+                            <th class="text-end">Zrušeno</th>
+                            <th class="text-end">Uvolněno</th>
+                        }
+                        else
+                        {
+                            <th class="text-end">Ze skladu</th>
+                            <th class="text-end">Z nákupu</th>
+                            <th class="text-end">Do sešitu</th>
+                            <th class="text-end">Bez krytí</th>
+                            <th>Zdroj</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var line in Model.Lines)
+                    {
+                        <tr data-test="summary-line-@line.Line_No">
+                            <td>@line.Line_No</td>
+                            <td>@line.Item_No</td>
+                            @if (Model.Mode == "Cancel")
+                            {
+                                <td class="text-end">@line.CanceledCount</td>
+                                <td class="text-end">@line.CanceledQuantity.ToString("0.##")</td>
+                            }
+                            else
+                            {
+                                <td class="text-end">@line.FromStock.ToString("0.##")</td>
+                                <td class="text-end">@line.FromPurchase.ToString("0.##")</td>
+                                <td class="text-end">@line.ToWorksheet.ToString("0.##")</td>
+                                <td class="text-end @(line.NotCovered > 0m ? "text-danger" : null)">@line.NotCovered.ToString("0.##")</td>
+                                <td class="small">
+                                    @* Which purchase order, or which worksheet line, so the
+                                       number above can be gone and looked at. *@
+                                    @if (line.PurchaseOrders.Count > 0)
+                                    {
+                                        <span>@string.Join(", ", line.PurchaseOrders)</span>
+                                    }
+                                    @if (line.Worksheet_Code != null)
+                                    {
+                                        <span class="d-block text-muted">@line.Worksheet_Code / @line.Worksheet_Line_No</span>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @if (Model.Errors.Count > 0)
+        {
+            @* Kept apart from the skipped lines: an error is something going wrong, a skip
+               is the document being what it is. *@
+            <div class="alert alert-danger mt-3 mb-0" data-test="reservation-errors">
+                <strong>Chyby</strong>
+                <ul class="mb-0">
+                    @foreach (var error in Model.Errors)
+                    {
+                        <li>Řádek @error.Line_No (@error.Item_No): @error.Reason</li>
+                    }
+                </ul>
+            </div>
+        }
+
+        @if (Model.Skipped.Count > 0)
+        {
+            <div class="alert alert-secondary mt-3 mb-0" data-test="reservation-skipped">
+                <strong>Přeskočeno</strong>
+                <ul class="mb-0">
+                    @foreach (var skip in Model.Skipped)
+                    {
+                        <li>Řádek @skip.Line_No@(skip.Item_No != null ? $" ({skip.Item_No})" : ""): @skip.Reason</li>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+</div>
+
+<script>
+    // The action redirected back to the card, which would otherwise open at the top of a
+    // long document. Bring the user back to what they were working on.
+    document.getElementById('reservationSummary')
+        .scrollIntoView({ block: 'start', behavior: 'instant' });
+</script>

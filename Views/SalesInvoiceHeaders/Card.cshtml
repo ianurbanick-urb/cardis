@@ -110,7 +110,23 @@
 
 @if (TempData["PostError"] is string postError)
 {
-    <div class="alert alert-danger">@postError</div>
+    <div class="alert alert-danger" data-test="post-error">
+        @postError
+
+        @* A refusal about a reservation says what is wrong but not where to go, and the
+           card does not otherwise advertise the window. Offer it here. *@
+        @if (TempData["ReservationRefusalLine"] is int refusedLine)
+        {
+            <div class="mt-2">
+                Rezervaci zrušíte v okně
+                <a asp-action="LineReservations"
+                   asp-route-no="@Model.Document_No"
+                   asp-route-lineNo="@refusedLine"
+                   data-test="refusal-link">Rezervace řádku @refusedLine</a>,
+                kam se dostanete i odkazem ve sloupci Rezervováno.
+            </div>
+        }
+    </div>
 }
 
 @* A line whose VAT rate had no setup row is still added - it just says so, because an
@@ -332,15 +348,109 @@
     </div>
 }
 
-<div class="card mb-3">
-    <div class="card-header">
+@if (ViewBag.ReservationSummary is CARDIS.ViewModels.ReservationActionSummary summary)
+{
+    <partial name="_ReservationSummary" model="summary" />
+}
+
+@{
+    // Thirteen columns as before, plus whatever reservations add. Counted rather than
+    // written out, because the add-line row spans the table and a stale number there
+    // leaves the form sitting under the wrong columns.
+    var lineColumnCount = 13
+        + (Model.ShowReservationButton ? 1 : 0)
+        + (Model.ReservationsApply ? 2 : 0);
+}
+
+@if (Model.ShowReservationButton)
+{
+    @* Outside the table: the checkboxes in the rows point at it by id, so the selection
+       posts without nesting a form inside every row. *@
+    @* data-requires-save="false" keeps document-autosave.js from intercepting this one.
+       It flushes the header and then re-submits with form.submit(), which carries no
+       submitter - the mode the user picked would be lost on the way. Reservations read the
+       lines, never an unsaved header field, so there is nothing here to flush first. *@
+    <form asp-controller="SalesInvoiceHeaders" asp-action="Reserve" method="post"
+          id="reserveForm" data-requires-save="false" data-test="reserve-form">
+        <input type="hidden" name="no" value="@Model.Document_No" />
+    </form>
+}
+
+<div class="card mb-3" id="lines">
+    <div class="card-header d-flex justify-content-between align-items-center">
         <strong>Lines</strong>
+
+        @if (Model.ShowReservationButton)
+        {
+            @* The ticked lines live only in the browser and ride along with the action;
+               a column in the database would make a passing selection into data. *@
+            <div class="dropdown">
+                <button class="btn btn-sm btn-outline-primary dropdown-toggle" type="button"
+                        data-bs-toggle="dropdown" data-reserve-button
+                        data-test="reserve-button">
+                    Rezervovat (všechny)
+                </button>
+
+                <ul class="dropdown-menu dropdown-menu-end">
+                    @if (Model.CanReserve)
+                    {
+                        <li>
+                            <button type="submit" class="dropdown-item" form="reserveForm"
+                                    name="mode" value="Auto" data-reserve-option
+                                    data-test="reserve-auto">
+                                Automaticky
+                                <small class="d-block text-muted">
+                                    sklad, potom nákupní objednávky, potom sešit požadavků
+                                </small>
+                            </button>
+                        </li>
+                        <li>
+                            <button type="submit" class="dropdown-item" form="reserveForm"
+                                    name="mode" value="StockOnly" data-reserve-option
+                                    data-test="reserve-stock">
+                                Jen sklad
+                            </button>
+                        </li>
+                        <li>
+                            <button type="submit" class="dropdown-item" form="reserveForm"
+                                    name="mode" value="WorksheetOnly" data-reserve-option
+                                    data-test="reserve-worksheet">
+                                Jen sešit
+                            </button>
+                        </li>
+                    }
+
+                    @if (Model.CanReserve && Model.CanCancelReservation)
+                    {
+                        <li><hr class="dropdown-divider" /></li>
+                    }
+
+                    @if (Model.CanCancelReservation)
+                    {
+                        <li>
+                            <button type="submit" class="dropdown-item text-danger" form="reserveForm"
+                                    name="mode" value="Cancel" data-reserve-option
+                                    data-test="reserve-cancel">
+                                Zrušit rezervaci
+                            </button>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
     </div>
 
     <div class="card-body">
         <table class="table table-striped align-middle">
             <thead>
                 <tr>
+                    @if (Model.ShowReservationButton)
+                    {
+                        <th style="width:2rem">
+                            <input type="checkbox" class="form-check-input" data-reserve-all
+                                   title="Označit vše" data-test="reserve-all" />
+                        </th>
+                    }
                     <th>Line No.</th>
                     <th>Type</th>
                     <th>No.</th>
@@ -353,6 +463,11 @@
                     <th>VAT %</th>
                     <th>Line Amount</th>
                     <th>Amount Incl. VAT</th>
+                    @if (Model.ReservationsApply)
+                    {
+                        <th class="text-end">Rezervováno</th>
+                        <th>Krytí</th>
+                    }
                     <th></th>
                 </tr>
             </thead>
@@ -366,7 +481,18 @@
                             ? line.Line_Amount * (1 + (line.VAT_Percent ?? 0m) / 100m)
                             : null);
 
-                    <tr>
+                    <tr data-test="line-@line.Line_No">
+                        @if (Model.ShowReservationButton)
+                        {
+                            <td>
+                                @if (line.Reservable)
+                                {
+                                    <input type="checkbox" class="form-check-input" form="reserveForm"
+                                           name="lineNos" value="@line.Line_No" data-reserve-line
+                                           data-test="reserve-line-@line.Line_No" />
+                                }
+                            </td>
+                        }
                         <td>@line.Line_No</td>
                         <td>@line.Type</td>
                         <td>@line.No_</td>
@@ -379,6 +505,32 @@
                         <td>@line.VAT_Percent</td>
                         <td>@line.Line_Amount</td>
                         <td>@lineAmountInclVat</td>
+                        @if (Model.ReservationsApply)
+                        {
+                            <td class="text-end">
+                                @if (line.Reserved_Quantity > 0m)
+                                {
+                                    @* The figure is the way in: what is promising this line,
+                                       and what became of promises already settled. *@
+                                    <a asp-action="LineReservations"
+                                       asp-route-no="@Model.Document_No"
+                                       asp-route-lineNo="@line.Line_No"
+                                       data-test="line-reservations-@line.Line_No">@line.Reserved_Quantity.ToString("0.##")</a>
+                                }
+                                else if (line.Reservable)
+                                {
+                                    <span class="text-muted">0</span>
+                                }
+                            </td>
+                            <td>
+                                @if (line.Coverage_Badge is { } badge)
+                                {
+                                    <span class="badge rounded-pill text-bg-@badge.Variant"
+                                          title="@badge.Tooltip"
+                                          data-test="coverage-@line.Line_No">@badge.Text</span>
+                                }
+                            </td>
+                        }
                         <td>
                             @if (Model.Status != "Converted")
                             {
@@ -396,7 +548,7 @@
                 @if (Model.Status != "Converted")
                 {
                 <tr>
-                    <td colspan="13">
+                    <td colspan="@lineColumnCount">
                         <form asp-controller="SalesInvoiceHeaders" asp-action="AddLine" method="post"
                               class="d-flex gap-2 flex-wrap align-items-center"
                               data-general-group="@Model.General_Group_Code"
@@ -514,6 +666,88 @@
 
             typeSelect.addEventListener('change', updateNoField);
             updateNoField();
+        })();
+    </script>
+}
+
+@if (Model.ShowReservationButton)
+{
+    <script>
+        (function () {
+            var form = document.getElementById('reserveForm');
+            var button = document.querySelector('[data-reserve-button]');
+            var all = document.querySelector('[data-reserve-all]');
+            var boxes = Array.prototype.slice.call(document.querySelectorAll('[data-reserve-line]'));
+            var reservable = @Model.ReservableLineCount;
+
+            if (!form || !button) { return; }
+
+            function ticked() {
+                return boxes.filter(function (b) { return b.checked; }).length;
+            }
+
+            function countLines(n) {
+                if (n === 1) { return '1 řádek'; }
+
+                return n < 5 ? n + ' řádky' : n + ' řádků';
+            }
+
+            function retitle() {
+                var count = ticked();
+
+                // No ticks means every line, and the button has to say which before it is
+                // pressed - "Rezervovat" alone does not tell you how much it is about to do.
+                button.textContent = count > 0
+                    ? 'Rezervovat (' + count + (count === 1 ? ' označený)' : (count < 5 ? ' označené)' : ' označených)'))
+                    : 'Rezervovat (všechny)';
+
+                if (all) {
+                    all.checked = count > 0 && count === boxes.length;
+                    all.indeterminate = count > 0 && count < boxes.length;
+                }
+            }
+
+            boxes.forEach(function (box) { box.addEventListener('change', retitle); });
+
+            if (all) {
+                all.addEventListener('change', function () {
+                    boxes.forEach(function (box) { box.checked = all.checked; });
+                    retitle();
+                });
+            }
+
+            form.addEventListener('submit', function (event) {
+                var option = event.submitter;
+                var label = option ? (option.textContent || '').trim().split('\n')[0] : 'Rezervovat';
+                var count = ticked() || reservable;
+
+                if (!window.confirm(label + ': ' + countLines(count) + '. Pokračovat?')) {
+                    event.preventDefault();
+                    return;
+                }
+
+                if (form.dataset.submitting === '1') {
+                    event.preventDefault();
+                    return;
+                }
+
+                // The flag is what stops a second submit; this is only what the user sees.
+                // Disabling the buttons here, inside the submit event, would disable the
+                // submitter itself - and a disabled control is left out of the submission,
+                // so the mode the user picked would never reach the server. Deferred by a
+                // tick, the form data is already on its way.
+                form.dataset.submitting = '1';
+
+                window.setTimeout(function () {
+                    Array.prototype.forEach.call(
+                        document.querySelectorAll('[data-reserve-option]'),
+                        function (b) { b.disabled = true; });
+
+                    button.disabled = true;
+                }, 0);
+            });
+
+            retitle();
         })();
     </script>
 }
