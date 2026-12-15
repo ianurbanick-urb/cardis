@@ -1,0 +1,156 @@
+﻿@model IEnumerable<CARDIS.Models.GeneralPostingSetup>
+
+@{
+    ViewData["Title"] = "Matice nastavení účtování";
+    var generalGroups = (List<CARDIS.Models.GeneralGroup>)ViewBag.GeneralGroups;
+    var productGroups = (List<CARDIS.Models.ProductGroup>)ViewBag.ProductGroups;
+}
+
+<h1>Matice nastavení účtování</h1>
+
+<p class="text-muted">
+    Kam se účtuje kombinace obchodní skupiny a skupiny zboží. <strong>Adjustované náklady</strong>
+    jsou účet cenového rozdílu: když dodavatel vyfakturuje jinou cenu, než za kterou se zboží
+    přijalo, a skladová vrstva už rozdíl nepobere (něco z ní odešlo, nebo faktura pokrývá jen
+    část), jde rozdíl sem a zásoby si ponechají hodnotu, za kterou byly skutečně pořízeny.
+</p>
+
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (TempData["Notice"] is string notice)
+{
+    <div class="alert alert-success">@notice</div>
+}
+
+<div class="table-responsive">
+    <table class="table table-striped table-sm align-middle">
+        <thead>
+            <tr>
+                <th>Obch. skupina</th>
+                <th>Skupina zboží</th>
+                <th>Tržby</th>
+                <th>Dobropisy</th>
+                <th>Náklady (COGS)</th>
+                <th>Zásoby</th>
+                <th>Pořízení</th>
+                <th>Zaokrouhlení</th>
+                <th>Adjustované náklady</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var row in Model)
+            {
+                var formId = $"gps-{row.General_Group_Code}-{row.Product_Group_Code}";
+
+                <tr>
+                    <td>
+                        <strong>@row.General_Group_Code</strong>
+                        <form asp-action="Update" method="post" id="@formId">
+                            <input type="hidden" name="generalGroupCode" value="@row.General_Group_Code" />
+                            <input type="hidden" name="productGroupCode" value="@row.Product_Group_Code" />
+                        </form>
+                    </td>
+                    <td><strong>@row.Product_Group_Code</strong></td>
+                    <td>
+                        <lookup name="salesAccount" value="@row.Sales_Account" entity="Account"
+                                form="@formId" compact="true" input-class="form-control-sm" />
+                    </td>
+                    <td>
+                        <lookup name="salesCreditMemoAccount" value="@row.Sales_Credit_Memo_Account" entity="Account"
+                                form="@formId" compact="true" input-class="form-control-sm" />
+                    </td>
+                    <td>
+                        <lookup name="cogsAccount" value="@row.COGS_Account" entity="Account"
+                                form="@formId" compact="true" input-class="form-control-sm" />
+                    </td>
+                    <td>
+                        <lookup name="inventoryAccount" value="@row.Inventory_Account" entity="Account"
+                                form="@formId" compact="true" input-class="form-control-sm" />
+                    </td>
+                    <td>
+                        <lookup name="purchaseAccount" value="@row.Purchase_Account" entity="Account"
+                                form="@formId" compact="true" input-class="form-control-sm" />
+                    </td>
+                    <td>
+                        <lookup name="roundingAccount" value="@row.Rounding_Account" entity="Account"
+                                form="@formId" compact="true" input-class="form-control-sm" />
+                    </td>
+                    <td class="@(string.IsNullOrWhiteSpace(row.Adjusted_Cost_Account) ? "table-warning" : "")">
+                        <lookup name="adjustedCostAccount" value="@row.Adjusted_Cost_Account" entity="Account"
+                                form="@formId" compact="true" input-class="form-control-sm"
+                                data-test="adjusted-cost" />
+                    </td>
+                    <td>
+                        <button type="submit" form="@formId" class="btn btn-sm btn-primary">Uložit</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header"><strong>Nová kombinace</strong></div>
+    <div class="card-body">
+        <p class="text-muted small">
+            Adjustované náklady necháte-li prázdné, doplní se z účtu zásob.
+        </p>
+
+        <form asp-action="Create" method="post" class="row g-2 align-items-end">
+            <div class="col-auto">
+                <label class="form-label mb-0 small">Obch. skupina</label>
+                <select name="generalGroupCode" class="form-select form-select-sm">
+                    @foreach (var group in generalGroups)
+                    {
+                        <option value="@group.Code">@group.Code</option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-auto">
+                <label class="form-label mb-0 small">Skupina zboží</label>
+                <select name="productGroupCode" class="form-select form-select-sm">
+                    @foreach (var group in productGroups)
+                    {
+                        <option value="@group.Code">@group.Code</option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-auto">
+                <label class="form-label mb-0 small">Zásoby</label>
+                <lookup name="inventoryAccount" entity="Account" compact="true" input-class="form-control-sm" />
+            </div>
+
+            <div class="col-auto">
+                <label class="form-label mb-0 small">Pořízení</label>
+                <lookup name="purchaseAccount" entity="Account" compact="true" input-class="form-control-sm" />
+            </div>
+
+            <div class="col-auto">
+                <label class="form-label mb-0 small">Náklady (COGS)</label>
+                <lookup name="cogsAccount" entity="Account" compact="true" input-class="form-control-sm" />
+            </div>
+
+            <div class="col-auto">
+                <label class="form-label mb-0 small">Tržby</label>
+                <lookup name="salesAccount" entity="Account" compact="true" input-class="form-control-sm" />
+            </div>
+
+            <div class="col-auto">
+                <label class="form-label mb-0 small">Adjustované náklady</label>
+                <lookup name="adjustedCostAccount" entity="Account" compact="true" input-class="form-control-sm" />
+            </div>
+
+            <div class="col-auto">
+                <button type="submit" class="btn btn-sm btn-success">Přidat</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<a class="btn btn-secondary" asp-controller="Setup" asp-action="Index">Zpět na Setup</a>

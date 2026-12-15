@@ -46,7 +46,16 @@ namespace CARDIS.Services
             }
         }
 
-        public async Task<PostingResult> PostAsync(string documentType, string no)
+        /// <summary>
+        /// Posts the invoice, retrying the whole thing if the database picks this transaction
+        /// as a deadlock victim. Two invoices billing the same receipt take the same locks in
+        /// the same order, so a deadlock here is a collision, not a defect - and the user has
+        /// no part to play in resolving it.
+        /// </summary>
+        public Task<PostingResult> PostAsync(string documentType, string no) =>
+            ReservationPosting.RetryOnDeadlockAsync(_context, () => PostOnceAsync(documentType, no));
+
+        private async Task<PostingResult> PostOnceAsync(string documentType, string no)
         {
             var header = await _context.PurchaseHeaders
                 .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.No_ == no);
@@ -119,6 +128,15 @@ namespace CARDIS.Services
                     $"Vendor Posting Group '{postingGroupCode}' nemá vyplněný Payables Account.");
             }
 
+            // The vendor's own number for this document. Without it the payable cannot be
+            // matched against what the supplier sent, and a second copy of the same invoice
+            // has nothing to be recognised by.
+            if (string.IsNullOrWhiteSpace(header.Vendor_Invoice_No))
+            {
+                return new PostingResult(false,
+                    "Doklad nemá vyplněné číslo faktury dodavatele (Vendor Invoice No.).");
+            }
+
             var postingDate = header.Posting_Date ?? DateOnly.FromDateTime(DateTime.Today);
 
             // Opened before line processing (not just before the final writes) because a Credit
@@ -131,6 +149,10 @@ namespace CARDIS.Services
                 var entries = new List<GLEntry>();
                 var itemLedgerEntries = new List<ItemLedgerEntry>();
 
+                // Line number -> price difference, carried from the line loop to the posted
+                // lines written further down.
+                var costAdjustments = new Dictionary<int, decimal>();
+
                 // Lines that came from a goods receipt bill stock that is already in - this
                 // posting must not move it a second time. Their receipt lines and the order
                 // lines behind them are locked for the whole transaction, because the invoiced
@@ -140,6 +162,16 @@ namespace CARDIS.Services
 
                 foreach (var line in lines)
                 {
+                    // Goods with no goods named. Caught here so the refusal says that,
+                    // instead of the missing product group or "part not found" this line
+                    // would otherwise trip over further down.
+                    var missingItem = DocumentLineTypes.MissingItemOn(line.Type, line.No_, line.Line_No);
+
+                    if (missingItem != null)
+                    {
+                        return new PostingResult(false, missingItem);
+                    }
+
                     string? debitAccount;
                     GeneralPostingSetup? genSetup = null;
 
@@ -201,6 +233,11 @@ namespace CARDIS.Services
                     var lineAmount = line.Amount ?? 0m;
                     var lineQuantity = line.Quantity ?? 0m;
 
+                    // What the inventory account gets, and what (if anything) is a price
+                    // difference. Only a receipt-linked line can split these apart.
+                    var inventoryAmount = lineAmount;
+                    var costAdjustment = 0m;
+
                     if (line.Type == "Item")
                     {
                         var item = await _context.Items.FirstOrDefaultAsync(i => i.Code == line.No_);
@@ -246,11 +283,21 @@ namespace CARDIS.Services
                                 // receipt was posted, so nothing is added here - only the
                                 // invoiced quantities move, and the receipt's valuation is
                                 // corrected if the vendor billed a different price.
-                                var receiptError = await ApplyReceiptInvoicingAsync(line, quantity, receiptLines, orderLines);
+                                var receipt = await ApplyReceiptInvoicingAsync(
+                                    line, quantity, lineAmount, receiptLines, orderLines,
+                                    genSetup?.Adjusted_Cost_Account, header.General_Group_Code ?? "");
 
-                                if (receiptError != null)
+                                if (receipt.Error != null)
                                 {
-                                    return new PostingResult(false, receiptError);
+                                    return new PostingResult(false, receipt.Error);
+                                }
+
+                                inventoryAmount = receipt.InventoryAmount;
+                                costAdjustment = receipt.CostAdjustment;
+
+                                if (costAdjustment != 0m)
+                                {
+                                    costAdjustments[line.Line_No] = costAdjustment;
                                 }
                             }
                             else
@@ -287,14 +334,37 @@ namespace CARDIS.Services
                         }
                     }
 
-                    if (lineAmount != 0m)
+                    if (inventoryAmount != 0m)
                     {
                         entries.Add(new GLEntry
                         {
                             Account_No = debitAccount!,
-                            Debit_Amount = lineAmount,
+                            Debit_Amount = inventoryAmount,
                             Description = $"{line.Type} {line.No_} - {line.Description}"
                         });
+                    }
+
+                    if (costAdjustment != 0m)
+                    {
+                        // Debit when the vendor charged more than the goods were received at,
+                        // credit when less. Either way the books balance and the stock keeps
+                        // the value it was actually taken in at.
+                        var adjustmentAccount = genSetup!.Adjusted_Cost_Account!;
+                        var description = $"Cenový rozdíl - příjem {line.Receipt_No}";
+
+                        entries.Add(costAdjustment > 0m
+                            ? new GLEntry
+                            {
+                                Account_No = adjustmentAccount,
+                                Debit_Amount = costAdjustment,
+                                Description = description
+                            }
+                            : new GLEntry
+                            {
+                                Account_No = adjustmentAccount,
+                                Credit_Amount = -costAdjustment,
+                                Description = description
+                            });
                     }
 
                     var vatAmount = Math.Round(lineAmount * (line.VAT_Percent ?? 0m) / 100m, 2);
@@ -394,7 +464,10 @@ namespace CARDIS.Services
                         Amount_Including_VAT = line.Amount_Including_VAT,
                         VAT_Percent = line.VAT_Percent,
                         Receipt_No = line.Receipt_No,
-                        Receipt_Line_No = line.Receipt_Line_No
+                        Receipt_Line_No = line.Receipt_Line_No,
+                        Cost_Adjustment_Amount = costAdjustments.TryGetValue(line.Line_No, out var adjustment)
+                            ? adjustment
+                            : 0m
                     });
 
                     if (!isCreditMemo && line.Type == "Model" && !string.IsNullOrWhiteSpace(line.VIN))
@@ -504,27 +577,45 @@ namespace CARDIS.Services
         /// from the one the goods were received at, and moves the invoiced quantities on both
         /// the receipt line and the order line behind it.
         /// </summary>
-        private async Task<string?> ApplyReceiptInvoicingAsync(
-            PurchaseLine line, decimal quantity, List<PurchaseReceiptLine> receiptLines, List<PurchaseLine> orderLines)
+        /// <summary>
+        /// What invoicing one receipt line did to the books: how much of the line's amount is
+        /// the cost of the goods, and how much is a price difference that the stock layer
+        /// could not absorb.
+        /// </summary>
+        private sealed record ReceiptInvoicingResult(
+            string? Error,
+            decimal InventoryAmount,
+            decimal CostAdjustment);
+
+        private async Task<ReceiptInvoicingResult> ApplyReceiptInvoicingAsync(
+            PurchaseLine line, decimal quantity, decimal lineAmount,
+            List<PurchaseReceiptLine> receiptLines, List<PurchaseLine> orderLines,
+            string? adjustedCostAccount, string generalGroupCode)
         {
+            static ReceiptInvoicingResult Refuse(string message) =>
+                new ReceiptInvoicingResult(message, 0m, 0m);
+
             var receiptLine = receiptLines.FirstOrDefault(r =>
                 r.Receipt_No == line.Receipt_No && r.Line_No == line.Receipt_Line_No);
 
             if (receiptLine == null)
             {
-                return $"Řádek {line.Line_No}: příjem '{line.Receipt_No}' řádek {line.Receipt_Line_No} nebyl nalezen.";
+                return Refuse($"Řádek {line.Line_No}: příjem '{line.Receipt_No}' řádek {line.Receipt_Line_No} nebyl nalezen.");
             }
 
             var openQuantity = (receiptLine.Quantity ?? 0m) - receiptLine.Quantity_Invoiced;
 
             if (quantity > openQuantity)
             {
-                return $"Řádek {line.Line_No} (příjem {receiptLine.Receipt_No}/{receiptLine.Line_No}): " +
-                       $"nevyfakturováno zůstává {openQuantity}, nelze fakturovat {quantity}.";
+                return Refuse($"Řádek {line.Line_No} (příjem {receiptLine.Receipt_No}/{receiptLine.Line_No}): " +
+                              $"nevyfakturováno zůstává {openQuantity}, nelze fakturovat {quantity}.");
             }
 
             var invoicedUnitCost = line.Direct_Unit_Cost ?? 0m;
             var receiptUnitCost = receiptLine.Direct_Unit_Cost ?? 0m;
+
+            // No disagreement about the price: the whole amount is the cost of the goods.
+            var result = new ReceiptInvoicingResult(null, lineAmount, 0m);
 
             if (invoicedUnitCost != receiptUnitCost)
             {
@@ -533,21 +624,44 @@ namespace CARDIS.Services
 
                 if (layer == null)
                 {
-                    return $"Řádek {line.Line_No}: k příjmu {receiptLine.Receipt_No}/{receiptLine.Line_No} " +
-                           "nebyla nalezena skladová vrstva, cenový rozdíl nelze opravit.";
+                    return Refuse($"Řádek {line.Line_No}: k příjmu {receiptLine.Receipt_No}/{receiptLine.Line_No} " +
+                                  "nebyla nalezena skladová vrstva, cenový rozdíl nelze opravit.");
                 }
 
-                // Only an untouched layer can be revalued: once part of it has been sold, the
-                // old cost is already in someone else's COGS.
-                if (layer.Remaining_Quantity != layer.Quantity)
+                // Untouched means nothing has left: the quantity is whole and no application
+                // points at it. A reservation only promises the goods to someone, it does not
+                // move them, so a reserved layer is still untouched.
+                var untouched = layer.Remaining_Quantity == layer.Quantity
+                    && !await _context.ItemApplicationEntries.AnyAsync(a => a.Inbound_Entry_No == layer.Entry_No);
+
+                if (untouched && quantity == layer.Quantity)
                 {
-                    return $"Řádek {line.Line_No}: fakturovaná cena {invoicedUnitCost} se liší od ceny příjmu " +
-                           $"{receiptUnitCost}, ale zboží z příjmu {receiptLine.Receipt_No} už bylo vyskladněno - " +
-                           "cenový rozdíl je potřeba vyřešit ručně.";
+                    // The whole layer, and nothing has been sold out of it: the new price is
+                    // simply the right one, so the stock is worth what the vendor charged.
+                    layer.Unit_Cost = invoicedUnitCost;
+                    layer.Cost_Amount = Math.Round(layer.Quantity * invoicedUnitCost, 2);
                 }
+                else
+                {
+                    // Either goods have gone out at the old cost - which is already in
+                    // somebody's COGS and cannot be rewritten - or this invoice covers only
+                    // part of the layer, so revaluing all of it would charge the difference to
+                    // quantities nobody has billed yet. The layer stays as it is; inventory is
+                    // debited with what the stock actually holds, and the difference gets its
+                    // own account.
+                    if (string.IsNullOrWhiteSpace(adjustedCostAccount))
+                    {
+                        return Refuse($"Chybí účet adjustovaných nákladů v matici pro " +
+                                      $"{generalGroupCode} × {line.Product_Group_Code}.");
+                    }
 
-                layer.Unit_Cost = invoicedUnitCost;
-                layer.Cost_Amount = Math.Round(layer.Quantity * invoicedUnitCost, 2);
+                    var inventoryAmount = Math.Round(quantity * receiptUnitCost, 2);
+
+                    result = new ReceiptInvoicingResult(
+                        null,
+                        inventoryAmount,
+                        Math.Round(lineAmount - inventoryAmount, 2));
+                }
             }
 
             receiptLine.Quantity_Invoiced += quantity;
@@ -565,7 +679,7 @@ namespace CARDIS.Services
                 orderLine.Qty_to_Invoice = orderLine.Qty_Rcd_Not_Invoiced;
             }
 
-            return null;
+            return result;
         }
 
         /// <summary>

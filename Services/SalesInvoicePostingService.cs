@@ -141,6 +141,16 @@ namespace CARDIS.Services
 
                 foreach (var line in lines)
                 {
+                    // Goods with no goods named. Caught here so the refusal says that,
+                    // instead of the missing product group or "part not found" this line
+                    // would otherwise trip over further down.
+                    var missingItem = DocumentLineTypes.MissingItemOn(line.Type, line.No_, line.Line_No);
+
+                    if (missingItem != null)
+                    {
+                        return new PostingResult(false, missingItem);
+                    }
+
                     if (line.Type == "Comment")
                     {
                         continue;

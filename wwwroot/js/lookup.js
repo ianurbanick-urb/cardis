@@ -139,6 +139,10 @@
         this.lastChecked = null;
         this.searching = false;
 
+        // So a page that fills this field in can reach the field rather than poke at the
+        // input behind its back - see fill() and window.CardisLookup.fieldFor.
+        group.cardisLookupField = this;
+
         this.bind();
     }
 
@@ -489,6 +493,38 @@
         if (!keepFocus) {
             this.input.focus();
         }
+    };
+
+    /// A value the page filled in from somewhere that already settled it - a part's group
+    /// copied off the item's card. It is not something the user typed, so it must not
+    /// reopen the suggestions or drop the field back to unchecked: that reads as the field
+    /// asking to be picked again, when the answer is already in it. The code goes in
+    /// quietly and validate() only fetches the name to show beside it.
+    Field.prototype.fill = function (value) {
+        var wanted = text(value);
+
+        if (this.input.value === wanted) {
+            return false;
+        }
+
+        window.clearTimeout(this.timer);
+
+        this.input.value = wanted;
+        this.close();
+        this.markValid();
+        this.lastChecked = null;
+        this.setDescription('');
+
+        if (wanted === '') {
+            this.input.dispatchEvent(new Event('change', { bubbles: true }));
+
+            return true;
+        }
+
+        // Settles the description and marks it checked, without ever opening the list.
+        this.validate();
+
+        return true;
     };
 
     Field.prototype.setDescription = function (value) {
@@ -920,6 +956,18 @@
         init(document);
     });
 
+    /// The lookup behind an input, if it has one. A page filling fields in asks this
+    /// before writing a value, so a lookup gets fill() and a plain input gets written.
+    function fieldFor(input) {
+        if (!input || !input.closest) {
+            return null;
+        }
+
+        var group = input.closest('[data-lookup]');
+
+        return group ? group.cardisLookupField || null : null;
+    }
+
     // Rows added after load (a new document line) get the behaviour too.
-    window.CardisLookup = { init: init };
+    window.CardisLookup = { init: init, fieldFor: fieldFor };
 })();

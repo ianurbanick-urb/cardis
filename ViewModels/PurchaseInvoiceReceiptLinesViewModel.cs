@@ -1,4 +1,4 @@
-namespace CARDIS.ViewModels
+﻿namespace CARDIS.ViewModels
 {
     /// <summary>
     /// The "Načíst řádky příjmů" picker for a purchase invoice: everything of this vendor's
@@ -10,6 +10,19 @@ namespace CARDIS.ViewModels
         public string Invoice_No { get; set; } = "";
         public string? Buy_from_Vendor_No { get; set; }
         public string? Buy_from_Vendor_Name { get; set; }
+
+        /// <summary>
+        /// True when the invoice has no vendor yet. The picker then shows every vendor's open
+        /// receipts and the one picked decides whose invoice this becomes.
+        /// </summary>
+        public bool Vendor_Open { get; set; }
+
+        public string? Filter_Vendor_No { get; set; }
+        public string? Filter_Order_No { get; set; }
+        public string? Filter_Receipt_No { get; set; }
+        public string? Filter_Item_No { get; set; }
+        public DateOnly? Filter_From_Date { get; set; }
+        public DateOnly? Filter_To_Date { get; set; }
 
         public List<OpenReceiptLineViewModel> ReceiptLines { get; set; } = new();
         public List<OpenOrderLineViewModel> DirectOrderLines { get; set; } = new();
@@ -29,7 +42,14 @@ namespace CARDIS.ViewModels
         public string? Location_Code { get; set; }
         public decimal? Quantity { get; set; }
         public decimal Quantity_Invoiced { get; set; }
+
+        /// <summary>Claimed by lines of other drafts that already point here.</summary>
+        public decimal Quantity_On_Drafts { get; set; }
+
+        /// <summary>Received, less invoiced, less what other drafts have taken.</summary>
         public decimal Open_Quantity { get; set; }
+
+        public string? Buy_from_Vendor_No { get; set; }
         public decimal? Direct_Unit_Cost { get; set; }
     }
 

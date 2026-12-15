@@ -1,4 +1,4 @@
-using CARDIS.Data;
+﻿using CARDIS.Data;
 using CARDIS.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -141,6 +141,15 @@ namespace CARDIS.Services
                     {
                         return new ShipmentResult(false,
                             $"Řádek {lineNo} je typu {line.Type} - výdejem se zpracovávají jen řádky typu Item.", null);
+                    }
+
+                    // No goods named at all. Without this the next line reports a part
+                    // called '' as "not found", which is true and unhelpful.
+                    var missingItem = DocumentLineTypes.MissingItemOn(line.Type, line.No_, lineNo);
+
+                    if (missingItem != null)
+                    {
+                        return new ShipmentResult(false, missingItem, null);
                     }
 
                     var item = await _context.Items.FirstOrDefaultAsync(i => i.Code == line.No_);

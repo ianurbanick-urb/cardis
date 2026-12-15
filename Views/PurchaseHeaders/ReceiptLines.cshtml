@@ -1,4 +1,4 @@
-@model CARDIS.ViewModels.PurchaseInvoiceReceiptLinesViewModel
+﻿@model CARDIS.ViewModels.PurchaseInvoiceReceiptLinesViewModel
 
 @{
     ViewData["Title"] = $"Načíst řádky příjmů - {Model.Invoice_No}";
@@ -12,10 +12,66 @@
 }
 
 <p class="text-muted">
-    Dodavatel @Model.Buy_from_Vendor_No @Model.Buy_from_Vendor_Name.
+    @if (Model.Vendor_Open)
+    {
+        <span><strong>Faktura zatím nemá dodavatele</strong> - nabízejí se příjmy všech dodavatelů
+        a ten, jehož příjem načtete, se na fakturu doplní i s jeho výchozími hodnotami.</span>
+    }
+    else
+    {
+        <span>Dodavatel @Model.Buy_from_Vendor_No @Model.Buy_from_Vendor_Name.</span>
+    }
     Zboží je už na skladě z příjmu - faktura ho jen vyúčtuje. Cenu můžete přepsat podle
     faktury dodavatele; dokud zboží z příjmu nikdo nevyskladnil, přecení se i skladová vrstva.
+    Sloupec <em>Na jiných</em> je množství, které si z téhož příjmu už vzala jiná rozpracovaná
+    faktura - o to je toho tady k dispozici méně.
 </p>
+
+@* Filtry jdou GETem, aby šel výběr poslat odkazem a aby se nepletly s odesláním řádků. *@
+<form asp-controller="PurchaseHeaders" asp-action="ReceiptLines" method="get" class="row g-2 align-items-end mb-3">
+    <input type="hidden" name="no" value="@Model.Invoice_No" />
+
+    @if (Model.Vendor_Open)
+    {
+        <div class="col-auto">
+            <label class="form-label mb-0 small">Dodavatel</label>
+            <lookup name="vendorNo" entity="Vendor" compact="true" input-class="form-control-sm"
+                    value="@Model.Filter_Vendor_No" style="max-width:170px" />
+        </div>
+    }
+
+    <div class="col-auto">
+        <label class="form-label mb-0 small">Objednávka</label>
+        <input name="orderNo" value="@Model.Filter_Order_No" class="form-control form-control-sm" style="max-width:150px" />
+    </div>
+
+    <div class="col-auto">
+        <label class="form-label mb-0 small">Příjemka</label>
+        <input name="receiptNo" value="@Model.Filter_Receipt_No" class="form-control form-control-sm" style="max-width:150px" />
+    </div>
+
+    <div class="col-auto">
+        <label class="form-label mb-0 small">Zboží</label>
+        <input name="itemNo" value="@Model.Filter_Item_No" class="form-control form-control-sm" style="max-width:150px" />
+    </div>
+
+    <div class="col-auto">
+        <label class="form-label mb-0 small">Datum od</label>
+        <input name="fromDate" type="date" value="@Model.Filter_From_Date?.ToString("yyyy-MM-dd")"
+               class="form-control form-control-sm" style="max-width:150px" />
+    </div>
+
+    <div class="col-auto">
+        <label class="form-label mb-0 small">do</label>
+        <input name="toDate" type="date" value="@Model.Filter_To_Date?.ToString("yyyy-MM-dd")"
+               class="form-control form-control-sm" style="max-width:150px" />
+    </div>
+
+    <div class="col-auto">
+        <button type="submit" class="btn btn-sm btn-secondary">Filtrovat</button>
+        <a class="btn btn-sm btn-link" asp-action="ReceiptLines" asp-route-no="@Model.Invoice_No">Zrušit filtr</a>
+    </div>
+</form>
 
 <form asp-controller="PurchaseHeaders" asp-action="ReceiptLines" method="post">
     <input type="hidden" name="no" value="@Model.Invoice_No" />
@@ -28,7 +84,7 @@
         <div class="card-body">
             @if (Model.ReceiptLines.Count == 0)
             {
-                <p class="text-muted mb-0">Pro tohoto dodavatele není žádný nevyfakturovaný příjem.</p>
+                <p class="text-muted mb-0">Žádný nevyfakturovaný příjem neodpovídá zadání.</p>
             }
             else
             {
@@ -40,12 +96,17 @@
                             <th>Line</th>
                             <th>Posting Date</th>
                             <th>Vendor Shipment No.</th>
+                            @if (Model.Vendor_Open)
+                            {
+                                <th>Dodavatel</th>
+                            }
                             <th>Order No.</th>
                             <th>No.</th>
                             <th>Description</th>
                             <th>Location</th>
                             <th>Received</th>
                             <th>Invoiced</th>
+                            <th>Na jiných</th>
                             <th>Open</th>
                             <th>Qty to Invoice</th>
                             <th>Direct Unit Cost</th>
@@ -66,12 +127,19 @@
                                 <td>@line.Line_No</td>
                                 <td>@line.Posting_Date</td>
                                 <td>@line.Vendor_Shipment_No</td>
+                                @if (Model.Vendor_Open)
+                                {
+                                    <td>@line.Buy_from_Vendor_No</td>
+                                }
                                 <td>@line.Order_No</td>
                                 <td>@line.No_</td>
                                 <td>@line.Description</td>
                                 <td>@line.Location_Code</td>
                                 <td>@line.Quantity</td>
                                 <td>@line.Quantity_Invoiced</td>
+                                <td class="@(line.Quantity_On_Drafts > 0 ? "text-warning" : "text-muted")">
+                                    @(line.Quantity_On_Drafts > 0 ? line.Quantity_On_Drafts.ToString("0.##") : "-")
+                                </td>
                                 <td>@line.Open_Quantity</td>
                                 <td>
                                     <input name="quantities" type="number" step="any" min="0" max="@line.Open_Quantity"

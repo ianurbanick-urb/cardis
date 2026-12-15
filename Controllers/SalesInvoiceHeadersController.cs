@@ -674,6 +674,10 @@ namespace CARDIS.Controllers
                 type = await DefaultLineTypeAsync(documentType, no);
             }
 
+            // Likewise the quantity: a goods line starts at one of the thing. Only an empty
+            // box is filled in, so a quantity the user typed - 0 included - is theirs.
+            quantity ??= DocumentLineTypes.DefaultQuantityFor(type);
+
             // No. is typed into a type-ahead field, so what arrives here is whatever the user
             // wrote - it has to be checked against the lookup table and normalised to the
             // code as that table spells it.

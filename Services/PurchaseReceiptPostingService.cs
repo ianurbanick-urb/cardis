@@ -1,4 +1,4 @@
-using CARDIS.Data;
+﻿using CARDIS.Data;
 using CARDIS.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -117,6 +117,15 @@ namespace CARDIS.Services
                     if (line == null)
                     {
                         return new ReceiptResult(false, $"Řádek {lineNo} na objednávce {orderNo} neexistuje.", null);
+                    }
+
+                    // Goods with no goods named: said here, rather than as a part called
+                    // '' that could not be found.
+                    var missingItem = DocumentLineTypes.MissingItemOn(line.Type, line.No_, lineNo);
+
+                    if (missingItem != null)
+                    {
+                        return new ReceiptResult(false, missingItem, null);
                     }
 
                     if (!IsReceivableType(line.Type))

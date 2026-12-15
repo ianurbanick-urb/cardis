@@ -31,6 +31,7 @@ builder.Services.AddScoped<IItemFromMasterService, ItemFromMasterService>();
 builder.Services.AddScoped<ServiceInvoicePostingService>();
 builder.Services.AddScoped<IRequirementWorksheetService, RequirementWorksheetService>();
 builder.Services.AddScoped<IRequirementWorksheetProcessingService, RequirementWorksheetProcessingService>();
+builder.Services.AddScoped<IPurchaseReceiptInvoicingService, PurchaseReceiptInvoicingService>();
 builder.Services.AddScoped<IReservationService, ReservationService>();
 
 // Sign-in. Identity carries the accounts and the password hashes only - what a user may do is

@@ -35,6 +35,7 @@ namespace CARDIS.Controllers
         private readonly ICurrentUserService _currentUser;
         private readonly IDocumentDefaultsService _defaults;
         private readonly IReservationService _reservations;
+        private readonly IPurchaseReceiptInvoicingService _receiptInvoicing;
 
         public PurchaseHeadersController(
             
@@ -44,7 +45,8 @@ namespace CARDIS.Controllers
             PurchaseReceiptPostingService receiptPostingService,
             ICurrentUserService currentUser,
             IDocumentDefaultsService defaults,
-            IReservationService reservations)
+            IReservationService reservations,
+            IPurchaseReceiptInvoicingService receiptInvoicing)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
@@ -53,6 +55,7 @@ namespace CARDIS.Controllers
             _currentUser = currentUser;
             _defaults = defaults;
             _reservations = reservations;
+            _receiptInvoicing = receiptInvoicing;
         }
 
         private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
@@ -861,12 +864,132 @@ namespace CARDIS.Controllers
         }
 
         /// <summary>
+        /// "Vytvořit fakturu" on an order: makes a draft invoice out of what has been received
+        /// against it and not yet billed. It does not post it - the vendor's own invoice number
+        /// and their price still have to be put in, and that is the user's to do.
+        ///
+        /// This is the counterpart of ConvertToInvoice, which copies an order that has not been
+        /// received at all. Once goods are in, the invoice must come from the receipts, or the
+        /// posting would write the stock a second time.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.PurchaseInvoiceEdit)]
+        public async Task<IActionResult> InvoiceFromReceipts(string no)
+        {
+            var order = await _context.PurchaseHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == "Order" && h.No_ == no);
+
+            if (order == null)
+            {
+                return NotFound();
+            }
+
+            var open = await _receiptInvoicing.OpenForOrderAsync(no, exceptInvoiceNo: null);
+
+            if (open.Count == 0)
+            {
+                var received = await _context.PurchaseLines.AnyAsync(l =>
+                    l.Document_Type == "Order" && l.Document_No == no && (l.Quantity_Received ?? 0m) > 0m);
+
+                TempData["PostError"] = received
+                    ? $"Na objednávce {no} je všechno přijaté zboží už vyfakturované."
+                    : $"Na objednávce {no} zatím není nic přijato - fakturu lze vytvořit až z příjmu.";
+
+                return RedirectToAction("Card", new { documentType = "Order", no });
+            }
+
+            var (invoiceNo, invoiceError) = await _numberSeriesService.GetNextNoAsync(
+                NoSeriesRegisters.PurchaseInvoice, order.Branch_ID, order.Location_Code);
+
+            if (string.IsNullOrEmpty(invoiceNo))
+            {
+                TempData["PostError"] = invoiceError
+                    ?? "Nepodařilo se přidělit číslo dokladu (No. Series pro Purchase Invoice není nastavena).";
+
+                return RedirectToAction("Card", new { documentType = "Order", no });
+            }
+
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+
+            try
+            {
+                var invoice = new PurchaseHeader
+                {
+                    Document_Type = "Invoice",
+                    No_ = invoiceNo,
+                    Order_No = order.No_,
+                    Buy_from_Vendor_No = order.Buy_from_Vendor_No,
+                    Buy_from_Vendor_Name = order.Buy_from_Vendor_Name,
+                    Pay_to_Vendor_No = order.Pay_to_Vendor_No,
+                    Posting_Date = DateOnly.FromDateTime(DateTime.Today),
+                    Document_Date = DateOnly.FromDateTime(DateTime.Today),
+                    Due_Date = order.Due_Date,
+                    Currency_Code = order.Currency_Code,
+                    Payment_Terms_Code = order.Payment_Terms_Code,
+                    Payment_Method_Code = order.Payment_Method_Code,
+                    Location_Code = order.Location_Code,
+                    Status = "Draft",
+                    General_Group_Code = order.General_Group_Code,
+                    VAT_Group_Code = order.VAT_Group_Code,
+                    Vendor_Posting_Group = order.Vendor_Posting_Group,
+                    Purch_Order_Type = order.Purch_Order_Type,
+                    Branch_ID = order.Branch_ID
+                };
+
+                // Fills in whatever the order left blank - terms, due date, posting groups -
+                // without touching what it carried.
+                await _defaults.ApplyToPurchaseHeaderAsync(invoice, overwrite: false);
+
+                _context.PurchaseHeaders.Add(invoice);
+
+                var lineNo = 0;
+
+                foreach (var row in open)
+                {
+                    var receiptLine = await _context.PurchaseReceiptLines
+                        .FirstOrDefaultAsync(r => r.Receipt_No == row.Receipt_No && r.Line_No == row.Line_No);
+
+                    if (receiptLine == null)
+                    {
+                        continue;
+                    }
+
+                    lineNo += 10000;
+
+                    await AddInvoiceLineFromReceiptAsync(
+                        invoice, lineNo, receiptLine, row.Available, row.Unit_Cost);
+                }
+
+                await _context.SaveChangesAsync();
+                await RecalculateHeaderTotalsAsync("Invoice", invoiceNo);
+
+                await transaction.CommitAsync();
+
+                TempData["LineNotice"] =
+                    $"Faktura {invoiceNo} vytvořena z příjmů objednávky {no}. "
+                    + "Doplňte číslo faktury dodavatele a zkontrolujte ceny, pak ji zaúčtujte.";
+
+                return RedirectToAction("Card", new { documentType = "Invoice", no = invoiceNo });
+            }
+            catch (Exception ex)
+            {
+                await transaction.RollbackAsync();
+
+                TempData["PostError"] = $"Fakturu se nepodařilo vytvořit: {ex.Message}";
+
+                return RedirectToAction("Card", new { documentType = "Order", no });
+            }
+        }
+
+        /// <summary>
         /// The "Načíst řádky příjmů" picker for an invoice: this vendor's received-but-unbilled
         /// receipt lines, plus the order lines that are never received (Account) and so are
         /// invoiced straight off the order.
         /// </summary>
-        [HasPermission(Permissions.PurchaseReceiptView)]
-        public async Task<IActionResult> ReceiptLines(string no)
+        [HasPermission(Permissions.PurchaseInvoiceEdit)]
+        public async Task<IActionResult> ReceiptLines(string no, string? vendorNo, string? orderNo,
+            string? receiptNo, string? itemNo, DateOnly? fromDate, DateOnly? toDate)
         {
             var invoice = await _context.PurchaseHeaders
                 .FirstOrDefaultAsync(h => h.Document_Type == "Invoice" && h.No_ == no);
@@ -876,20 +999,27 @@ namespace CARDIS.Controllers
                 return NotFound();
             }
 
-            if (string.IsNullOrWhiteSpace(invoice.Buy_from_Vendor_No))
+            // An invoice with no vendor yet is not an error - it is the ordinary way of
+            // starting from the goods rather than from the supplier. Every vendor's open
+            // receipts are offered, and whichever is picked decides whose invoice this is.
+            var filter = new ReceiptLineFilter
             {
-                TempData["PostError"] = "Na faktuře není vyplněný Buy-from Vendor, podle kterého se příjmy vybírají.";
-                return RedirectToAction("Card", new { documentType = "Invoice", no });
-            }
+                Vendor_No = vendorNo,
+                Order_No = orderNo,
+                Receipt_No = receiptNo,
+                Item_No = itemNo,
+                From_Date = fromDate,
+                To_Date = toDate
+            };
 
-            var vm = await BuildReceiptLinesViewModelAsync(invoice);
+            var vm = await BuildReceiptLinesViewModelAsync(invoice, filter);
 
             return View(vm);
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        [HasPermission(Permissions.PurchaseReceiptPost)]
+        [HasPermission(Permissions.PurchaseInvoiceEdit)]
         public async Task<IActionResult> ReceiptLines(string no, int[] include, string[] receiptNos,
             int[] receiptLineNos, decimal?[] quantities, decimal?[] costs,
             int[] includeOrder, string[] orderNos, int[] orderLineNos, decimal?[] orderQuantities, decimal?[] orderCosts)
@@ -927,7 +1057,11 @@ namespace CARDIS.Controllers
                     continue;
                 }
 
-                var open = (receiptLine.Quantity ?? 0m) - receiptLine.Quantity_Invoiced;
+                // What is really left: received, less invoiced, less what other drafts have
+                // already spoken for. Counting only the posted figure would let two drafts
+                // each claim the whole receipt and leave the second to fail at posting.
+                var availability = await _receiptInvoicing.AvailabilityAsync(receiptNo, receiptLineNo, no);
+                var open = availability?.Available ?? 0m;
                 var quantity = quantities.Length > index ? quantities[index] ?? open : open;
 
                 if (quantity <= 0m)
@@ -937,12 +1071,29 @@ namespace CARDIS.Controllers
 
                 if (quantity > open)
                 {
+                    var claimed = availability?.Quantity_On_Drafts ?? 0m;
+
                     TempData["PostError"] =
-                        $"Příjem {receiptNo}/{receiptLineNo}: nevyfakturováno zůstává {open}, nelze načíst {quantity}.";
+                        $"Příjem {receiptNo}/{receiptLineNo}: k fakturaci zbývá {open}, nelze načíst {quantity}."
+                        + (claimed > 0m ? $" Na jiných rozpracovaných fakturách je z tohoto příjmu {claimed}." : "");
+
                     return RedirectToAction("ReceiptLines", new { no });
                 }
 
-                var unitCost = (costs.Length > index ? costs[index] : null) ?? receiptLine.Direct_Unit_Cost ?? 0m;
+                // The invoice may still be waiting for a vendor: the first receipt pulled in
+                // decides whose it is, and the vendor's own defaults follow.
+                var adopted = await AdoptVendorFromReceiptAsync(invoice, receiptNo);
+
+                if (adopted != null)
+                {
+                    TempData["PostError"] = adopted;
+                    return RedirectToAction("ReceiptLines", new { no });
+                }
+
+                var unitCost = (costs.Length > index ? costs[index] : null)
+                    ?? availability?.Unit_Cost
+                    ?? receiptLine.Direct_Unit_Cost
+                    ?? 0m;
 
                 lastLineNo += 10000;
                 added++;
@@ -1004,43 +1155,61 @@ namespace CARDIS.Controllers
             return RedirectToAction("Card", new { documentType = "Invoice", no });
         }
 
-        private async Task<PurchaseInvoiceReceiptLinesViewModel> BuildReceiptLinesViewModelAsync(PurchaseHeader invoice)
+        private async Task<PurchaseInvoiceReceiptLinesViewModel> BuildReceiptLinesViewModelAsync(
+            PurchaseHeader invoice, ReceiptLineFilter? filter = null)
         {
             var vendorNo = invoice.Buy_from_Vendor_No;
+            var vendorOpen = string.IsNullOrWhiteSpace(vendorNo);
 
             var vm = new PurchaseInvoiceReceiptLinesViewModel
             {
                 Invoice_No = invoice.No_,
                 Buy_from_Vendor_No = vendorNo,
-                Buy_from_Vendor_Name = invoice.Buy_from_Vendor_Name
+                Buy_from_Vendor_Name = invoice.Buy_from_Vendor_Name,
+                Vendor_Open = vendorOpen,
+                Filter_Vendor_No = filter?.Vendor_No,
+                Filter_Order_No = filter?.Order_No,
+                Filter_Receipt_No = filter?.Receipt_No,
+                Filter_Item_No = filter?.Item_No,
+                Filter_From_Date = filter?.From_Date,
+                Filter_To_Date = filter?.To_Date
             };
 
-            var openReceiptLines = await (
-                from receiptLine in _context.PurchaseReceiptLines
-                join receiptHeader in _context.PurchaseReceiptHeaders
-                    on receiptLine.Receipt_No equals receiptHeader.Receipt_No
-                where receiptHeader.Buy_from_Vendor_No == vendorNo
-                      && (receiptLine.Quantity ?? 0m) - receiptLine.Quantity_Invoiced > 0m
-                orderby receiptLine.Receipt_No, receiptLine.Line_No
-                select new OpenReceiptLineViewModel
-                {
-                    Receipt_No = receiptLine.Receipt_No,
-                    Line_No = receiptLine.Line_No,
-                    Posting_Date = receiptHeader.Posting_Date,
-                    Vendor_Shipment_No = receiptHeader.Vendor_Shipment_No,
-                    Order_No = receiptLine.Order_No,
-                    Order_Line_No = receiptLine.Order_Line_No,
-                    No_ = receiptLine.No_,
-                    Description = receiptLine.Description,
-                    Unit_of_Measure = receiptLine.Unit_of_Measure,
-                    Location_Code = receiptLine.Location_Code,
-                    Quantity = receiptLine.Quantity,
-                    Quantity_Invoiced = receiptLine.Quantity_Invoiced,
-                    Open_Quantity = (receiptLine.Quantity ?? 0m) - receiptLine.Quantity_Invoiced,
-                    Direct_Unit_Cost = receiptLine.Direct_Unit_Cost
-                }).ToListAsync();
+            // The invoice's own vendor decides the list; only while it is still blank may the
+            // filter choose one, and then only to narrow what is offered.
+            var forVendor = vendorOpen ? filter?.Vendor_No : vendorNo;
 
-            vm.ReceiptLines = openReceiptLines;
+            List<ReceiptLineAvailability> open;
+
+            if (vendorOpen && string.IsNullOrWhiteSpace(forVendor))
+            {
+                // Nobody named: offer everybody's, so the goods can lead to the vendor.
+                open = await OpenForEveryVendorAsync(invoice.No_, filter);
+            }
+            else
+            {
+                open = await _receiptInvoicing.OpenForVendorAsync(forVendor, invoice.No_, filter);
+            }
+
+            vm.ReceiptLines = open.Select(r => new OpenReceiptLineViewModel
+            {
+                Receipt_No = r.Receipt_No,
+                Line_No = r.Line_No,
+                Posting_Date = r.Posting_Date,
+                Vendor_Shipment_No = r.Vendor_Shipment_No,
+                Buy_from_Vendor_No = r.Buy_from_Vendor_No,
+                Order_No = r.Order_No,
+                Order_Line_No = r.Order_Line_No,
+                No_ = r.No_,
+                Description = r.Description,
+                Unit_of_Measure = r.Unit_of_Measure,
+                Location_Code = r.Location_Code,
+                Quantity = r.Quantity,
+                Quantity_Invoiced = r.Quantity_Invoiced,
+                Quantity_On_Drafts = r.Quantity_On_Drafts,
+                Open_Quantity = r.Available,
+                Direct_Unit_Cost = r.Unit_Cost
+            }).ToList();
 
             // Lines that never go through a receipt: billed straight off the order.
             var directOrderLines = await (
@@ -1069,9 +1238,68 @@ namespace CARDIS.Controllers
                     Direct_Unit_Cost = orderLine.Direct_Unit_Cost
                 }).ToListAsync();
 
-            vm.DirectOrderLines = directOrderLines;
+            vm.DirectOrderLines = vendorOpen ? new List<OpenOrderLineViewModel>() : directOrderLines;
 
             return vm;
+        }
+
+        /// <summary>
+        /// Every vendor's open receipt lines, for an invoice that has not been given a vendor
+        /// yet. Used only then: once the invoice belongs to somebody, offering another
+        /// vendor's goods would invite an invoice that cannot be posted.
+        /// </summary>
+        private async Task<List<ReceiptLineAvailability>> OpenForEveryVendorAsync(
+            string invoiceNo, ReceiptLineFilter? filter)
+        {
+            var vendorNos = await _context.PurchaseReceiptHeaders
+                .Where(h => h.Buy_from_Vendor_No != null)
+                .Select(h => h.Buy_from_Vendor_No!)
+                .Distinct()
+                .ToListAsync();
+
+            var all = new List<ReceiptLineAvailability>();
+
+            foreach (var vendor in vendorNos.OrderBy(v => v))
+            {
+                all.AddRange(await _receiptInvoicing.OpenForVendorAsync(vendor, invoiceNo, filter));
+            }
+
+            return all;
+        }
+
+        /// <summary>
+        /// Gives a vendorless invoice the vendor of the receipt being pulled in, with that
+        /// vendor's usual terms. A receipt from somebody else once the invoice has a vendor is
+        /// refused: one invoice, one supplier - the posting could not settle it otherwise.
+        /// </summary>
+        /// <returns>A refusal, or null when the header is fine to go on with.</returns>
+        private async Task<string?> AdoptVendorFromReceiptAsync(PurchaseHeader invoice, string receiptNo)
+        {
+            var receiptVendor = await _context.PurchaseReceiptHeaders
+                .Where(h => h.Receipt_No == receiptNo)
+                .Select(h => h.Buy_from_Vendor_No)
+                .FirstOrDefaultAsync();
+
+            if (string.IsNullOrWhiteSpace(receiptVendor))
+            {
+                return $"Příjem {receiptNo} nemá dodavatele.";
+            }
+
+            if (!string.IsNullOrWhiteSpace(invoice.Buy_from_Vendor_No))
+            {
+                return invoice.Buy_from_Vendor_No == receiptVendor
+                    ? null
+                    : $"Příjem {receiptNo} je od dodavatele {receiptVendor}, "
+                      + $"faktura je dodavatele {invoice.Buy_from_Vendor_No}.";
+            }
+
+            invoice.Buy_from_Vendor_No = receiptVendor;
+
+            // overwrite: false - anything the user has already filled in on the header is
+            // theirs; this only completes what is still blank.
+            await _defaults.ApplyToPurchaseHeaderAsync(invoice, overwrite: false);
+
+            return null;
         }
 
         private async Task AddInvoiceLineFromReceiptAsync(
@@ -1166,6 +1394,10 @@ namespace CARDIS.Controllers
             {
                 type = await DefaultLineTypeAsync(documentType, no);
             }
+
+            // Likewise the quantity: a goods line starts at one of the thing. Only an empty
+            // box is filled in, so a quantity the user typed - 0 included - is theirs.
+            quantity ??= DocumentLineTypes.DefaultQuantityFor(type);
 
             // No. is typed into a type-ahead field, so what arrives here is whatever the user
             // wrote - it has to be checked against the lookup table and normalised to the

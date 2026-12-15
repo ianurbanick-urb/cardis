@@ -310,9 +310,23 @@
     </a>
 }
 
-@if (Model.Document_Type == "Invoice" && CurrentUser.HasPermission(Permissions.PurchaseReceiptPost))
+@* Goods that are in but not billed: the invoice has to come from the receipts, because
+   the stock moved when they were posted and must not move again. *@
+@if (Model.Document_Type == "Order" && Model.Status != "Converted"
+     && CurrentUser.HasPermission(Permissions.PurchaseInvoiceEdit))
 {
-    <a class="btn btn-primary mb-3" asp-controller="PurchaseHeaders" asp-action="ReceiptLines" asp-route-no="@Model.No_">
+    <form asp-controller="PurchaseHeaders" asp-action="InvoiceFromReceipts" method="post" class="d-inline">
+        <input type="hidden" name="no" value="@Model.No_" />
+        <button type="submit" class="btn btn-success mb-3" data-test="invoice-from-receipts">
+            Vytvořit fakturu
+        </button>
+    </form>
+}
+
+@if (Model.Document_Type == "Invoice" && CurrentUser.HasPermission(Permissions.PurchaseInvoiceEdit))
+{
+    <a class="btn btn-primary mb-3" data-test="get-receipts"
+       asp-controller="PurchaseHeaders" asp-action="ReceiptLines" asp-route-no="@Model.No_">
         Načíst řádky příjmů
     </a>
 }
@@ -439,7 +453,12 @@
 
                             <lookup name="productGroupCode" entity="ProductGroup" compact="true" input-class="form-control-sm"
                                     placeholder="Product group (optional)" style="max-width:180px" />
-                            <input name="quantity" type="number" step="any" placeholder="Quantity" class="form-control form-control-sm" style="max-width:100px" />
+                            @* The 1 comes from the server (DocumentLineTypes.DefaultQuantityFor),
+                               which fills the same value in when the box arrives empty - so the
+                               card is showing what will happen, not deciding it. *@
+                            <input name="quantity" type="number" step="any" placeholder="Quantity"
+                                   value="@(Model.DefaultQuantity?.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture))"
+                                   class="form-control form-control-sm" style="max-width:100px" />
                             <input name="directUnitCost" type="number" step="any" placeholder="Direct Unit Cost" class="form-control form-control-sm" style="max-width:130px" />
 
                             <button type="submit" class="btn btn-sm btn-success text-nowrap">Add Line</button>

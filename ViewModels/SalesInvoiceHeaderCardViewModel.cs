@@ -61,6 +61,14 @@ namespace CARDIS.ViewModels
         /// </summary>
         public string DefaultLineType { get; set; } = CARDIS.Models.DocumentLineTypes.Item;
 
+        /// <summary>
+        /// What the new-line quantity box starts at, worked out from
+        /// <see cref="DefaultLineType"/>. The card only shows it; the server fills the same
+        /// value in when the box arrives empty.
+        /// </summary>
+        public decimal? DefaultQuantity =>
+            CARDIS.Models.DocumentLineTypes.DefaultQuantityFor(DefaultLineType);
+
         public List<SalesInvoiceLineRowViewModel> Lines { get; set; } = new();
     }
 }

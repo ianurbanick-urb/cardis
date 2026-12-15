@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations.Schema;
+﻿using System.ComponentModel.DataAnnotations.Schema;
 using System.ComponentModel.DataAnnotations;
 
 namespace CARDIS.Models
@@ -45,5 +45,16 @@ namespace CARDIS.Models
         public string? Rounding_Account { get; set; }
 
         public ChartOfAccounts? RoundingAccount { get; set; }
+
+        /// <summary>
+        /// Where a price difference lands: the vendor billed something other than what the
+        /// goods were received at, and the stock layer can no longer absorb it because part
+        /// of it has already been sold. Without its own account the difference would have to
+        /// be forced onto inventory, quietly mis-stating what the stock is worth.
+        /// </summary>
+        [StringLength(20)]
+        public string? Adjusted_Cost_Account { get; set; }
+
+        public ChartOfAccounts? AdjustedCostAccount { get; set; }
     }
 }

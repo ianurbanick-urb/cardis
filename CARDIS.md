@@ -150,10 +150,7 @@ Fyzický příjem je oddělený od faktury dodavatele (skript 013):
   pohyb** – jen posune `Quantity_Invoiced` na příjmu i na 
   objednávce. Přímá faktura bez objednávky funguje dál a sklad si 
   zapisuje sama. 
-- Jiná cena na faktuře než na příjmu: netknutá vrstva 
-  (`Remaining_Quantity = Quantity`) se přecení na fakturovanou cenu, 
-  jinak se účtování zastaví s hláškou – rozdíl u vyskladněného zboží 
-  se řeší ručně. 
+- Jiná cena na faktuře než na příjmu: viz *Cenový rozdíl* níže. 
 - Objednávka, na které je všechno přijaté i vyfakturované, se maže 
   v téže transakci jako faktura. Řádek, který už byl přijat, nelze 
   smazat a objednávku s příjmem nelze konvertovat na fakturu 
@@ -161,6 +158,72 @@ Fyzický příjem je oddělený od faktury dodavatele (skript 013):
 - Příjem je nezměnitelný archiv (`PurchaseReceiptsController`, jen 
   Index + Card). **Storno příjmu zatím není implementované.** 
 - No. Series: registr `PURCH_RECEIPT` → řada `PR-PRAHA-001`. 
+
+### Dostupnost příjmu k fakturaci
+`IPurchaseReceiptInvoicingService` (`Services/PurchaseReceiptInvoicing.cs`) 
+je jediné místo, které počítá, co z příjmu ještě jde fakturovat: 
+**přijato − `Quantity_Invoiced` − množství na řádcích jiných 
+rozpracovaných faktur**, které na ten řádek příjmu ukazují. Bez 
+třetího členu by si dvě rozpracované faktury mohly vzít tentýž příjem 
+celý a selhala by až ta druhá – při účtování, před někým, kdo neměl 
+jak to vědět. Výběr příjmů i zakládání faktury z objednávky berou 
+číslo odtud, účtování si ho pod zámkem ověří znovu. 
+Cena řádku: **cena z řádku objednávky → cena z řádku příjmu → 
+`Item.Unit_Cost`**; na faktuře zůstává upravitelná. 
+
+### Dvě cesty k faktuře 
+- **„Vytvořit fakturu“ na objednávce** (`InvoiceFromReceipts`): z 
+  příjmů té objednávky, které mají co fakturovat, založí 
+  **rozpracovanou** fakturu (hlavička z objednávky + doplnění z 
+  dodavatele, typ objednávky, lokace) a otevře ji. Neúčtuje – číslo 
+  faktury dodavatele a jeho cenu doplňuje člověk. Nic přijatého → 
+  hláška. `ConvertToInvoice` zůstává pro objednávku **bez** příjmu. 
+- **„Načíst řádky příjmů“ na faktuře** (`ReceiptLines`): filtry 
+  dodavatel, objednávka, příjemka, zboží a datum; sloupec *Na jiných* 
+  ukazuje, co si z téhož příjmu vzala jiná rozpracovaná faktura. 
+  Faktura **bez dodavatele** nabídne příjmy všech dodavatelů a ten, 
+  jehož příjem se načte, se doplní i s výchozími hodnotami 
+  (`AdoptVendorFromReceiptAsync`); faktura, která už dodavatele má, 
+  cizí příjmy nenabídne ani nepřijme. 
+- Obě akce i obě tlačítka hlídá `Purchase.Invoice.Edit`. 
+
+### Cenový rozdíl 
+Dodavatel vyfakturuje jinou cenu, než za kterou se zboží přijalo. 
+Kam rozdíl jde, rozhoduje stav skladové vrstvy: 
+- **Netknutá vrstva a faktura na celé její množství** – netknutá 
+  znamená, že z ní nic neodešlo (`Remaining_Quantity = Quantity` a 
+  neukazuje na ni žádná `Item_Application_Entry`; rezervace zboží jen 
+  slibuje, nehýbe s ním, takže rezervovaná vrstva je pořád netknutá). 
+  Vrstva se přecení a celá fakturovaná částka jde na účet zásob: 
+  nová cena je prostě ta správná. 
+- **Všechno ostatní** (z vrstvy už něco odešlo, nebo faktura pokrývá 
+  jen část jejího množství) – vrstva zůstane, jak je. Na účet zásob 
+  jde `fakturované množství × cena vrstvy`, tedy hodnota odpovídající 
+  ILE, a rozdíl jde na `Adjusted_Cost_Account` z matice 
+  (`General_Group_Code` × `Product_Group_Code` řádku): debet při 
+  kladném rozdílu, kredit při záporném. Popis zápisu uvádí 
+  „Cenový rozdíl“ a číslo příjemky. DPH a závazek se počítají z 
+  fakturované částky, takže G/L sedí. 
+
+Proč ne přecenit vždycky: co odešlo, je už v cizím COGS a zpětně to 
+přepsat nejde; a přecenit celou vrstvu kvůli faktuře na její část by 
+rozdíl rozpustilo i do množství, které nikdo nefakturoval. 
+
+`Adjusted_Cost_Account` prázdný v dotčené kombinaci účtování zastaví 
+hláškou „Chybí účet adjustovaných nákladů v matici pro X × Y.“ – 
+nová kombinace v Setupu si ho doplní z účtu zásob, vymazat ho jde jen 
+úmyslně. Částka rozdílu se ukládá na zaúčtovaný řádek do 
+`Cost_Adjustment_Amount`. 
+Faktury bez odkazu na příjemku (přímé) se tohohle netýkají. 
+
+### Účtování faktury 
+- `PostAsync` je obal nad `PostOnceAsync` přes 
+  `ReservationPosting.RetryOnDeadlockAsync` (max 3×): dvě faktury k 
+  témuž příjmu berou stejné zámky ve stejném pořadí, takže deadlock 
+  je srážka, ne vada, a uživatel v jejím řešení nemá roli. 
+- **Číslo faktury dodavatele je povinné.** Bez něj nejde závazek 
+  spárovat s tím, co dodavatel poslal, a druhá kopie téže faktury 
+  nemá podle čeho být poznána. 
 
 ## Rezervace zboží (tabulka, služba, diagnostika)
 Rezervace není množství na lokaci, ale **závazek vůči konkrétnímu
@@ -437,7 +500,7 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   `DocumentCardController`. Napojené jsou nákupní, prodejní 
   i servisní karta. 
 
-## Výchozí typ řádku 
+## Výchozí hodnoty nového řádku
 - Typ nového (prázdného) řádku určuje server, karta ho jen ukáže – 
   řádek přidaný bez JavaScriptu (přímý POST, import) tak vyjde 
   stejně. Nabídku typů i výchozí hodnotu nese view model 
@@ -453,6 +516,39 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
 - Prodejní (a servisní) karta typ Model vůbec nemá – vozidlo se tam 
   prodává přes typ **Vehicle** (VIN, ne model z katalogu) – takže 
   vozidlový prodejní doklad zůstává na Item. 
+- **Výchozí množství** jde stejnou cestou:
+  `DocumentLineTypes.DefaultQuantityFor` vrací **1** pro řádek typu
+  Item a nic pro ostatní typy (účet, model, vozidlo nemají co
+  počítat). Karta to jen vykreslí (`DefaultQuantity` na view modelu),
+  `AddLine` doplní stejnou hodnotu, když políčko dorazí prázdné.
+  Doplňuje se jen do **prázdného** políčka, takže vlastní množství
+  zůstane – i napsaná nula.
+- **Řádek typu Item bez zboží** účtování odmítne hned,
+  `DocumentLineTypes.MissingItemOn` → „Řádek N: Chybí zboží.“, a to
+  ve výdeji, příjmu i na obou fakturačních cestách. Karta takový
+  řádek nezaloží (lookup prázdné číslo odmítne), ale konverze nebo
+  import ho přinést může, a dřív se o něj účtování zadrhlo až
+  o kus dál – na chybějící skupině zboží nebo na dílu, který „nebyl
+  nalezen“. Do součtů hlavičky nepřispívá: bez ceny jsou částky 0.
+
+## Doplnění řádku z karty zboží
+- Po výběru zboží doplní server (`IDocumentDefaultsService.ForLineAsync`,
+  endpoint `Defaults/Item`) popis, **skupinu zboží**, DPH skupinu, MJ,
+  lokaci a cenu. Skupina zboží na řádku (`Product_Group_Code`) je
+  **otisk** pole „Skupina zboží“ z karty (`Item.Product_Group`);
+  `Item_Category` je hrubší kategorie a na řádku není vůbec. Když
+  karta skupinu nemá, zůstane políčko prázdné a vybere se ručně.
+- Doplněná hodnota se do lookupu zapisuje přes `Field.fill`
+  (`wwwroot/js/lookup.js`), ne jako by ji někdo psal. Dřív to šlo
+  událostí `input`, což lookup bral jako rozepsané slovo: zapomněl,
+  že hodnota je ověřená, zahodil popis a **znovu otevřel nabídku** –
+  pole, které se právě správně vyplnilo, pak vypadalo, že čeká na
+  potvrzení. `fill` hodnotu vloží potichu a nechá `validate()` jen
+  dohledat název; `window.CardisLookup.fieldFor(input)` je cesta
+  k lookupu daného políčka.
+- Servisní karta má doplňování jen na serveru (vlastní
+  `ResolveLineMasterDataAsync`): hodnota se uloží správně, ale
+  nepředvyplní se na kartě – její řádek nemá `data-defaults="line"`.
 
 ## Rámec aplikace, role a domovská stránka
 - Rám je v `Views/Shared/_Layout.cshtml`: horní lišta (globální 

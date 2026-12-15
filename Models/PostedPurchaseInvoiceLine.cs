@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace CARDIS.Models
@@ -44,6 +44,13 @@ namespace CARDIS.Models
         public string? Receipt_No { get; set; }
 
         public int? Receipt_Line_No { get; set; }
+
+        /// <summary>
+        /// How much of this line's amount was a price difference against the receipt rather
+        /// than the cost of the goods. Kept so that a stock value and an invoice that do not
+        /// match can be explained years later.
+        /// </summary>
+        public decimal Cost_Adjustment_Amount { get; set; }
 
         /// <summary>The branch the document belongs to - the code, e.g. PRAHA.</summary>
         [StringLength(10)]

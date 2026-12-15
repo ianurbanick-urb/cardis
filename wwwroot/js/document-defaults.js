@@ -39,6 +39,18 @@
             return false;
         }
 
+        // A lookup is told, not typed into. Writing the value and firing 'input' would
+        // make it behave as though the user were still mid-word: it would forget the value
+        // was checked, drop the description, and reopen the suggestions - a field that has
+        // just been filled in correctly sitting there asking to be picked again.
+        var field = window.CardisLookup && window.CardisLookup.fieldFor
+            ? window.CardisLookup.fieldFor(input)
+            : null;
+
+        if (field) {
+            return field.fill(value);
+        }
+
         var text = value === null || value === undefined ? '' : String(value);
 
         if (input.value === text) {

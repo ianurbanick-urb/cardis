@@ -450,6 +450,12 @@ namespace CARDIS.Data
                 .HasForeignKey(g => g.Rounding_Account)
                 .HasPrincipalKey(a => a.Account_No);
 
+            modelBuilder.Entity<GeneralPostingSetup>()
+                .HasOne(g => g.AdjustedCostAccount)
+                .WithMany()
+                .HasForeignKey(g => g.Adjusted_Cost_Account)
+                .HasPrincipalKey(a => a.Account_No);
+
             modelBuilder.Entity<GLEntry>()
                 .HasOne(g => g.Account)
                 .WithMany()

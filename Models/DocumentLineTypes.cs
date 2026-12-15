@@ -1,4 +1,4 @@
-namespace CARDIS.Models
+﻿namespace CARDIS.Models
 {
     /// <summary>
     /// What a document line can be, and what a new, empty line starts as.
@@ -46,5 +46,32 @@ namespace CARDIS.Models
 
             return Item;
         }
+
+        public static bool IsItem(string? type) =>
+            string.Equals(type, Item, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// What a new, empty line starts with in the quantity box: one of the thing, for
+        /// goods. Nobody adds a parts line meaning "none of these", so making the user type
+        /// the 1 every time is the card asking a question it already knows the answer to.
+        ///
+        /// Decided here rather than in the card for the same reason as the type: a line
+        /// posted straight at the action, with no JavaScript, comes out the same.
+        /// </summary>
+        /// <returns>The quantity to start with, or null to leave the box alone - an
+        /// account, a model or a vehicle has no sensible count to assume.</returns>
+        public static decimal? DefaultQuantityFor(string? type) => IsItem(type) ? 1m : null;
+
+        /// <summary>
+        /// A goods line that names no goods. The card will not add one - the lookup refuses
+        /// an empty number - but a converted or imported document can carry it, and posting
+        /// used to meet it much further down, as a missing product group or a part that
+        /// "was not found": true, and about the wrong thing. Said plainly and up front, the
+        /// line is named and nothing is posted.
+        /// </summary>
+        public static string? MissingItemOn(string? type, string? no, int lineNo) =>
+            IsItem(type) && string.IsNullOrWhiteSpace(no)
+                ? $"Řádek {lineNo}: Chybí zboží."
+                : null;
     }
 }
