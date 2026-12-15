@@ -87,6 +87,12 @@
                     <label class="form-label">Typ zboží</label>
                     <input asp-for="Item_Type" class="form-control" placeholder="Inventory" />
                 </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Obvyklý dodavatel</label>
+                    <lookup asp-for="Vendor_No" entity="Vendor" />
+                    <span asp-validation-for="Vendor_No" class="text-danger"></span>
+                </div>
             </div>
         </div>
     </div>

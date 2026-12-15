@@ -58,6 +58,10 @@ namespace CARDIS.ViewModels
         [StringLength(20)]
         public string? Item_Type { get; set; }
 
+        /// <summary>Who this part is usually bought from.</summary>
+        [StringLength(20)]
+        public string? Vendor_No { get; set; }
+
         public bool Blocked { get; set; }
 
         public decimal? Unit_Price { get; set; }

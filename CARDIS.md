@@ -172,8 +172,9 @@ objednávky. Proto je vidět, čí zboží to je, až přijde na sklad.
   `Source_Document_No` / `Source_Line_No`, zatím jen `SalesLine`) a
   zdrojem (`Reservation_Type`: `Stock` → `Supply_Entry_No`,
   `PurchaseLine` → `Supply_Document_No` + `Supply_Line_No`;
-  `Worksheet` je připravený pro sešit požadavků a zatím ho nic
-  nezapisuje). `Quantity` je vždy kladné. `Parent_Entry_No` ukazuje
+  `Worksheet` → řádek sešitu požadavků, taky přes
+  `Supply_Document_No` + `Supply_Line_No`). `Quantity` je vždy
+  kladné. `Parent_Entry_No` ukazuje
   na záznam, ze kterého tenhle vznikl převodem nebo dělením.
 - **Záznamy se nikdy nemažou.** `Status` jde `Open` → `Closed`
   (splněno nebo převedeno) nebo `Canceled` (zrušil uživatel) a
@@ -189,7 +190,8 @@ objednávky. Proto je vidět, čí zboží to je, až přijde na sklad.
 - **`IReservationService` / `ReservationService`** umí
   `GetAvailabilityAsync` (na skladě / rezervováno / dostupné, zvlášť
   pro sklad a pro zboží na cestě), `ReserveAsync` (`Auto` =
-  nejdřív sklad pak nákup, `StockOnly`, `PurchaseOnly`),
+  nejdřív sklad, pak nákup, zbytek do sešitu požadavků;
+  `StockOnly`, `PurchaseOnly`, `WorksheetOnly`),
   `CancelAsync`, `CheckLineChangeAsync` / `CheckDocumentChangeAsync`,
   `RecalculateReservedQuantitiesAsync` a `CheckConsistencyAsync`.
   Rezervovat lze jen řádek prodejní **objednávky** typu `Item`
@@ -197,8 +199,10 @@ objednávky. Proto je vidět, čí zboží to je, až přijde na sklad.
 - Ze skladu se bere **FIFO** (`Posting_Date`, pak `Entry_No`),
   z nákupu podle **očekávaného data příjmu**, pak čísla objednávky a
   řádku; řádek bez data jde naschvál na konec. Jeden záznam na
-  vrstvu / na nákupní řádek. Co se nepokryje, zůstane nepokryté –
-  sešit požadavků přijde v další fázi.
+  vrstvu / na nákupní řádek. Co nepokryje sklad ani nákup, jde do
+  **sešitu požadavků** – a tam už nic neomezuje množství
+  dostupností, protože řádek sešitu *je* ta věta „tohle dostupné
+  není“.
 - **Souběh:** všechno běží v jedné transakci a všechny zámky jdou
   přes `ReservationPosting`, které je **jediná odpověď na otázku
   „v jakém pořadí“**: nejdřív vrstvy `Item_Ledger_Entry`, pak řádky
@@ -217,6 +221,10 @@ objednávky. Proto je vidět, čí zboží to je, až přijde na sklad.
   `null` (smí se), nebo hlášku `Řádek má rezervaci, nejdřív ji
   zrušte.` Snížení množství, které rezervaci pořád pokryje, je
   povolené. Napojeno na `SalesInvoiceHeaders.DeleteLine`.
+- **`Reserved_Quantity` na prodejním řádku je součet *všech*
+  otevřených záznamů**, i typu `Worksheet`. Výdej ale spotřebovává
+  jen záznamy typu `Stock`, takže slib „objednáme to“ nikomu
+  nebrání vydat to, co na skladě opravdu je.
 - **Oprávnění:** `Sales.Order.Reserve`,
   `Sales.Order.CancelReservation`, `Inventory.Reservation.View`
   (v rolích ADMIN, PARTS_SALES a WAREHOUSE; MANAGER dostal `.View`
@@ -281,6 +289,56 @@ každém úspěšném commitu účtování nad položkami, kterých se doklad
 týkal, a nesrovnalost zapíše přes `ILogger` jako error; ve vývojovém
 režimu zaloguje i to, že je vše v pořádku. Běžící kontrola nesmí
 dobře zaúčtovaný doklad shodit – výjimka se jen zaloguje.
+
+## Sešit požadavků (fronta „co objednat“)
+Sešit **není nákupní objednávka** a nebydlí v nákupních tabulkách.
+Je to fronta toho, co se má koupit – a každý řádek nese dvě různé
+věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
+- **`Requirement_Worksheet`** (skript 026) je hlavička: `Code`,
+  `Description`, `Location_Code`, `Default_Order_Type`. Každá lokace
+  dostane svůj sešit `DILY-<lokace>` s typem `ZAKAZ` sama
+  (`EnsureDefaultWorksheetAsync`, hromadně
+  `EnsureAllDefaultWorksheetsAsync`); ručně se spravují v Setup →
+  Nákup → Sešity požadavků.
+- **`Requirement_Worksheet_Line`** (PK `Worksheet_Code` + `Line_No`)
+  drží `Reserved_Quantity` (součet otevřených rezervací typu
+  `Worksheet` na ten řádek), `Extra_Quantity` (co přidal nákupčí) a
+  `Quantity` = součet obou. Obě cache se počítají **ze záznamů**,
+  stejně jako všude jinde, a drží je `ReservationPosting`
+  (`RecalculateWorksheetLineAsync`).
+- **Řádek se hledá nebo zakládá** podle `Item_No` + `Location_Code`
+  + `Purch_Order_Type` + navrženého dodavatele; shoda se **slučuje**
+  a vezme si nejbližší `Needed_Date`. Navržený dodavatel:
+  `Item.Vendor_No`, jinak dodavatel posledního **příjmu** té
+  položky, jinak poslední nákupní objednávky, jinak nic. Cena jde
+  z `ILinePriceService` (cíl `Unit Cost`), jinak z karty zboží.
+  `Needed_Date` bere `Promised_Delivery_Date` hlavičky – prodejní
+  **řádek** v CARDIS žádné datum nenese.
+- **Zrušení rezervace řádek zmenší**, a když po přepočtu nezbude ani
+  rezervované, ani „navíc“, a řádek vznikl z rezervace, **smaže ho**
+  (`DropEmptyReservationLineAsync`). Řádky sešitu jsou pracovní
+  data; historie zůstává v `Reservation_Entry`, které se nikdy
+  nemažou. Řádek, kterému nákupčí dal `Extra_Quantity`, přežije.
+- **Smazat řádek s rezervacemi nejde** (`Řádek má rezervace,
+  nejdřív je zrušte v prodejních objednávkách.`) – slib se ruší tam,
+  kde vznikl, na prodejní objednávce.
+- **`Item.Vendor_No`** („obvyklý dodavatel“) je lookup na kartě
+  zboží, plní se z `Item_Master` při zakládání z katalogu a skript
+  026 ho jednorázově doplnil stávajícímu zboží.
+- **Stránka** `RequirementWorksheet/Index` (menu Nákup) je hustá
+  tabulka s editovatelnými sloupci, filtry (dodavatel včetně
+  prázdného, typ objednávky, zboží), souhrnem podle dodavatele přes
+  **celý sešit** a zvýrazněním řádků bez dodavatele. Odkaz
+  u „Rezervováno“ ukáže, které prodejní objednávky na řádek čekají.
+  Tlačítko **Zpracovat je zatím vypnuté** – nákupní objednávky
+  z řádků vznikají až v další fázi.
+- **Viditelnost podle lokace:** bez `Data.AllBranches` vidí uživatel
+  jen sešity svých lokací, a to i v Setupu – lookup lokace mu cizí
+  lokaci stejně nenabídne, takže cizí sešit by šel zobrazit, ale ne
+  uložit.
+- **Oprávnění:** `Purchase.Worksheet.View` a
+  `Purchase.Worksheet.Edit` (ADMIN, PARTS_SALES a WAREHOUSE obojí;
+  MANAGER `.View` svým blanket pravidlem).
 
 ## Setup: rozcestník a skrývání položek menu
 - Setup je v levém menu jediná položka bez skupiny, která vede na 

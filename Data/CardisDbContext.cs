@@ -92,6 +92,8 @@ namespace CARDIS.Data
         public DbSet<MasterDefault> MasterDefaults { get; set; }
         public DbSet<MasterValueConvert> MasterValueConverts { get; set; }
         public DbSet<ReservationEntry> ReservationEntries { get; set; }
+        public DbSet<RequirementWorksheet> RequirementWorksheets { get; set; }
+        public DbSet<RequirementWorksheetLine> RequirementWorksheetLines { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -896,6 +898,15 @@ namespace CARDIS.Data
                 .HasOne(e => e.Item)
                 .WithMany()
                 .HasForeignKey(e => e.Item_No)
+                .HasPrincipalKey(i => i.Code);
+
+            modelBuilder.Entity<RequirementWorksheetLine>()
+                .HasKey(l => new { l.Worksheet_Code, l.Line_No });
+
+            modelBuilder.Entity<RequirementWorksheetLine>()
+                .HasOne(l => l.Item)
+                .WithMany()
+                .HasForeignKey(l => l.Item_No)
                 .HasPrincipalKey(i => i.Code);
 
             modelBuilder.Entity<ItemApplicationEntry>()

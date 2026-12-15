@@ -1,0 +1,308 @@
+@using CARDIS.Controllers
+@using CARDIS.Models
+@model CARDIS.ViewModels.RequirementWorksheetViewModel
+
+@{
+    ViewData["Title"] = "Sešit požadavků";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <h1 class="mb-0">Sešit požadavků</h1>
+
+    <button type="button" class="btn btn-primary" disabled title="Připravuje se">
+        Zpracovat
+    </button>
+</div>
+
+<p class="text-muted">
+    Fronta „co je potřeba objednat“. Rezervace, které nepokryl sklad ani otevřená nákupní
+    objednávka, sem padají samy; zbytek sem patří ručně. Není to nákupní objednávka - ta
+    vzniká až zpracováním, které se teprve připravuje.
+</p>
+
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger" data-test="worksheet-error">@error</div>
+}
+
+@if (TempData["Result"] is string result)
+{
+    <div class="alert alert-success" data-test="worksheet-result">@result</div>
+}
+
+@if (TempData["Notice"] is string notice)
+{
+    <div class="alert alert-info">@notice</div>
+}
+
+@if (Model.Worksheets.Count == 0)
+{
+    <div class="alert alert-warning">
+        Pro vaše lokace není žádný sešit požadavků. Založte ho v Setup → Nákup → Sešity požadavků.
+    </div>
+
+    return;
+}
+
+<div class="card mb-3">
+    <div class="card-body">
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">Sešit</label>
+                <select name="code" class="form-select form-select-sm" data-test="worksheet-select">
+                    @foreach (var sheet in Model.Worksheets)
+                    {
+                        <option value="@sheet.Code" selected="@(sheet.Code == Model.Worksheet_Code)">
+                            @sheet.Code@(sheet.Description != null ? " - " + sheet.Description : "")
+                        </option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-md-3">
+                <label class="form-label">Dodavatel</label>
+                <select name="vendorNo" class="form-select form-select-sm">
+                    <option value="">(všichni)</option>
+                    <option value="@RequirementWorksheetController.NoVendorFilter"
+                            selected="@Model.Filter_No_Vendor">
+                        (bez dodavatele)
+                    </option>
+                    @foreach (var vendor in Model.VendorChoices)
+                    {
+                        <option value="@vendor.No_" selected="@(vendor.No_ == Model.Filter_Vendor_No)">
+                            @vendor.No_@(vendor.Name != null ? " - " + vendor.Name : "")
+                        </option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-md-2">
+                <label class="form-label">Typ objednávky</label>
+                <select name="purchOrderType" class="form-select form-select-sm">
+                    <option value="">(všechny)</option>
+                    @foreach (var type in Model.OrderTypes)
+                    {
+                        <option value="@type.Code" selected="@(type.Code == Model.Filter_Purch_Order_Type)">
+                            @type.Code@(type.Description != null ? " - " + type.Description : "")
+                        </option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-md-2">
+                <label class="form-label">Zboží</label>
+                <input name="itemNo" value="@Model.Filter_Item_No" placeholder="Číslo zboží"
+                       class="form-control form-control-sm" />
+            </div>
+
+            <div class="col-md-2">
+                <button type="submit" class="btn btn-sm btn-primary w-100">Filtrovat</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@if (Model.VendorTotals.Count > 0)
+{
+    <div class="card mb-3">
+        <div class="card-header">Souhrn podle dodavatele</div>
+        <div class="card-body p-0">
+            <table class="table table-sm mb-0 align-middle" data-test="worksheet-vendor-totals">
+                <thead>
+                    <tr>
+                        <th>Dodavatel</th>
+                        <th class="text-end" style="width:120px">Řádků</th>
+                        <th class="text-end" style="width:140px">Množství</th>
+                        <th class="text-end" style="width:160px">Hodnota</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var total in Model.VendorTotals)
+                    {
+                        <tr class="@(total.Vendor_No == null ? "table-warning" : null)">
+                            <td>
+                                @if (total.Vendor_No == null)
+                                {
+                                    <em>bez dodavatele</em>
+                                }
+                                else
+                                {
+                                    <span>@total.Vendor_No</span>
+                                    <span class="text-muted">@total.Vendor_Name</span>
+                                }
+                            </td>
+                            <td class="text-end">@total.Line_Count</td>
+                            <td class="text-end">@total.Quantity.ToString("N2")</td>
+                            <td class="text-end">@total.Amount.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@if (Model.TotalCount > Model.DisplayLimit)
+{
+    <div class="alert alert-info">
+        Řádků odpovídá filtru @Model.TotalCount, zobrazeno prvních @Model.DisplayLimit.
+    </div>
+}
+
+<table class="table table-striped table-sm align-middle" data-test="worksheet-lines">
+    <thead>
+        <tr>
+            <th>Číslo</th>
+            <th>Popis</th>
+            <th>Lokace</th>
+            <th>MJ</th>
+            <th class="text-end">Rezervováno</th>
+            <th class="text-end" style="width:110px">Navíc</th>
+            <th class="text-end">Množství</th>
+            <th style="width:180px">Dodavatel</th>
+            <th style="width:130px">Typ objednávky</th>
+            <th style="width:150px">Požadováno dne</th>
+            <th class="text-end" style="width:120px">Nákladová cena</th>
+            <th>Zdroj</th>
+            @if (Model.CanEdit)
+            {
+                <th style="width:140px"></th>
+            }
+        </tr>
+    </thead>
+    <tbody>
+        @if (Model.Lines.Count == 0)
+        {
+            <tr>
+                <td colspan="13" class="text-muted">Sešit je prázdný.</td>
+            </tr>
+        }
+
+        @foreach (var line in Model.Lines)
+        {
+            var formId = $"wsl-{line.Line_No}";
+
+            <tr class="@(line.Vendor_Missing ? "table-warning" : null)" data-test="worksheet-line-@line.Line_No">
+                <td>
+                    @if (line.Item_No != null)
+                    {
+                        <a asp-controller="Items" asp-action="Card" asp-route-code="@line.Item_No">@line.Item_No</a>
+                    }
+                </td>
+                <td>@line.Description</td>
+                <td>@line.Location_Code</td>
+                <td>@line.Unit_of_Measure</td>
+                <td class="text-end">
+                    @if (line.Reserved_Quantity > 0m)
+                    {
+                        <a asp-action="LineReservations" asp-route-code="@Model.Worksheet_Code"
+                           asp-route-lineNo="@line.Line_No">@line.Reserved_Quantity.ToString("N2")</a>
+                    }
+                    else
+                    {
+                        @line.Reserved_Quantity.ToString("N2")
+                    }
+                </td>
+
+                @if (Model.CanEdit)
+                {
+                    <td>
+                        @* One form per line, its fields spread across the row: a dense grid
+                           saved as a row is how the rest of CARDIS edits code tables. *@
+                        <form asp-action="UpdateLine" method="post" id="@formId">
+                            <input type="hidden" name="code" value="@Model.Worksheet_Code" />
+                            <input type="hidden" name="lineNo" value="@line.Line_No" />
+                            <input name="extraQuantity" value="@line.Extra_Quantity" type="number" step="any"
+                                   min="0" class="form-control form-control-sm text-end" />
+                        </form>
+                    </td>
+                    <td class="text-end"><strong>@line.Quantity.ToString("N2")</strong></td>
+                    <td>
+                        <lookup name="vendorNo" value="@line.Vendor_No" entity="Vendor"
+                                form="@formId" compact="true" input-class="form-control-sm" />
+                    </td>
+                    <td>
+                        <select name="purchOrderType" form="@formId" class="form-select form-select-sm">
+                            <option value=""></option>
+                            @foreach (var type in Model.OrderTypes)
+                            {
+                                <option value="@type.Code" selected="@(type.Code == line.Purch_Order_Type)">@type.Code</option>
+                            }
+                        </select>
+                    </td>
+                    <td>
+                        <input name="neededDate" form="@formId" type="date"
+                               value="@(line.Needed_Date?.ToString("yyyy-MM-dd"))"
+                               class="form-control form-control-sm" />
+                    </td>
+                    <td>
+                        <input name="unitCost" form="@formId" value="@line.Unit_Cost" type="number" step="0.01"
+                               class="form-control form-control-sm text-end" />
+                    </td>
+                    <td>@RequirementSource.Describe(line.Source)</td>
+                    <td class="text-nowrap">
+                        <button type="submit" form="@formId" class="btn btn-sm btn-primary">Uložit</button>
+
+                        <form asp-action="DeleteLine" method="post" class="d-inline">
+                            <input type="hidden" name="code" value="@Model.Worksheet_Code" />
+                            <input type="hidden" name="lineNo" value="@line.Line_No" />
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Smazat</button>
+                        </form>
+                    </td>
+                }
+                else
+                {
+                    <td class="text-end">@line.Extra_Quantity.ToString("N2")</td>
+                    <td class="text-end"><strong>@line.Quantity.ToString("N2")</strong></td>
+                    <td>
+                        @line.Vendor_No
+                        <span class="text-muted">@line.Vendor_Name</span>
+                    </td>
+                    <td>@line.Purch_Order_Type</td>
+                    <td>@(line.Needed_Date?.ToString("dd.MM.yyyy"))</td>
+                    <td class="text-end">@(line.Unit_Cost?.ToString("N2"))</td>
+                    <td>@RequirementSource.Describe(line.Source)</td>
+                }
+            </tr>
+        }
+    </tbody>
+</table>
+
+@if (Model.CanEdit)
+{
+    <div class="card mt-3">
+        <div class="card-header">Přidat řádek ručně</div>
+        <div class="card-body">
+            <form asp-action="AddLine" method="post" class="row g-2 align-items-end">
+                <input type="hidden" name="code" value="@Model.Worksheet_Code" />
+
+                <div class="col-md-4">
+                    <label class="form-label">Zboží</label>
+                    <lookup name="itemNo" entity="Item" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Lokace</label>
+                    <lookup name="locationCode" value="@Model.Worksheet_Location_Code" entity="Location" />
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Navíc</label>
+                    <input name="extraQuantity" type="number" step="any" min="0" value="1"
+                           class="form-control" />
+                </div>
+
+                <div class="col-md-3">
+                    <button type="submit" class="btn btn-success">Přidat</button>
+                </div>
+
+                <div class="col-12">
+                    <p class="form-text mb-0">
+                        Dodavatel, typ objednávky i nákladová cena se doplní stejně jako u řádku
+                        z rezervace - z karty zboží, z posledního nákupu a z cenotvorby.
+                    </p>
+                </div>
+            </form>
+        </div>
+    </div>
+}

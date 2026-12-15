@@ -1,0 +1,117 @@
+@model IEnumerable<CARDIS.Models.RequirementWorksheet>
+
+@{
+    ViewData["Title"] = "Sešity požadavků";
+    var orderTypes = (List<CARDIS.Models.PurchOrderType>)ViewBag.OrderTypes;
+    var lineCounts = (Dictionary<string, int>)ViewBag.LineCounts;
+}
+
+<h1>Sešity požadavků</h1>
+
+<p class="text-muted">
+    Každá lokace dostane sešit „DILY-&lt;lokace&gt;“ sama, jakmile do něj má co spadnout.
+    Tady se dá přejmenovat, přesměrovat na jiný typ objednávky nebo přidat další.
+</p>
+
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (TempData["Result"] is string result)
+{
+    <div class="alert alert-success">@result</div>
+}
+
+<table class="table table-striped align-middle">
+    <thead>
+        <tr>
+            <th style="width:180px">Kód</th>
+            <th>Popis</th>
+            <th style="width:200px">Lokace</th>
+            <th style="width:180px">Výchozí typ objednávky</th>
+            <th class="text-end" style="width:100px">Řádků</th>
+            <th style="width:200px"></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var sheet in Model)
+        {
+            var formId = $"ws-{sheet.Code}";
+            lineCounts.TryGetValue(sheet.Code, out var count);
+
+            <tr>
+                <td><strong>@sheet.Code</strong></td>
+                <td>
+                    <form asp-action="Update" method="post" id="@formId">
+                        <input type="hidden" name="code" value="@sheet.Code" />
+                        <input name="description" value="@sheet.Description" placeholder="Popis"
+                               class="form-control form-control-sm" />
+                    </form>
+                </td>
+                <td>
+                    <lookup name="locationCode" value="@sheet.Location_Code" entity="Location"
+                            form="@formId" compact="true" input-class="form-control-sm" />
+                </td>
+                <td>
+                    <select name="defaultOrderType" form="@formId" class="form-select form-select-sm">
+                        <option value=""></option>
+                        @foreach (var type in orderTypes)
+                        {
+                            <option value="@type.Code" selected="@(type.Code == sheet.Default_Order_Type)">
+                                @type.Code
+                            </option>
+                        }
+                    </select>
+                </td>
+                <td class="text-end">@count</td>
+                <td class="text-nowrap">
+                    <button type="submit" form="@formId" class="btn btn-sm btn-primary">Uložit</button>
+
+                    <form asp-action="Delete" method="post" class="d-inline">
+                        <input type="hidden" name="code" value="@sheet.Code" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Smazat</button>
+                    </form>
+                </td>
+            </tr>
+        }
+
+        <tr>
+            <td colspan="6">
+                <form asp-action="Create" method="post" class="row g-2 align-items-end">
+                    <div class="col-md-2">
+                        <label class="form-label">Kód</label>
+                        <input name="code" placeholder="Kód" class="form-control form-control-sm" />
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label">Popis</label>
+                        <input name="description" placeholder="Popis" class="form-control form-control-sm" />
+                    </div>
+
+                    <div class="col-md-2">
+                        <label class="form-label">Lokace</label>
+                        <lookup name="locationCode" entity="Location" compact="true" input-class="form-control-sm" />
+                    </div>
+
+                    <div class="col-md-2">
+                        <label class="form-label">Typ objednávky</label>
+                        <select name="defaultOrderType" class="form-select form-select-sm">
+                            <option value=""></option>
+                            @foreach (var type in orderTypes)
+                            {
+                                <option value="@type.Code">@type.Code</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="col-md-2">
+                        <button type="submit" class="btn btn-sm btn-success w-100">Přidat</button>
+                    </div>
+                </form>
+            </td>
+        </tr>
+    </tbody>
+</table>
+
+<a class="btn btn-secondary" asp-controller="Setup" asp-action="Index">Zpět na Setup</a>

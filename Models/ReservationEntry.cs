@@ -147,18 +147,25 @@ namespace CARDIS.Models
     /// <summary>Which supply the caller wants used, and in what order.</summary>
     public static class ReservationMode
     {
-        /// <summary>Stock first, then purchase orders.</summary>
+        /// <summary>Stock, then purchase orders, then the requirement worksheet.</summary>
         public const string Auto = "Auto";
         public const string StockOnly = "StockOnly";
         public const string PurchaseOnly = "PurchaseOnly";
 
-        public static readonly string[] All = { Auto, StockOnly, PurchaseOnly };
+        /// <summary>
+        /// Straight into the worksheet, whatever is on the shelf. For a part the customer is
+        /// to get new rather than out of whatever happens to be in stock.
+        /// </summary>
+        public const string WorksheetOnly = "WorksheetOnly";
+
+        public static readonly string[] All = { Auto, StockOnly, PurchaseOnly, WorksheetOnly };
 
         public static string Describe(string? mode) => mode switch
         {
-            Auto => "Automaticky (nejdřív sklad, pak nákup)",
+            Auto => "Automaticky (sklad, pak nákup, zbytek do sešitu požadavků)",
             StockOnly => "Jen ze skladu",
             PurchaseOnly => "Jen z nákupu",
+            WorksheetOnly => "Jen do sešitu požadavků",
             _ => mode ?? ""
         };
     }

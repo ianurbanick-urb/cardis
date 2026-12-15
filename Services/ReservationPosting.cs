@@ -85,6 +85,20 @@ namespace CARDIS.Services
             CardisDbContext context, string documentNo, int lineNo) =>
             (await LockSalesLinesAsync(context, documentNo)).FirstOrDefault(l => l.Line_No == lineNo);
 
+        /// <summary>
+        /// A worksheet's lines, locked. Last in the order, after the demand lines: two people
+        /// reserving different parts at the same moment would otherwise both read the same
+        /// highest line number and collide on the key.
+        /// </summary>
+        public static Task<List<RequirementWorksheetLine>> LockWorksheetLinesAsync(
+            CardisDbContext context, string worksheetCode) =>
+            context.RequirementWorksheetLines
+                .FromSqlInterpolated($@"
+                    SELECT * FROM Requirement_Worksheet_Line WITH (UPDLOCK, ROWLOCK)
+                    WHERE Worksheet_Code = {worksheetCode}
+                    ORDER BY Line_No")
+                .ToListAsync();
+
         // --------------------------------------------------------------------
         // Using a reservation up
         // --------------------------------------------------------------------
@@ -211,6 +225,47 @@ namespace CARDIS.Services
                 WHERE layer.Entry_No = {entryNo}
                   AND layer.Reserved_Quantity <> ISNULL(sum_of.Quantity, 0)");
 
+        /// <summary>
+        /// A worksheet line's two cached figures. Reserved_Quantity is the sum of the open
+        /// Worksheet entries that name it, and Quantity is that plus whatever the buyer added
+        /// on top - which is the number an order will eventually be placed for.
+        /// </summary>
+        public static Task<int> RecalculateWorksheetLineAsync(
+            CardisDbContext context, string worksheetCode, int lineNo) =>
+            context.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE line
+                SET Reserved_Quantity = ISNULL(sum_of.Quantity, 0),
+                    Quantity = ISNULL(sum_of.Quantity, 0) + line.Extra_Quantity
+                FROM Requirement_Worksheet_Line line
+                OUTER APPLY (
+                    SELECT SUM(e.Quantity) AS Quantity
+                    FROM Reservation_Entry e
+                    WHERE e.[Status] = 'Open'
+                      AND e.Reservation_Type = 'Worksheet'
+                      AND e.Supply_Document_No = line.Worksheet_Code
+                      AND e.Supply_Line_No = line.Line_No
+                ) sum_of
+                WHERE line.Worksheet_Code = {worksheetCode}
+                  AND line.Line_No = {lineNo}
+                  AND (line.Reserved_Quantity <> ISNULL(sum_of.Quantity, 0)
+                       OR line.Quantity <> ISNULL(sum_of.Quantity, 0) + line.Extra_Quantity)");
+
+        /// <summary>
+        /// A worksheet line that came off a reservation and has nothing left to ask for is
+        /// deleted. The line is working data - the reason it existed was the promise, and the
+        /// promise is recorded in the entries, which stay. A line somebody typed, or one with
+        /// quantity added on top, is theirs to remove and is left alone.
+        /// </summary>
+        public static Task<int> DropEmptyReservationLineAsync(
+            CardisDbContext context, string worksheetCode, int lineNo) =>
+            context.Database.ExecuteSqlInterpolatedAsync($@"
+                DELETE FROM Requirement_Worksheet_Line
+                WHERE Worksheet_Code = {worksheetCode}
+                  AND Line_No = {lineNo}
+                  AND [Source] = 'Reservation'
+                  AND Reserved_Quantity = 0
+                  AND Extra_Quantity = 0");
+
         public static Task<int> RecalculatePurchaseLineAsync(
             CardisDbContext context, string documentNo, int lineNo) =>
             context.Database.ExecuteSqlInterpolatedAsync($@"
@@ -251,13 +306,26 @@ namespace CARDIS.Services
             }
 
             foreach (var supply in touched
-                .Where(e => e.Supply_Document_No != null && e.Supply_Line_No.HasValue)
+                .Where(e => e.Reservation_Type == ReservationType.PurchaseLine
+                            && e.Supply_Document_No != null && e.Supply_Line_No.HasValue)
                 .Select(e => new { Document_No = e.Supply_Document_No!, Line_No = e.Supply_Line_No!.Value })
                 .Distinct()
                 .OrderBy(key => key.Document_No, StringComparer.Ordinal)
                 .ThenBy(key => key.Line_No))
             {
                 await RecalculatePurchaseLineAsync(context, supply.Document_No, supply.Line_No);
+            }
+
+            foreach (var supply in touched
+                .Where(e => e.Reservation_Type == ReservationType.Worksheet
+                            && e.Supply_Document_No != null && e.Supply_Line_No.HasValue)
+                .Select(e => new { Document_No = e.Supply_Document_No!, Line_No = e.Supply_Line_No!.Value })
+                .Distinct()
+                .OrderBy(key => key.Document_No, StringComparer.Ordinal)
+                .ThenBy(key => key.Line_No))
+            {
+                await RecalculateWorksheetLineAsync(context, supply.Document_No, supply.Line_No);
+                await DropEmptyReservationLineAsync(context, supply.Document_No, supply.Line_No);
             }
 
             foreach (var demand in touched
@@ -280,7 +348,8 @@ namespace CARDIS.Services
         public static void ReloadCachedColumns(CardisDbContext context)
         {
             foreach (var entry in context.ChangeTracker.Entries()
-                .Where(e => e.Entity is SalesInvoiceLine or PurchaseLine or ItemLedgerEntry)
+                .Where(e => e.Entity is SalesInvoiceLine or PurchaseLine or ItemLedgerEntry
+                            or RequirementWorksheetLine)
                 .Where(e => e.State == EntityState.Unchanged)
                 .ToList())
             {

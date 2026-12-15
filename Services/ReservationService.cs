@@ -31,13 +31,19 @@ namespace CARDIS.Services
         string? ErrorMessage,
         decimal ReservedFromStock,
         decimal ReservedFromPurchase,
+        decimal ReservedToWorksheet,
         decimal NotCovered,
         IReadOnlyList<ReservationEntry> Entries)
     {
-        public decimal ReservedTotal => ReservedFromStock + ReservedFromPurchase;
+        public decimal ReservedTotal => ReservedFromStock + ReservedFromPurchase + ReservedToWorksheet;
+
+        /// <summary>Which worksheet line the uncovered part was written onto, when it was.</summary>
+        public string? Worksheet_Code { get; init; }
+
+        public int? Worksheet_Line_No { get; init; }
 
         public static ReservationResult Failed(string message) =>
-            new(false, message, 0m, 0m, 0m, Array.Empty<ReservationEntry>());
+            new(false, message, 0m, 0m, 0m, 0m, Array.Empty<ReservationEntry>());
     }
 
     public sealed record ReservationCancelResult(
@@ -128,17 +134,20 @@ namespace CARDIS.Services
     {
         private readonly CardisDbContext _context;
         private readonly ICurrentUserService _currentUser;
+        private readonly IRequirementWorksheetService _worksheets;
         private readonly ILogger<ReservationService> _logger;
         private readonly IHostEnvironment _environment;
 
         public ReservationService(
             CardisDbContext context,
             ICurrentUserService currentUser,
+            IRequirementWorksheetService worksheets,
             ILogger<ReservationService> logger,
             IHostEnvironment environment)
         {
             _context = context;
             _currentUser = currentUser;
+            _worksheets = worksheets;
             _logger = logger;
             _environment = environment;
         }
@@ -437,7 +446,11 @@ namespace CARDIS.Services
             var fromStock = 0m;
             var fromPurchase = 0m;
 
-            if (!string.Equals(mode, ReservationMode.PurchaseOnly, StringComparison.OrdinalIgnoreCase))
+            var stockAndPurchase =
+                !string.Equals(mode, ReservationMode.WorksheetOnly, StringComparison.OrdinalIgnoreCase);
+
+            if (stockAndPurchase
+                && !string.Equals(mode, ReservationMode.PurchaseOnly, StringComparison.OrdinalIgnoreCase))
             {
                 fromStock = await TakeFromStockAsync(
                     layers, itemNo, location, documentNo, lineNo, remaining, now, user, created);
@@ -446,6 +459,7 @@ namespace CARDIS.Services
             }
 
             if (remaining > 0m
+                && stockAndPurchase
                 && !string.Equals(mode, ReservationMode.StockOnly, StringComparison.OrdinalIgnoreCase))
             {
                 fromPurchase = await TakeFromPurchaseAsync(
@@ -454,13 +468,83 @@ namespace CARDIS.Services
                 remaining -= fromPurchase;
             }
 
+            var toWorksheet = 0m;
+            string? worksheetCode = null;
+            int? worksheetLineNo = null;
+
+            // Whatever neither the shelf nor an order could cover becomes a line in the
+            // location's worksheet - the queue of what has to be bought. Nothing limits this
+            // by availability: the point of the worksheet is precisely the part that is not
+            // available, and a promise with nowhere to go is how a customer ends up waiting
+            // for something nobody ever ordered.
+            if (remaining > 0m
+                && !string.Equals(mode, ReservationMode.StockOnly, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(mode, ReservationMode.PurchaseOnly, StringComparison.OrdinalIgnoreCase))
+            {
+                var placement = await TakeToWorksheetAsync(
+                    itemNo, location, documentNo, lineNo, remaining, header, now, user, created);
+
+                toWorksheet = placement.Quantity;
+                worksheetCode = placement.Worksheet_Code;
+                worksheetLineNo = placement.Line_No;
+                remaining -= toWorksheet;
+            }
+
             if (created.Count > 0)
             {
                 await _context.SaveChangesAsync();
                 await ReservationPosting.RecalculateTouchedAsync(_context, created);
             }
 
-            return new ReservationResult(true, null, fromStock, fromPurchase, remaining, created);
+            return new ReservationResult(
+                true, null, fromStock, fromPurchase, toWorksheet, remaining, created)
+            {
+                Worksheet_Code = worksheetCode,
+                Worksheet_Line_No = worksheetLineNo
+            };
+        }
+
+        /// <summary>
+        /// The part nothing could cover becomes a line in the location's worksheet, and one
+        /// reservation entry pointing at that line. Unlike stock and purchase this is never
+        /// limited by availability - a worksheet line IS the statement that it is not
+        /// available - so the whole remainder goes in, in one entry.
+        /// </summary>
+        private async Task<(decimal Quantity, string Worksheet_Code, int Line_No)> TakeToWorksheetAsync(
+            string itemNo, string location, string documentNo, int lineNo,
+            decimal wanted, SalesInvoiceHeader header, DateTime now, string user,
+            List<ReservationEntry> created)
+        {
+            var worksheet = await _worksheets.EnsureDefaultWorksheetAsync(location);
+
+            // A sales line carries no date of its own in CARDIS, so when the goods are wanted
+            // is the date the whole order was promised for.
+            var placement = await _worksheets.FindOrCreateLineAsync(
+                worksheet, itemNo, location, RequirementSource.Reservation,
+                header.Promised_Delivery_Date);
+
+            var entry = new ReservationEntry
+            {
+                Status = ReservationStatus.Open,
+                Reservation_Type = ReservationType.Worksheet,
+                Item_No = itemNo,
+                Location_Code = location,
+                Quantity = wanted,
+                Source_Type = ReservationSourceType.SalesLine,
+                Source_Document_No = documentNo,
+                Source_Line_No = lineNo,
+                Supply_Document_No = placement.Line.Worksheet_Code,
+                Supply_Line_No = placement.Line.Line_No,
+                Created_By = user,
+                Created_Date = now,
+                Status_Changed_By = user,
+                Status_Changed_Date = now
+            };
+
+            _context.ReservationEntries.Add(entry);
+            created.Add(entry);
+
+            return (wanted, placement.Line.Worksheet_Code, placement.Line.Line_No);
         }
 
         /// <summary>
@@ -668,6 +752,19 @@ namespace CARDIS.Services
 
             await ReservationPosting.LockSalesLineAsync(_context, documentNo, lineNo);
 
+            // Worksheet lines come last in the lock order, the same as when a reservation
+            // places one.
+            foreach (var worksheetCode in await OpenEntriesOfLine(documentNo, lineNo)
+                .AsNoTracking()
+                .Where(e => e.Reservation_Type == ReservationType.Worksheet && e.Supply_Document_No != null)
+                .Select(e => e.Supply_Document_No!)
+                .Distinct()
+                .OrderBy(code => code)
+                .ToListAsync())
+            {
+                await ReservationPosting.LockWorksheetLinesAsync(_context, worksheetCode);
+            }
+
             var query = OpenEntriesOfLine(documentNo, lineNo);
 
             if (entryNo.HasValue)
@@ -854,6 +951,32 @@ namespace CARDIS.Services
                   AND ({item} IS NULL OR line.No_ = {item})
                   AND line.Reserved_Quantity <> ISNULL(sum_of.Quantity, 0)");
 
+            changed += await _context.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE line
+                SET Reserved_Quantity = ISNULL(sum_of.Quantity, 0),
+                    Quantity = ISNULL(sum_of.Quantity, 0) + line.Extra_Quantity
+                FROM Requirement_Worksheet_Line line
+                OUTER APPLY (
+                    SELECT SUM(e.Quantity) AS Quantity
+                    FROM Reservation_Entry e
+                    WHERE e.[Status] = 'Open'
+                      AND e.Reservation_Type = 'Worksheet'
+                      AND e.Supply_Document_No = line.Worksheet_Code
+                      AND e.Supply_Line_No = line.Line_No
+                ) sum_of
+                WHERE ({item} IS NULL OR line.Item_No = {item})
+                  AND (line.Reserved_Quantity <> ISNULL(sum_of.Quantity, 0)
+                       OR line.Quantity <> ISNULL(sum_of.Quantity, 0) + line.Extra_Quantity)");
+
+            // A reservation line the recalculation emptied has no reason to exist any more.
+            // Not counted as a fixed value: it is a row that went, not a number that was wrong.
+            await _context.Database.ExecuteSqlInterpolatedAsync($@"
+                DELETE FROM Requirement_Worksheet_Line
+                WHERE [Source] = 'Reservation'
+                  AND Reserved_Quantity = 0
+                  AND Extra_Quantity = 0
+                  AND ({item} IS NULL OR Item_No = {item})");
+
             ReservationPosting.ReloadCachedColumns(_context);
 
             return changed;
@@ -994,6 +1117,66 @@ namespace CARDIS.Services
                         line.Outstanding,
                         false,
                         $"Rezervováno {expected} převyšuje nevyexpedované množství {line.Outstanding}."));
+                }
+            }
+
+            var worksheetSums = (await OpenEntries()
+                .Where(e => e.Reservation_Type == ReservationType.Worksheet && e.Supply_Document_No != null)
+                .GroupBy(e => new { e.Supply_Document_No, e.Supply_Line_No })
+                .Select(g => new
+                {
+                    g.Key.Supply_Document_No,
+                    g.Key.Supply_Line_No,
+                    Quantity = g.Sum(e => e.Quantity)
+                })
+                .ToListAsync())
+                .ToDictionary(x => (x.Supply_Document_No ?? "", x.Supply_Line_No ?? 0), x => x.Quantity);
+
+            var worksheetLines = await _context.RequirementWorksheetLines
+                .AsNoTracking()
+                .Where(l => item == null || l.Item_No == item)
+                .Select(l => new
+                {
+                    l.Worksheet_Code,
+                    l.Line_No,
+                    l.Item_No,
+                    l.Reserved_Quantity,
+                    l.Extra_Quantity,
+                    l.Quantity
+                })
+                .ToListAsync();
+
+            foreach (var line in worksheetLines)
+            {
+                worksheetSums.TryGetValue((line.Worksheet_Code, line.Line_No), out var expected);
+
+                if (line.Reserved_Quantity != expected)
+                {
+                    issues.Add(new ReservationConsistencyIssue(
+                        "Řádek sešitu požadavků",
+                        $"{line.Worksheet_Code} / {line.Line_No}",
+                        line.Item_No ?? "",
+                        line.Reserved_Quantity,
+                        expected,
+                        true,
+                        $"Reserved_Quantity {line.Reserved_Quantity} neodpovídá součtu otevřených rezervací {expected}."));
+                }
+
+                // Quantity is what an order would be placed for, so it being anything other
+                // than the two parts added up is the one error nobody would notice by reading
+                // the line.
+                var total = line.Reserved_Quantity + line.Extra_Quantity;
+
+                if (line.Quantity != total)
+                {
+                    issues.Add(new ReservationConsistencyIssue(
+                        "Řádek sešitu požadavků",
+                        $"{line.Worksheet_Code} / {line.Line_No}",
+                        line.Item_No ?? "",
+                        line.Quantity,
+                        total,
+                        true,
+                        $"Množství {line.Quantity} neodpovídá součtu rezervovaného a navíc ({total})."));
                 }
             }
 

@@ -303,6 +303,12 @@ namespace CARDIS.Services
                 Code = number,
                 Make_Code = make,
                 Description = master.Description,
+                // Straight from the catalogue rather than through MasterFieldCatalog: the
+                // vendor is not a dealer's decision to preset, it is who the manufacturer
+                // says sells the part.
+                Vendor_No = string.IsNullOrWhiteSpace(master.Vendor_No)
+                    ? null
+                    : master.Vendor_No.Trim(),
                 Created_From_Master = true
             };
 

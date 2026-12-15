@@ -1,0 +1,67 @@
+@using CARDIS.Models
+@model CARDIS.ViewModels.RequirementWorksheetReservationsViewModel
+
+@{
+    ViewData["Title"] = "Rezervace řádku sešitu";
+}
+
+<h1>Rezervace řádku @Model.Line_No</h1>
+
+<p class="text-muted">
+    Kdo na tenhle řádek čeká. Rezervaci lze zrušit jen na prodejní objednávce, která ji
+    vytvořila - tady je vidět, která to je. Zrušené záznamy zůstávají, protože je z nich
+    poznat, co bylo komu slíbeno.
+</p>
+
+<dl class="row">
+    <dt class="col-sm-3">Sešit</dt>
+    <dd class="col-sm-9">@Model.Worksheet_Code</dd>
+
+    <dt class="col-sm-3">Zboží</dt>
+    <dd class="col-sm-9">@Model.Item_No @Model.Description</dd>
+
+    <dt class="col-sm-3">Rezervováno celkem</dt>
+    <dd class="col-sm-9">@Model.Reserved_Quantity.ToString("N2")</dd>
+</dl>
+
+<table class="table table-sm table-striped align-middle" data-test="worksheet-line-reservations">
+    <thead>
+        <tr>
+            <th>Č.</th>
+            <th>Stav</th>
+            <th>Doklad</th>
+            <th>Řádek</th>
+            <th>Zákazník</th>
+            <th class="text-end">Množství</th>
+            <th>Vytvořil</th>
+            <th>Vytvořeno</th>
+            <th>Změnil stav</th>
+            <th>Kdy</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var row in Model.Rows)
+        {
+            <tr class="@(row.Status == ReservationStatus.Open ? null : "text-muted")">
+                <td>@row.Entry_No</td>
+                <td>@ReservationStatus.Describe(row.Status)</td>
+                <td>
+                    <a asp-controller="SalesInvoiceHeaders" asp-action="Card"
+                       asp-route-documentType="Order" asp-route-no="@row.Source_Document_No">@row.Source_Document_No</a>
+                </td>
+                <td>@row.Source_Line_No</td>
+                <td>
+                    @row.Customer_No
+                    <span class="text-muted">@row.Customer_Name</span>
+                </td>
+                <td class="text-end">@row.Quantity.ToString("N2")</td>
+                <td>@row.Created_By</td>
+                <td>@row.Created_Date.ToString("dd.MM.yyyy HH:mm:ss")</td>
+                <td>@row.Status_Changed_By</td>
+                <td>@row.Status_Changed_Date.ToString("dd.MM.yyyy HH:mm:ss")</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<a class="btn btn-secondary" asp-action="Index" asp-route-code="@Model.Worksheet_Code">Zpět na sešit</a>

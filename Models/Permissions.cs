@@ -40,6 +40,8 @@
         public const string PurchaseOrderView = "Purchase.Order.View";
         public const string PurchaseOrderEdit = "Purchase.Order.Edit";
         public const string PurchaseOrderDelete = "Purchase.Order.Delete";
+        public const string PurchaseWorksheetView = "Purchase.Worksheet.View";
+        public const string PurchaseWorksheetEdit = "Purchase.Worksheet.Edit";
         public const string PurchaseReceiptView = "Purchase.Receipt.View";
         public const string PurchaseReceiptPost = "Purchase.Receipt.Post";
         public const string PurchaseInvoiceView = "Purchase.Invoice.View";

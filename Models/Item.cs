@@ -44,6 +44,14 @@ namespace CARDIS.Models
         [StringLength(20)]
         public string? Item_Type { get; set; }
 
+        /// <summary>
+        /// Who this part is usually bought from. The manufacturer's catalogue carries it, so
+        /// a part created from master arrives with it filled in; it is what the requirement
+        /// worksheet suggests before anybody has bought the part even once.
+        /// </summary>
+        [StringLength(20)]
+        public string? Vendor_No { get; set; }
+
         /// <summary>Spare parts, accessories, oils, tyres - coarser than the product group.</summary>
         [StringLength(20)]
         public string? Item_Category { get; set; }

@@ -136,6 +136,7 @@ namespace CARDIS.Controllers
             item.VAT_Group = vm.VAT_Group;
             item.Base_Unit_of_Measure = vm.Base_Unit_of_Measure;
             item.Item_Type = string.IsNullOrWhiteSpace(vm.Item_Type) ? "Inventory" : vm.Item_Type;
+            item.Vendor_No = vm.Vendor_No;
             item.Blocked = vm.Blocked;
             item.Unit_Price = vm.Unit_Price;
             item.Unit_Cost = vm.Unit_Cost;
@@ -203,6 +204,7 @@ namespace CARDIS.Controllers
                 VAT_Group = item.VAT_Group,
                 Base_Unit_of_Measure = item.Base_Unit_of_Measure,
                 Item_Type = item.Item_Type,
+                Vendor_No = item.Vendor_No,
                 Blocked = item.Blocked == true,
                 Unit_Price = item.Unit_Price,
                 Unit_Cost = item.Unit_Cost,
@@ -257,6 +259,8 @@ namespace CARDIS.Controllers
             vm.VAT_Group = await this.ResolveOrInvalidAsync(vm.VAT_Group, nameof(vm.VAT_Group), "VatGroup");
             vm.Base_Unit_of_Measure = await this.ResolveOrInvalidAsync(
                 vm.Base_Unit_of_Measure, nameof(vm.Base_Unit_of_Measure), "UnitOfMeasure");
+
+            vm.Vendor_No = await this.ResolveOrInvalidAsync(vm.Vendor_No, nameof(vm.Vendor_No), "Vendor");
 
             // The group belongs to the make, so it is checked against that make's list.
             vm.Item_Group = await this.ResolveOrInvalidAsync(

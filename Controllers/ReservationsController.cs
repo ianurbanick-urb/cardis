@@ -85,8 +85,14 @@ namespace CARDIS.Controllers
                 {
                     $"ze skladu {result.ReservedFromStock}",
                     $"z nákupu {result.ReservedFromPurchase}",
+                    $"do sešitu {result.ReservedToWorksheet}",
                     $"nepokryto {result.NotCovered}"
                 };
+
+                if (result.Worksheet_Code != null)
+                {
+                    parts.Add($"sešit {result.Worksheet_Code} / {result.Worksheet_Line_No}");
+                }
 
                 TempData["Result"] =
                     $"Rezervace řádku {testDocumentNo} / {testLineNo}: {string.Join(", ", parts)}. "
