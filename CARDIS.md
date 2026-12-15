@@ -216,6 +216,17 @@ nová kombinace v Setupu si ho doplní z účtu zásob, vymazat ho jde jen
 `Cost_Adjustment_Amount`. 
 Faktury bez odkazu na příjemku (přímé) se tohohle netýkají. 
 
+**Matice sama dostala stránku až se skriptem 028** (Setup →
+Účetnictví → Matice nastavení účtování, právo `Setup.General.View` /
+`.Edit`): `General_Posting_Setup` se do té doby jen seedovala
+skriptem a četla, přestože kam rozdíl spadne je účetní rozhodnutí.
+Stránka ukazuje všech sedm účtů kombinace, každý účet ověří proti
+`Chart_of_Accounts` a prázdný účet adjustovaných nákladů zvýrazní.
+Víc se o účtu v CARDIS ověřit nedá – `Account_Class` je jen třída,
+příznak „účtovatelný“ neexistuje. Práva `Setup.Accounting.*` ze
+skriptu 016 zůstávají nepoužitá; stránka jede na `Setup.General.*`
+jako sousední položky Setupu.
+
 ### Účtování faktury 
 - `PostAsync` je obal nad `PostOnceAsync` přes 
   `ReservationPosting.RetryOnDeadlockAsync` (max 3×): dvě faktury k 
@@ -446,6 +457,9 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   Required_Permission). Novou stránku nastavení přidáš řádkem, ne 
   úpravou view; zpátky na rozcestník vede z každé setup stránky 
   tlačítko „Back to Setup“. Dlaždici bez práva uživatel nevidí. 
+- **`Area` na dlaždici vyplň.** Prázdná není „bez zařazení“, ale
+  vlastní skupina s prázdným nadpisem na konci rozcestníku – přesně
+  tak tam skript 028 nechal matici účtování, než to spravil 029.
 - `Menu_Item.Hidden` znamená „stránka má svůj řádek, ale menu ji 
   nekreslí“ – tak ze Setup skupiny zmizely jednotlivé položky, 
   aniž by se cokoliv mazalo; chodí se na ně přes rozcestník. 
@@ -500,6 +514,27 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   `DocumentCardController`. Napojené jsou nákupní, prodejní 
   i servisní karta. 
 
+## Výchozí hodnoty z partnera (hlavička)
+`IDocumentDefaultsService` je jediné místo, které ví, co si doklad
+bere od zákazníka nebo dodavatele: skupiny (`General_Group_Code`,
+`VAT_Group_Code`, posting group), platební podmínky a metodu, měnu,
+u prodeje adresy, fakturačního zákazníka a prodejce, u nákupu
+`Pay_to_Vendor_No` a splatnost.
+- `ForCustomerAsync` / `ForVendorAsync` vrací **null pro neznámého
+  i pro blokovaného** partnera. Blokovaný partner tedy nedoplní nic
+  a volající se nemusí ptát dvakrát – proto se o blokovaného
+  dodavatele opře i zpracování sešitu požadavků, když řádek
+  přeskakuje.
+- `ApplyToSalesHeaderAsync` / `ApplyToPurchaseHeaderAsync` mají
+  `overwrite`: **true**, když partner právě změnil a doklad si má
+  vzít jeho hodnoty celé; **false**, když se jen doplňuje prázdné –
+  to chce uložení, import i zakládání dokladu ze sešitu požadavků
+  nebo z příjemky. Rozdíl je v tom, čí rozhodnutí se nemá přepsat:
+  ruční platební podmínka na rozepsaném dokladu ne, výběr jiného
+  dodavatele ano.
+- `ResolveVatPercentAsync` dá procento DPH z `VAT_Posting_Setup`
+  pro dvojici skupin – řádek si ho ukládá, nepočítá se ve view.
+
 ## Výchozí hodnoty nového řádku
 - Typ nového (prázdného) řádku určuje server, karta ho jen ukáže – 
   řádek přidaný bez JavaScriptu (přímý POST, import) tak vyjde 
@@ -549,6 +584,58 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
 - Servisní karta má doplňování jen na serveru (vlastní
   `ResolveLineMasterDataAsync`): hodnota se uloží správně, ale
   nepředvyplní se na kartě – její řádek nemá `data-defaults="line"`.
+
+## Master katalog a zakládání zboží z něj
+Katalog výrobce se do vlastních tabulek nepřepisuje. `Item_Master`
+je ten katalog tak, jak přišel – klíč `Make_Code` + `No_`, k tomu
+`Item_Master_Price` (ceník podle `Item_Price_Category` a platnosti).
+Skladové zboží (`Item`) z něj vzniká až ve chvíli, kdy ho někdo
+opravdu potřebuje, a nese `Created_From_Master`.
+- **`Item` je klíčované číslem samotným**, master značkou a číslem.
+  Totéž číslo u dvou značek tedy dvakrát založit nejde a pokus
+  skončí hláškou `Číslo N už existuje u značky X.` – číslo dílu je
+  v tomhle skladu jednoznačné.
+- **Co katalog neví**, doplní `Master_Default`: výchozí hodnota pole
+  pro dvojici značka + typ záznamu (`Item` / `Model` / `Labor`).
+  Prázdný `Make_Code` je odpověď pro všechny značky, řádek s vlastní
+  značkou ji přebije – stejná konvence jako v cenotvorbě.
+- **Co katalog říká jinak**, přeloží `Master_Value_Convert`:
+  výrobce píše `BMW-OEM`, tady je to `BMW`. `Source_Field` navíc
+  dovolí hodnotu **odvodit z jiného pole** (kategorii ze skupiny
+  dílů), takže se dá vyplnit i pole, o kterém katalog vůbec nemluví.
+  Převod na prázdno je způsob, jak hodnotu z katalogu úmyslně
+  zahodit a nechat rozhodnout výchozí hodnoty.
+- **Pořadí, které rozhoduje** (`MasterDefaultsService.ResolveAsync`):
+  převodník → hodnota z katalogu → výchozí hodnota značky → výchozí
+  hodnota pro všechny značky. Kód, který dealer nemá ve svém
+  číselníku, je na tom stejně jako prázdno – zahodí se, ale **řekne
+  se to**, protože jinak by pole zůstalo tiše prázdné a našlo se za
+  půl roku. Která pole to jsou a která jsou povinná, drží
+  `MasterFieldCatalog` (u zboží `Product_Group`, `VAT_Group`
+  a `Base_Unit_of_Measure`).
+- **S prázdným povinným polem nevznikne nic** (`CanCreate`). Zboží
+  bez skupiny zboží nejde zaúčtovat, takže by chyba přišla stejně –
+  jen později a dál od toho, kdo ji umí spravit.
+- **Dvě cesty k založení** (`IItemFromMasterService`): karta katalogu
+  a **našeptávač na řádku dokladu** – číslo, které není skladovým
+  zbožím, se dohledá v katalogu a založí rovnou (`LookupFields`
+  → `ResolveTypedNumberAsync`). Je-li číslo v katalogu u víc značek,
+  nezaloží se nic a uživatel si vybere (`Ambiguous`).
+- **Ceny se počítají, nekopírují** (pravidla ze Setup → Cenotvorba).
+  Díl, který výrobce neocenil, se založí **bez cen** a s varováním;
+  odmítnout prodej kvůli chybějícímu ceníku by bylo horší. Varování
+  nejsou chyby – použitá výchozí hodnota, zahozený kód z katalogu,
+  chybějící ceník se vrací seznamem, aby uživatel věděl, co se
+  dopočítalo za něj.
+- **Souběh** řeší primární klíč: pomalejší ze dvou žádostí o totéž
+  číslo spadne na `DbUpdateException`, řádek si načte znovu a vrátí
+  ho jako úspěch – volající chtěl zboží, a to existuje.
+- **Oprávnění:** `Master.ItemMaster.View` / `.Edit` (katalog),
+  `Master.Item.View` / `.Edit` (karta zboží),
+  `Item.CreateFromMaster` (zakládání – obě cesty),
+  `Setup.MasterDefaults.View` / `.Edit` (Setup → Sklad → Výchozí
+  hodnoty pro zakládání z master: výchozí hodnoty, převodník
+  a náhled toho, co by z katalogu vzniklo).
 
 ## Rámec aplikace, role a domovská stránka
 - Rám je v `Views/Shared/_Layout.cshtml`: horní lišta (globální 
@@ -655,9 +742,14 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   registruje `CardisDbContext` s `UseSqlServer`.
 
 ## Stav modulů
-- Hotovo: Adresy (Address), Zákazníci (Customer) – viz CustomersController 
-  jako vzorový CRUD pattern
-- Plánováno: sklad náhradních dílů, obchodní případy
+- Vzorový CRUD pattern: `CustomersController` (Adresy, Zákazníci).
+- **Sklad náhradních dílů už „plánovaný“ není** – stojí na něm
+  příjem a výdej, rezervace, sešit požadavků a fakturace z příjemek;
+  každé má svoji sekci výš. Co z něj chybí: rezervace nemají UI na
+  kartě objednávky (zatím jen diagnostická stránka) a sešit
+  požadavků neumí návrh podle minimálních zásob (`Source` hodnotu
+  `MinStock` zná, nic ji nezapisuje).
+- Plánováno: obchodní případy.
 
 ## Při přidávání nového modulu
 Drž se stejného patternu jako u Customer: entita v Models/, DbContext 
