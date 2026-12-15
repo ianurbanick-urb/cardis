@@ -135,7 +135,7 @@ namespace CARDIS.Controllers
             item.Product_Group = vm.Product_Group;
             item.VAT_Group = vm.VAT_Group;
             item.Base_Unit_of_Measure = vm.Base_Unit_of_Measure;
-            item.Item_Type = string.IsNullOrWhiteSpace(vm.Item_Type) ? "Inventory" : vm.Item_Type;
+            item.Item_Type = ItemTypes.OrDefault(vm.Item_Type);
             item.Vendor_No = vm.Vendor_No;
             item.Blocked = vm.Blocked;
             item.Unit_Price = vm.Unit_Price;

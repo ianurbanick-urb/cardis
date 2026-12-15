@@ -664,6 +664,18 @@ opravdu potřebuje, a nese `Created_From_Master`.
   pro dvojici značka + typ záznamu (`Item` / `Model` / `Labor`).
   Prázdný `Make_Code` je odpověď pro všechny značky, řádek s vlastní
   značkou ji přebije – stejná konvence jako v cenotvorbě.
+- **Typ zboží je vždy `Inventory`**, pokud nikdo neřekne jinak.
+  Příjem i výdej účtují jen `Item_Type = 'Inventory'`, takže zboží
+  bez typu nejde přijmout ani prodat – není to druh zboží, je to
+  zboží, které nikdo nedodělal. Hodnota se proto hlídá na třech
+  místech: `Master_Default` pro všechny značky (odtud ji bere
+  zakládání z katalogu a hlásí ji jako použitou výchozí hodnotu),
+  `DEFAULT` na sloupci `Item.Item_Type` (odtud každý `INSERT` mimo
+  aplikaci) a `ItemTypes.OrDefault` v kódu (prázdný typ z karty nebo
+  z katalogu, kterému někdo hodnotu vymazal). Fallback v
+  `ItemFromMasterService` musí přijít **až po** `ApplyResolved` – ta
+  zapisuje každé pole katalogu včetně těch bez výchozí hodnoty,
+  takže počáteční hodnotu by přepsala na null.
 - **Co katalog říká jinak**, přeloží `Master_Value_Convert`:
   výrobce píše `BMW-OEM`, tady je to `BMW`. `Source_Field` navíc
   dovolí hodnotu **odvodit z jiného pole** (kategorii ze skupiny

@@ -314,6 +314,11 @@ namespace CARDIS.Services
 
             ApplyResolved(item, resolved);
 
+            // After ApplyResolved, never before: it writes every field of the catalogue,
+            // a field with no default included, so an initial value here would be
+            // overwritten with null. An item with no type cannot be received.
+            item.Item_Type = ItemTypes.OrDefault(item.Item_Type);
+
             _context.Items.Add(item);
 
             var result = new CreateFromMasterResult { Item = item, Created = true };
