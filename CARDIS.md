@@ -135,6 +135,20 @@ Fyzický příjem je oddělený od faktury dodavatele (skript 013):
 - Příjmem se zpracovávají jen řádky `Type = 'Item'` s položkou 
   `Item_Type = 'Inventory'`. Account se fakturuje přímo, Model 
   (vozidla) má vlastní tok. 
+- **Množství k příjmu se předvyplňuje při každém otevření stránky**
+  ze zbývajícího množství řádku (`Quantity − Quantity_Received`),
+  nikdy z předchozího odeslání. Odmítnutý příjem vrací zadané
+  hodnoty přes `TempData`, aby uživatel nepřišel o rozepsaný
+  částečný příjem – bez toho se stránka naplnila znovu z objednávky
+  a tiše nahradila zadané 3 celými 6, takže druhé kliknutí přijalo
+  víc, než kdo chtěl. Sada samých nul se nepřenáší: po chybě nesmí
+  zůstat prázdno jen kvůli té chybě.
+- **Řádek, který přijmout nejde** (zboží není `Inventory`, není
+  v číselníku, řádek nemá zboží nebo objednané množství, nebo je
+  už celý přijatý), se neskrývá ani nevyprazdňuje – má
+  předvyplněno stejně a vedle sebe větu, proč to neprojde.
+  Hláška o nezadaném množství rozlišuje „nic jste nezadali“ od
+  „objednávka je celá přijatá“ a vypíše plně přijaté řádky.
 - Řádek objednávky nese BC tracking: `Quantity_Received`, 
   `Qty_to_Receive`, `Qty_Rcd_Not_Invoiced`, `Amt_Rcd_Not_Invoiced`, 
   `Qty_to_Invoice`, `Quantity_Invoiced`. Stav objednávky je `Draft` 

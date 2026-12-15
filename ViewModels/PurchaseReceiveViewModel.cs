@@ -15,6 +15,13 @@ namespace CARDIS.ViewModels
         public string? Vendor_Shipment_No { get; set; }
 
         public List<PurchaseReceiveLineViewModel> Lines { get; set; } = new();
+
+        /// <summary>Lines with nothing left to receive, by line number.</summary>
+        public IEnumerable<PurchaseReceiveLineViewModel> SettledLines =>
+            Lines.Where(l => l.Outstanding <= 0m);
+
+        /// <summary>True when the order has nothing left on any line.</summary>
+        public bool NothingOutstanding => Lines.Count > 0 && Lines.All(l => l.Outstanding <= 0m);
     }
 
     public class PurchaseReceiveLineViewModel
@@ -31,7 +38,21 @@ namespace CARDIS.ViewModels
         public decimal? Direct_Unit_Cost { get; set; }
         public DateOnly? Expected_Receipt_Date { get; set; }
 
-        /// <summary>Pre-filled with everything still outstanding; the user may lower it.</summary>
+        /// <summary>
+        /// Pre-filled with everything still outstanding; the user may lower it. Filled on
+        /// every open, so what is offered is what the order says is still owed - never a
+        /// leftover from an earlier submission, and never zero because a post failed.
+        /// </summary>
         public decimal Qty_to_Receive { get; set; }
+
+        /// <summary>False when posting this line would be refused whatever is typed in.</summary>
+        public bool Can_Receive { get; set; } = true;
+
+        /// <summary>
+        /// Why this line cannot be received, in one sentence, shown next to the line. The
+        /// quantity is still pre-filled the same way: the line is not hidden or blanked,
+        /// it is explained.
+        /// </summary>
+        public string? Notice { get; set; }
     }
 }

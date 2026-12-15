@@ -16,7 +16,15 @@
     nezapisuje - to udělá až faktura dodavatele.
 </p>
 
-<form asp-controller="PurchaseHeaders" asp-action="Receive" method="post">
+@if (Model.NothingOutstanding)
+{
+    <div class="alert alert-info">
+        Objednávka @Model.Order_No je celá přijatá, není co přijmout.
+    </div>
+}
+
+<form asp-controller="PurchaseHeaders" asp-action="Receive" method="post"
+      onsubmit="return confirm('Zaúčtovat příjem? Doklad příjmu nelze dodatečně upravit.');">
     <input type="hidden" name="no" value="@Model.Order_No" />
 
     <div class="card mb-3">
@@ -80,7 +88,13 @@
                                 @line.Line_No
                                 <input type="hidden" name="lineNos" value="@line.Line_No" />
                             </td>
-                            <td>@line.No_</td>
+                            <td>
+                                @line.No_
+                                @if (!line.Can_Receive && line.Notice != null)
+                                {
+                                    <div class="small text-warning-emphasis" data-test="line-notice">@line.Notice</div>
+                                }
+                            </td>
                             <td>@line.Description</td>
                             <td>@line.Location_Code</td>
                             <td>@line.Unit_of_Measure</td>
@@ -90,7 +104,8 @@
                             <td>@line.Outstanding</td>
                             <td>@line.Direct_Unit_Cost</td>
                             <td>
-                                <input name="quantities" type="number" step="any" min="0" max="@line.Outstanding"
+                                <input name="quantities" type="number" step="any" min="0"
+                                       max="@line.Outstanding.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                        class="form-control form-control-sm" style="max-width:120px"
                                        value="@(line.Qty_to_Receive == 0m ? null : line.Qty_to_Receive.ToString(System.Globalization.CultureInfo.InvariantCulture))" />
                             </td>
@@ -111,8 +126,5 @@
         Zpět na objednávku
     </a>
 
-    <button type="submit" class="btn btn-success"
-            onsubmit="return confirm('Zaúčtovat příjem? Doklad příjmu nelze dodatečně upravit.');">
-        Přijmout zboží
-    </button>
+    <button type="submit" class="btn btn-success">Přijmout zboží</button>
 </form>

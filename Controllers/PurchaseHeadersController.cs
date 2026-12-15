@@ -781,6 +781,26 @@ namespace CARDIS.Controllers
                 .OrderBy(l => l.Line_No)
                 .ToListAsync();
 
+            // What the item is decides whether the line can be received at all. Read once
+            // for the whole page so each line can say so itself, rather than letting the
+            // user find out by posting.
+            var itemNos = lines
+                .Where(l => PurchaseReceiptPostingService.IsReceivableType(l.Type)
+                    && !string.IsNullOrWhiteSpace(l.No_))
+                .Select(l => l.No_!)
+                .Distinct()
+                .ToList();
+
+            var itemTypes = await _context.Items
+                .AsNoTracking()
+                .Where(i => itemNos.Contains(i.Code))
+                .ToDictionaryAsync(i => i.Code, i => i.Item_Type);
+
+            // What the user typed into the form whose post was refused. It comes back so a
+            // rejected receipt does not cost them their figures - and a line they left at
+            // the full outstanding quantity is still at the full outstanding quantity.
+            var entered = ReadEnteredQuantities();
+
             var vm = new PurchaseReceiveViewModel
             {
                 Order_No = header.No_,
@@ -808,8 +828,40 @@ namespace CARDIS.Controllers
                     Outstanding = outstanding,
                     Direct_Unit_Cost = line.Direct_Unit_Cost,
                     Expected_Receipt_Date = line.Expected_Receipt_Date,
-                    Qty_to_Receive = outstanding > 0m ? outstanding : 0m
+
+                    // The default is always what the order still owes, worked out fresh
+                    // from the line. Only a figure the user typed themselves replaces it.
+                    Qty_to_Receive = entered != null && entered.TryGetValue(line.Line_No, out var typed)
+                        ? typed
+                        : Math.Max(0m, outstanding)
                 });
+
+                var row = vm.Lines[^1];
+                var itemType = line.No_ != null && itemTypes.TryGetValue(line.No_, out var t) ? t : null;
+
+                if (string.IsNullOrWhiteSpace(line.No_))
+                {
+                    row.Can_Receive = false;
+                    row.Notice = "Řádek nemá zboží, přijmout ho nelze.";
+                }
+                else if (itemType == null)
+                {
+                    row.Can_Receive = false;
+                    row.Notice = $"Zboží '{line.No_}' není v číselníku zboží, přijmout ho nelze.";
+                }
+                else if (!ItemTypes.IsInventory(itemType))
+                {
+                    row.Can_Receive = false;
+                    row.Notice = $"Zboží '{line.No_}' je typu {itemType}, ne Inventory - "
+                        + "příjmem se nezpracovává. Vynulujte množství, jinak příjem neprojde.";
+                }
+                else if (outstanding <= 0m)
+                {
+                    row.Can_Receive = false;
+                    row.Notice = (line.Quantity ?? 0m) <= 0m
+                        ? "Řádek nemá objednané množství, není co přijmout."
+                        : "Řádek je už celý přijatý.";
+                }
             }
 
             if (vm.Lines.Count == 0)
@@ -834,10 +886,13 @@ namespace CARDIS.Controllers
             }
 
             var requested = new Dictionary<int, decimal>();
+            var typed = new Dictionary<int, decimal>();
 
             for (var i = 0; i < lineNos.Length; i++)
             {
                 var quantity = quantities[i] ?? 0m;
+
+                typed[lineNos[i]] = quantity;
 
                 if (quantity != 0m)
                 {
@@ -847,7 +902,7 @@ namespace CARDIS.Controllers
 
             if (requested.Count == 0)
             {
-                TempData["PostError"] = "Není zadán žádný řádek k příjmu.";
+                TempData["PostError"] = await NothingToReceiveMessageAsync(no);
                 return RedirectToAction("Receive", new { no });
             }
 
@@ -856,11 +911,87 @@ namespace CARDIS.Controllers
             if (!result.Success)
             {
                 TempData["PostError"] = result.ErrorMessage;
+
+                // The figures go back with the error. Without this the page re-filled from
+                // the order and quietly replaced a deliberate part-receipt with the whole
+                // outstanding quantity - a second click would then receive more than the
+                // user ever asked for.
+                KeepEnteredQuantities(typed);
+
                 return RedirectToAction("Receive", new { no });
             }
 
             TempData["PostSuccess"] = $"Příjem {result.ReceiptNo} byl zaúčtován, zboží je na skladě.";
             return RedirectToAction("Card", "PurchaseReceipts", new { no = result.ReceiptNo });
+        }
+
+        private const string ReceiveEnteredKey = "ReceiveEntered";
+
+        /// <summary>
+        /// Carries the quantities of a refused post back to the form. Dropped when every one
+        /// of them is zero: there is nothing worth keeping then, and restoring a page of
+        /// zeros would hide what the order still owes behind the last mistake.
+        /// </summary>
+        private void KeepEnteredQuantities(IDictionary<int, decimal> typed)
+        {
+            if (typed.Count == 0 || typed.Values.All(q => q == 0m))
+            {
+                return;
+            }
+
+            TempData[ReceiveEnteredKey] = System.Text.Json.JsonSerializer.Serialize(typed);
+        }
+
+        private Dictionary<int, decimal>? ReadEnteredQuantities()
+        {
+            if (TempData[ReceiveEnteredKey] is not string json)
+            {
+                return null;
+            }
+
+            try
+            {
+                return System.Text.Json.JsonSerializer.Deserialize<Dictionary<int, decimal>>(json);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Why there was nothing to receive. "Nothing entered" is the user's doing; an order
+        /// that is already fully received is the order's, and saying so is the difference
+        /// between a hint and a riddle.
+        /// </summary>
+        private async Task<string> NothingToReceiveMessageAsync(string no)
+        {
+            var lines = await _context.PurchaseLines
+                .AsNoTracking()
+                .Where(l => l.Document_Type == "Order" && l.Document_No == no && l.Type == "Item")
+                .OrderBy(l => l.Line_No)
+                .ToListAsync();
+
+            var settled = lines
+                .Where(l => PurchaseReceiptPostingService.OutstandingQuantity(l) <= 0m
+                    && (l.Quantity ?? 0m) > 0m)
+                .Select(l => l.Line_No.ToString())
+                .ToList();
+
+            if (lines.Count > 0 && settled.Count == lines.Count)
+            {
+                return $"Objednávka {no} je celá přijatá, není co přijmout "
+                    + $"(řádky {string.Join(", ", settled)}).";
+            }
+
+            var message = "Není zadáno žádné množství k příjmu.";
+
+            if (settled.Count > 0)
+            {
+                message += $" Plně přijaté řádky: {string.Join(", ", settled)}.";
+            }
+
+            return message;
         }
 
         /// <summary>
