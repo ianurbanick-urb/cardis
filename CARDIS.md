@@ -143,12 +143,16 @@ Fyzický příjem je oddělený od faktury dodavatele (skript 013):
   a tiše nahradila zadané 3 celými 6, takže druhé kliknutí přijalo
   víc, než kdo chtěl. Sada samých nul se nepřenáší: po chybě nesmí
   zůstat prázdno jen kvůli té chybě.
-- **Řádek, který přijmout nejde** (zboží není `Inventory`, není
-  v číselníku, řádek nemá zboží nebo objednané množství, nebo je
-  už celý přijatý), se neskrývá ani nevyprazdňuje – má
-  předvyplněno stejně a vedle sebe větu, proč to neprojde.
-  Hláška o nezadaném množství rozlišuje „nic jste nezadali“ od
-  „objednávka je celá přijatá“ a vypíše plně přijaté řádky.
+- **Řádek, který přijmout nejde, se neskrývá** – zůstane vidět
+  a vedle sebe má větu, proč se nepřijímá. Když to nejde kvůli
+  zboží (není `Inventory`, není v číselníku, řádek nemá zboží),
+  předvyplní se **nula**, aby zbytek objednávky prošel bez ručního
+  nulování; nula přebije i hodnotu vrácenou po odmítnutém příjmu,
+  protože na takovém řádku by každé jiné číslo příjem odmítl znovu.
+  Řádek bez objednaného množství nebo už celý přijatý je na nule
+  sám od sebe. Hláška o nezadaném množství rozlišuje „nic jste
+  nezadali“ od „objednávka je celá přijatá“ a vypíše plně přijaté
+  řádky.
 - Řádek objednávky nese BC tracking: `Quantity_Received`, 
   `Qty_to_Receive`, `Qty_Rcd_Not_Invoiced`, `Amt_Rcd_Not_Invoiced`, 
   `Qty_to_Invoice`, `Quantity_Invoiced`. Stav objednávky je `Draft` 

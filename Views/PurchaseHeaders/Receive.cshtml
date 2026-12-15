@@ -107,7 +107,12 @@
                                 <input name="quantities" type="number" step="any" min="0"
                                        max="@line.Outstanding.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                        class="form-control form-control-sm" style="max-width:120px"
-                                       value="@(line.Qty_to_Receive == 0m ? null : line.Qty_to_Receive.ToString(System.Globalization.CultureInfo.InvariantCulture))" />
+@* A line the goods rule out shows its nought, rather than an empty box: next to
+   "je typu Service" a blank reads as nothing to say, where 0 reads as decided.
+   Elsewhere an empty box is right - the line has nothing outstanding to offer. *@
+                                       value="@(line.Qty_to_Receive == 0m
+                                           ? (!line.Can_Receive && line.Outstanding > 0m ? "0" : null)
+                                           : line.Qty_to_Receive.ToString(System.Globalization.CultureInfo.InvariantCulture))" />
                             </td>
                         </tr>
                     }

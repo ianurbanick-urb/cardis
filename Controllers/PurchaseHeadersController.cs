@@ -853,7 +853,7 @@ namespace CARDIS.Controllers
                 {
                     row.Can_Receive = false;
                     row.Notice = $"Zboží '{line.No_}' je typu {itemType}, ne Inventory - "
-                        + "příjmem se nezpracovává. Vynulujte množství, jinak příjem neprojde.";
+                        + "příjmem se nezpracovává.";
                 }
                 else if (outstanding <= 0m)
                 {
@@ -861,6 +861,15 @@ namespace CARDIS.Controllers
                     row.Notice = (line.Quantity ?? 0m) <= 0m
                         ? "Řádek nemá objednané množství, není co přijmout."
                         : "Řádek je už celý přijatý.";
+                }
+
+                // A line the goods themselves rule out is offered at zero, so the rest of
+                // the order posts without anyone clearing a box first. It overrides even a
+                // figure carried back from a refused post: on this line every figure but
+                // zero is one the receipt would refuse again.
+                if (!row.Can_Receive && outstanding > 0m)
+                {
+                    row.Qty_to_Receive = 0m;
                 }
             }
 
