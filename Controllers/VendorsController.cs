@@ -99,6 +99,7 @@ namespace CARDIS.Controllers
                 LanguageCode = vendor.LanguageCode,
                 VATGroupCode = vendor.VATGroupCode,
                 GeneralGroupCode = vendor.GeneralGroupCode,
+                VendorPostingGroup = vendor.VendorPostingGroup,
                 Blocked = (vendor.Blocked ?? 0) != 0,
 
                 AddressLine1 = vendor.Address?.AddressLine1,
@@ -185,6 +186,7 @@ namespace CARDIS.Controllers
             vendor.LanguageCode = vm.LanguageCode;
             vendor.VATGroupCode = vm.VATGroupCode;
             vendor.GeneralGroupCode = vm.GeneralGroupCode;
+            vendor.VendorPostingGroup = vm.VendorPostingGroup;
             vendor.Blocked = vm.Blocked ? 1 : 0;
 
             if (vendor.Address != null)
@@ -246,6 +248,8 @@ namespace CARDIS.Controllers
             vm.VATGroupCode = await this.ResolveOrInvalidAsync(vm.VATGroupCode, nameof(vm.VATGroupCode), "VatGroup");
 
             vm.GeneralGroupCode = await this.ResolveOrInvalidAsync(vm.GeneralGroupCode, nameof(vm.GeneralGroupCode), "GeneralGroup");
+
+            vm.VendorPostingGroup = await this.ResolveOrInvalidAsync(vm.VendorPostingGroup, nameof(vm.VendorPostingGroup), "VendorPostingGroup");
 
             vm.CountryCode = await this.ResolveOrInvalidAsync(vm.CountryCode, nameof(vm.CountryCode), "Country");
         }
