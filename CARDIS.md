@@ -330,8 +330,34 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   prázdného, typ objednávky, zboží), souhrnem podle dodavatele přes
   **celý sešit** a zvýrazněním řádků bez dodavatele. Odkaz
   u „Rezervováno“ ukáže, které prodejní objednávky na řádek čekají.
-  Tlačítko **Zpracovat je zatím vypnuté** – nákupní objednávky
-  z řádků vznikají až v další fázi.
+- **Zpracování na nákupní objednávky** (skript 027,
+  `RequirementWorksheetProcessing`). Zaškrtávátka u řádků žijí jen
+  v prohlížeči – co je zaškrtnuté, jede s akcí, a tlačítko to říká
+  dopředu („Zpracovat (3 označené)“, bez zaškrtnutí „Zpracovat
+  (všechny)“); sloupec v DB by z pomíjivého výběru udělal data.
+  `ProcessPreview` nejdřív ukáže, kolik objednávek vznikne a co se
+  přeskočí (chybí dodavatel, dodavatel blokovaný, nulové množství,
+  chybí nebo je blokované zboží) – přeskočený řádek ostatní nebrzdí
+  a zůstane v sešitu. `Process` pak seskupí podle **dodavatele +
+  lokace + typu objednávky**, a každá skupina je **jedna objednávka
+  v jedné transakci**: hlavička běžnou cestou (`NumberSeriesService`
+  podle pobočky a lokace, `IDocumentDefaultsService` na výchozí
+  hodnoty dodavatele), řádky typu `Item` běžným doplněním z karty
+  zboží, převod rezervací, smazání zpracovaných řádků. Spadne-li
+  jedna skupina, vrátí se jen ona.
+- **Převod rezervací:** záznam `Worksheet` se uzavře (`Closed`, kdo
+  a kdy) a vznikne nový `PurchaseLine` `Open` se stejným zdrojem
+  a množstvím, `Supply_Document_No`/`Supply_Line_No` na nový řádek
+  a `Parent_Entry_No` na ten uzavřený. Součet na prodejním řádku se
+  tím nemění, jen se stěhuje. **`Extra_Quantity` se nepřevádí** –
+  zůstane na nákupním řádku jako volné množství pro sklad, takže
+  další `Auto` rezervace ho najde.
+- **Souběh:** řádek se po zamčení (`LockWorksheetLinesAsync`, stejné
+  pořadí zámků jako `IReservationService`) načte znovu; pokud už
+  není nebo se přesunul do jiné skupiny, vypíše se „Řádek už byl
+  zpracován.“ a přeskočí. Dvojklik tedy objednávky nezdvojí ani bez
+  JS – klient jen navíc zablokuje druhé odeslání. Deadlock (1205)
+  zopakuje transakci skupiny, max. 3×.
 - **Viditelnost podle lokace:** bez `Data.AllBranches` vidí uživatel
   jen sešity svých lokací, a to i v Setupu – lookup lokace mu cizí
   lokaci stejně nenabídne, takže cizí sešit by šel zobrazit, ale ne
@@ -339,6 +365,12 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
 - **Oprávnění:** `Purchase.Worksheet.View` a
   `Purchase.Worksheet.Edit` (ADMIN, PARTS_SALES a WAREHOUSE obojí;
   MANAGER `.View` svým blanket pravidlem).
+  `Purchase.Worksheet.Process` má ADMIN, MANAGER a WAREHOUSE.
+  Zpracování navíc **samo kontroluje `Purchase.Order.Edit`**: zakládá
+  nákupní objednávku, a bez toho by jí šlo přes sešit udělat zadními
+  vrátky. PARTS_SALES právo zpracovávat nemá, přestože nákupní
+  objednávky zakládat smí – kdo má sešit plnit a kdo z něj nakupovat,
+  je rozhodnutí zadání, ne techniky.
 
 ## Setup: rozcestník a skrývání položek menu
 - Setup je v levém menu jediná položka bez skupiny, která vede na 

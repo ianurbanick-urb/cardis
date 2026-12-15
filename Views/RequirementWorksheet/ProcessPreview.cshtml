@@ -1,0 +1,152 @@
+@model CARDIS.ViewModels.WorksheetProcessPreviewViewModel
+
+@{
+    ViewData["Title"] = "Zpracovat sešit požadavků";
+    var orders = Model.Result.Groups;
+    var skipped = Model.Result.Skipped;
+}
+
+<h1>Zpracovat sešit požadavků</h1>
+
+<p class="text-muted">
+    Sešit @Model.Worksheet_Code@(Model.Worksheet_Description != null ? " - " + Model.Worksheet_Description : "").
+    @if (Model.Line_Nos.Count > 0)
+    {
+        <span>Zpracují se jen označené řádky (@Model.Line_Nos.Count).</span>
+    }
+    else
+    {
+        <span>Označen není žádný řádek, zpracuje se celý sešit.</span>
+    }
+    Zatím se nic nezaložilo - objednávky vzniknou až potvrzením.
+</p>
+
+@if (Model.Result.ErrorMessage != null)
+{
+    <div class="alert alert-danger">@Model.Result.ErrorMessage</div>
+}
+
+@if (orders.Count > 0)
+{
+    <div class="card mb-3">
+        <div class="card-header">
+            Vznikne @orders.Count @(orders.Count == 1 ? "objednávka" : orders.Count < 5 ? "objednávky" : "objednávek")
+        </div>
+        <div class="card-body p-0">
+            <table class="table table-sm mb-0 align-middle" data-test="process-preview-orders">
+                <thead>
+                    <tr>
+                        <th>Dodavatel</th>
+                        <th>Lokace</th>
+                        <th>Typ objednávky</th>
+                        <th class="text-end">Řádků</th>
+                        <th class="text-end">Množství</th>
+                        <th class="text-end">Hodnota</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var order in orders)
+                    {
+                        <tr>
+                            <td>
+                                @order.Vendor_No
+                                <span class="text-muted">@order.Vendor_Name</span>
+                            </td>
+                            <td>@order.Location_Code</td>
+                            <td>@order.Purch_Order_Type</td>
+                            <td class="text-end">@order.LineCount</td>
+                            <td class="text-end">@order.Quantity.ToString("N2")</td>
+                            <td class="text-end">@order.Amount.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+else if (Model.Result.ErrorMessage == null)
+{
+    <div class="alert alert-warning" data-test="process-preview-nothing">
+        Žádný řádek nelze zpracovat.
+    </div>
+}
+
+@if (skipped.Count > 0)
+{
+    <div class="card mb-3 border-warning">
+        <div class="card-header">Přeskočené řádky (@skipped.Count)</div>
+        <div class="card-body p-0">
+            <table class="table table-sm mb-0" data-test="process-preview-skipped">
+                <thead>
+                    <tr>
+                        <th style="width:120px">Řádek</th>
+                        <th style="width:220px">Zboží</th>
+                        <th>Důvod</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var skip in skipped)
+                    {
+                        <tr>
+                            <td>@skip.Line_No</td>
+                            <td>@skip.Item_No</td>
+                            <td>@skip.Reason</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer text-muted">
+            Přeskočené řádky zůstanou v sešitu; ostatní se zpracují.
+        </div>
+    </div>
+}
+
+<form asp-action="Process" method="post" data-process-confirm>
+    <input type="hidden" name="code" value="@Model.Worksheet_Code" />
+
+    @foreach (var lineNo in Model.Line_Nos)
+    {
+        <input type="hidden" name="lineNos" value="@lineNo" />
+    }
+
+    @if (orders.Count > 0)
+    {
+        <button type="submit" class="btn btn-primary" data-test="process-confirm">
+            Založit objednávky
+        </button>
+    }
+
+    <a class="btn btn-secondary" asp-action="Index" asp-route-code="@Model.Worksheet_Code">Zpět na sešit</a>
+</form>
+
+<script>
+    (function () {
+        var form = document.querySelector('[data-process-confirm]');
+
+        if (!form) { return; }
+
+        // A double click must not buy everything twice. The server re-reads each line
+        // under its lock and would skip the second round anyway; this is so the user
+        // never sees two attempts in the first place.
+        form.addEventListener('submit', function (event) {
+            if (form.dataset.sent === '1') {
+                event.preventDefault();
+
+                return;
+            }
+
+            form.dataset.sent = '1';
+
+            // Disabled after the event, so the browser still sends this submit.
+            window.setTimeout(function () {
+                var button = form.querySelector('button[type=submit]');
+
+                if (button) {
+                    button.disabled = true;
+                    button.textContent = 'Zakládám…';
+                }
+            }, 0);
+        });
+    })();
+</script>

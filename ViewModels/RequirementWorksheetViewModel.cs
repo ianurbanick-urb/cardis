@@ -3,6 +3,31 @@ using CARDIS.Models;
 namespace CARDIS.ViewModels
 {
     /// <summary>
+    /// The confirmation step: what pressing "Zpracovat" would make, and what it would leave
+    /// behind. Nothing is written until the user says yes, so the orders here are a
+    /// forecast - a line somebody edits meanwhile is re-checked under the lock.
+    /// </summary>
+    public class WorksheetProcessPreviewViewModel
+    {
+        public string Worksheet_Code { get; set; } = "";
+
+        public string? Worksheet_Description { get; set; }
+
+        /// <summary>Empty means the whole worksheet.</summary>
+        public List<int> Line_Nos { get; set; } = new();
+
+        public CARDIS.Services.WorksheetProcessResult Result { get; set; } = new();
+    }
+
+    /// <summary>What processing actually did, shown once and then gone.</summary>
+    public class WorksheetProcessResultViewModel
+    {
+        public string Worksheet_Code { get; set; } = "";
+
+        public CARDIS.Services.WorksheetProcessResult Result { get; set; } = new();
+    }
+
+    /// <summary>
     /// The requirement worksheet as the buyer reads it: which worksheet, the lines in it, and
     /// what they add up to per vendor - because the question being answered is "what do I put
     /// on an order to this vendor today".
@@ -40,6 +65,9 @@ namespace CARDIS.ViewModels
         public List<RequirementVendorChoice> VendorChoices { get; set; } = new();
 
         public bool CanEdit { get; set; }
+
+        /// <summary>Whether this user may turn lines into purchase orders.</summary>
+        public bool CanProcess { get; set; }
 
         /// <summary>How many lines matched before the display limit cut the list short.</summary>
         public int TotalCount { get; set; }

@@ -24,15 +24,18 @@ namespace CARDIS.Controllers
         private readonly CardisDbContext _context;
         private readonly ICurrentUserService _currentUser;
         private readonly IRequirementWorksheetService _worksheets;
+        private readonly IRequirementWorksheetProcessingService _processing;
 
         public RequirementWorksheetController(
             CardisDbContext context,
             ICurrentUserService currentUser,
-            IRequirementWorksheetService worksheets)
+            IRequirementWorksheetService worksheets,
+            IRequirementWorksheetProcessingService processing)
         {
             _context = context;
             _currentUser = currentUser;
             _worksheets = worksheets;
+            _processing = processing;
         }
 
         public async Task<IActionResult> Index(
@@ -47,6 +50,7 @@ namespace CARDIS.Controllers
                 return View(new RequirementWorksheetViewModel
                 {
                     CanEdit = _currentUser.HasPermission(Permissions.PurchaseWorksheetEdit),
+                    CanProcess = CanProcess(),
                     DisplayLimit = DisplayLimit
                 });
             }
@@ -314,7 +318,84 @@ namespace CARDIS.Controllers
             return RedirectToAction(nameof(Index), new { code = worksheet.Code });
         }
 
+        /// <summary>
+        /// The confirmation step. Shows how many orders would be made and which lines would
+        /// be left behind, and writes nothing - pressing a button that silently creates
+        /// documents for half a dozen vendors is not something anybody should do by accident.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ProcessPreview(string code, int[]? lineNos)
+        {
+            var worksheet = await FindAllowedAsync(code);
+
+            if (worksheet == null)
+            {
+                return NotFound();
+            }
+
+            if (!CanProcess())
+            {
+                return Forbid();
+            }
+
+            var selected = (lineNos ?? Array.Empty<int>()).Distinct().OrderBy(n => n).ToList();
+
+            return View("ProcessPreview", new WorksheetProcessPreviewViewModel
+            {
+                Worksheet_Code = worksheet.Code,
+                Worksheet_Description = worksheet.Description,
+                Line_Nos = selected,
+                Result = await _processing.PreviewAsync(worksheet.Code, selected)
+            });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Process(string code, int[]? lineNos)
+        {
+            var worksheet = await FindAllowedAsync(code);
+
+            if (worksheet == null)
+            {
+                return NotFound();
+            }
+
+            // Checked here as well as on the page: the page can only hide a button, and a
+            // form posted straight at this action never saw it.
+            if (!CanProcess())
+            {
+                return Forbid();
+            }
+
+            var selected = (lineNos ?? Array.Empty<int>()).Distinct().OrderBy(n => n).ToList();
+
+            var result = await _processing.ProcessAsync(worksheet.Code, selected);
+
+            if (!result.Success)
+            {
+                TempData["Error"] = result.ErrorMessage;
+
+                return RedirectToAction(nameof(Index), new { code = worksheet.Code });
+            }
+
+            return View("ProcessResult", new WorksheetProcessResultViewModel
+            {
+                Worksheet_Code = worksheet.Code,
+                Result = result
+            });
+        }
+
         // --------------------------------------------------------------------
+
+        /// <summary>
+        /// Processing writes purchase orders, so it takes the worksheet right and the right
+        /// to make that document. Either one alone would let somebody create a document they
+        /// are not allowed to create, by a different door.
+        /// </summary>
+        private bool CanProcess() =>
+            _currentUser.HasPermission(Permissions.PurchaseWorksheetProcess)
+            && _currentUser.HasPermission(Permissions.Document("Purchase", "Order", "Edit"));
 
         private async Task<RequirementWorksheetViewModel> BuildAsync(
             RequirementWorksheetChoice selected,
@@ -340,6 +421,7 @@ namespace CARDIS.Controllers
                 Filter_Purch_Order_Type = purchOrderType,
                 Filter_Item_No = itemNo,
                 CanEdit = _currentUser.HasPermission(Permissions.PurchaseWorksheetEdit),
+                CanProcess = CanProcess(),
                 DisplayLimit = DisplayLimit
             };
 

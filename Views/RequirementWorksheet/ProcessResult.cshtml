@@ -1,0 +1,88 @@
+@model CARDIS.ViewModels.WorksheetProcessResultViewModel
+
+@{
+    ViewData["Title"] = "Sešit požadavků zpracován";
+    var orders = Model.Result.Orders;
+    var skipped = Model.Result.Skipped;
+}
+
+<h1>Sešit zpracován</h1>
+
+@if (orders.Count > 0)
+{
+    <div class="alert alert-success" data-test="process-result-summary">
+        Založeno @orders.Count @(orders.Count == 1 ? "objednávka" : orders.Count < 5 ? "objednávky" : "objednávek")
+        z @Model.Result.ProcessedLineCount @(Model.Result.ProcessedLineCount == 1 ? "řádku" : "řádků") sešitu.
+    </div>
+
+    <table class="table table-striped align-middle" data-test="process-result-orders">
+        <thead>
+            <tr>
+                <th>Objednávka</th>
+                <th>Dodavatel</th>
+                <th>Lokace</th>
+                <th>Typ objednávky</th>
+                <th class="text-end">Řádků</th>
+                <th class="text-end">Hodnota</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var order in orders)
+            {
+                <tr>
+                    <td>
+                        <a asp-controller="PurchaseHeaders" asp-action="Card"
+                           asp-route-documentType="Order" asp-route-no="@order.No_">@order.No_</a>
+                    </td>
+                    <td>
+                        @order.Vendor_No
+                        <span class="text-muted">@order.Vendor_Name</span>
+                    </td>
+                    <td>@order.Location_Code</td>
+                    <td>@order.Purch_Order_Type</td>
+                    <td class="text-end">@order.LineCount</td>
+                    <td class="text-end">@order.Amount.ToString("N2")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+else
+{
+    <div class="alert alert-warning" data-test="process-result-summary">
+        Nevznikla žádná objednávka.
+    </div>
+}
+
+@if (skipped.Count > 0)
+{
+    <div class="card mb-3 border-warning">
+        <div class="card-header">Přeskočené řádky (@skipped.Count)</div>
+        <div class="card-body p-0">
+            <table class="table table-sm mb-0" data-test="process-result-skipped">
+                <thead>
+                    <tr>
+                        <th style="width:120px">Řádek</th>
+                        <th style="width:220px">Zboží</th>
+                        <th>Důvod</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var skip in skipped)
+                    {
+                        <tr>
+                            <td>@skip.Line_No</td>
+                            <td>@skip.Item_No</td>
+                            <td>@skip.Reason</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer text-muted">
+            Přeskočené řádky zůstaly v sešitu a dají se zpracovat, až bude důvod odstraněn.
+        </div>
+    </div>
+}
+
+<a class="btn btn-primary" asp-action="Index" asp-route-code="@Model.Worksheet_Code">Zpět na sešit</a>

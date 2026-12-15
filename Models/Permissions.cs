@@ -42,6 +42,7 @@
         public const string PurchaseOrderDelete = "Purchase.Order.Delete";
         public const string PurchaseWorksheetView = "Purchase.Worksheet.View";
         public const string PurchaseWorksheetEdit = "Purchase.Worksheet.Edit";
+        public const string PurchaseWorksheetProcess = "Purchase.Worksheet.Process";
         public const string PurchaseReceiptView = "Purchase.Receipt.View";
         public const string PurchaseReceiptPost = "Purchase.Receipt.Post";
         public const string PurchaseInvoiceView = "Purchase.Invoice.View";
