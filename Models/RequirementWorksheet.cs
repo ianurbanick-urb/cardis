@@ -29,17 +29,37 @@ namespace CARDIS.Models
         public string? Default_Order_Type { get; set; }
 
         /// <summary>
-        /// The worksheet a location's reservations fall into when nothing covers them.
-        /// Created on demand, so a new location does not need anybody to remember this.
+        /// The worksheet a location's reservations fall into when nothing covers them, for a
+        /// location nobody has told otherwise. Created on demand, so a new location does not
+        /// need anybody to remember this.
+        ///
+        /// The location's own Worksheet_Code_Stock / _Urgent wins over this: ask the location
+        /// through WorksheetCodeFor, and reach for this only when there is no location to ask.
         /// </summary>
-        public static string DefaultCodeFor(string locationCode) => $"DILY-{locationCode}";
+        public static string DefaultCodeFor(string locationCode, string kind = WorksheetKind.Stock) =>
+            string.Equals(kind, WorksheetKind.Urgent, StringComparison.OrdinalIgnoreCase)
+                ? $"RYCHLE-{locationCode}"
+                : $"DILY-{locationCode}";
 
-        public static string DefaultDescriptionFor(string? locationDescription, string locationCode)
+        public static string DefaultDescriptionFor(
+            string? locationDescription, string locationCode, string kind = WorksheetKind.Stock)
         {
             var name = string.IsNullOrWhiteSpace(locationDescription) ? locationCode : locationDescription;
+            var what = string.Equals(kind, WorksheetKind.Urgent, StringComparison.OrdinalIgnoreCase)
+                ? "Rychlé díly"
+                : "Díly";
 
-            return Truncate($"Díly {name}", 50);
+            return Truncate($"{what} {name}", 50);
         }
+
+        /// <summary>
+        /// What a worksheet of this kind orders on. A requirement off a sales order is
+        /// somebody's order rather than stock replenishment; the fast one is somebody waiting.
+        /// </summary>
+        public static string DefaultOrderTypeFor(string kind) =>
+            string.Equals(kind, WorksheetKind.Urgent, StringComparison.OrdinalIgnoreCase)
+                ? PurchOrderTypeCodes.Urgent
+                : PurchOrderTypeCodes.Customer;
 
         private static string Truncate(string value, int length) =>
             value.Length <= length ? value : value[..length];
@@ -104,6 +124,46 @@ namespace CARDIS.Models
         public DateTime Created_Date { get; set; } = DateTime.Now;
 
         public Item? Item { get; set; }
+    }
+
+    /// <summary>
+    /// Which of a location's two worksheets a requirement belongs in. Not a catalogue and not
+    /// a column: it is the question the caller asks the location, and the location answers
+    /// with a worksheet code.
+    /// </summary>
+    public static class WorksheetKind
+    {
+        /// <summary>The ordinary queue: Auto and "Jen sešit" land here.</summary>
+        public const string Stock = "Stock";
+
+        /// <summary>The fast queue: "Jen sešit - rychlý" lands here.</summary>
+        public const string Urgent = "Urgent";
+
+        public static readonly string[] All = { Stock, Urgent };
+
+        public static string Describe(string? kind) => kind switch
+        {
+            Stock => "Skladový sešit",
+            Urgent => "Rychlý sešit",
+            _ => kind ?? ""
+        };
+    }
+
+    /// <summary>
+    /// The order-type codes this code reaches for by name. The catalogue itself is
+    /// Purch_Order_Type and the user may add to it; these three are the ones CARDIS decides
+    /// with, so a wrong one here is a bug rather than a setup question.
+    /// </summary>
+    public static class PurchOrderTypeCodes
+    {
+        /// <summary>Stock replenishment.</summary>
+        public const string Stock = "STOCK";
+
+        /// <summary>Somebody ordered it.</summary>
+        public const string Customer = "ZAKAZ";
+
+        /// <summary>Somebody is waiting for it.</summary>
+        public const string Urgent = "URGENT";
     }
 
     /// <summary>Where a worksheet line came from, which decides whether it may be dropped.</summary>

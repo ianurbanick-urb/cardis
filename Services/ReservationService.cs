@@ -446,8 +446,9 @@ namespace CARDIS.Services
             var fromStock = 0m;
             var fromPurchase = 0m;
 
-            var stockAndPurchase =
-                !string.Equals(mode, ReservationMode.WorksheetOnly, StringComparison.OrdinalIgnoreCase);
+            // Both worksheet modes skip the shelf and open orders: the point of either is the
+            // part the customer is to get new, not whatever happens to be lying around.
+            var stockAndPurchase = !ReservationMode.IsWorksheetOnly(mode);
 
             if (stockAndPurchase
                 && !string.Equals(mode, ReservationMode.PurchaseOnly, StringComparison.OrdinalIgnoreCase))
@@ -482,7 +483,8 @@ namespace CARDIS.Services
                 && !string.Equals(mode, ReservationMode.PurchaseOnly, StringComparison.OrdinalIgnoreCase))
             {
                 var placement = await TakeToWorksheetAsync(
-                    itemNo, location, documentNo, lineNo, remaining, header, now, user, created);
+                    itemNo, location, documentNo, lineNo, remaining, header, now, user, created,
+                    ReservationMode.WorksheetKindOf(mode));
 
                 toWorksheet = placement.Quantity;
                 worksheetCode = placement.Worksheet_Code;
@@ -513,15 +515,22 @@ namespace CARDIS.Services
         private async Task<(decimal Quantity, string Worksheet_Code, int Line_No)> TakeToWorksheetAsync(
             string itemNo, string location, string documentNo, int lineNo,
             decimal wanted, SalesInvoiceHeader header, DateTime now, string user,
-            List<ReservationEntry> created)
+            List<ReservationEntry> created, string kind)
         {
-            var worksheet = await _worksheets.EnsureDefaultWorksheetAsync(location);
+            var worksheet = await _worksheets.EnsureWorksheetAsync(location, kind);
+
+            // The fast queue is URGENT because the mode says so, not because of how whoever
+            // set the location up happened to configure that worksheet. The ordinary queue
+            // passes nothing and keeps taking the worksheet's own default, as before.
+            var orderType = string.Equals(kind, WorksheetKind.Urgent, StringComparison.OrdinalIgnoreCase)
+                ? PurchOrderTypeCodes.Urgent
+                : null;
 
             // A sales line carries no date of its own in CARDIS, so when the goods are wanted
             // is the date the whole order was promised for.
             var placement = await _worksheets.FindOrCreateLineAsync(
                 worksheet, itemNo, location, RequirementSource.Reservation,
-                header.Promised_Delivery_Date);
+                header.Promised_Delivery_Date, orderType);
 
             var entry = new ReservationEntry
             {

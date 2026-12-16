@@ -13,8 +13,23 @@ namespace CARDIS.ViewModels
 
         public string? Worksheet_Description { get; set; }
 
-        /// <summary>Empty means the whole worksheet.</summary>
+        /// <summary>
+        /// The lines this would run on, always spelled out - when nothing was ticked these
+        /// are the lines the filter was showing, not "everything", because everything is not
+        /// what the button offered.
+        /// </summary>
         public List<int> Line_Nos { get; set; } = new();
+
+        /// <summary>True when the user ticked lines, false when the filter decided the scope.</summary>
+        public bool Ticked { get; set; }
+
+        public string? Filter_Vendor_No { get; set; }
+
+        public string? Filter_Purch_Order_Type { get; set; }
+
+        public string? Filter_Item_No { get; set; }
+
+        public string? Filter_Location_Code { get; set; }
 
         public CARDIS.Services.WorksheetProcessResult Result { get; set; } = new();
     }
@@ -60,6 +75,12 @@ namespace CARDIS.ViewModels
         public string? Filter_Purch_Order_Type { get; set; }
 
         public string? Filter_Item_No { get; set; }
+
+        /// <summary>Lines of this location only; a worksheet may carry a stray one.</summary>
+        public string? Filter_Location_Code { get; set; }
+
+        /// <summary>The locations the filter may offer.</summary>
+        public List<Location> Locations { get; set; } = new();
 
         /// <summary>Vendors that actually appear in this worksheet, for the filter.</summary>
         public List<RequirementVendorChoice> VendorChoices { get; set; } = new();

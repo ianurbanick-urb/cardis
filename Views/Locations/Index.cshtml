@@ -1,0 +1,128 @@
+﻿@using CARDIS.Models
+@model CARDIS.ViewModels.LocationsViewModel
+
+@{
+    ViewData["Title"] = "Lokace";
+}
+
+<h1>Lokace</h1>
+
+<p class="text-muted">
+    Sklady a sešity požadavků, do kterých padají rezervace, které nepokryl sklad ani otevřená
+    nákupní objednávka. Prázdné pole znamená výchozí kód:
+    <code>DILY-&lt;lokace&gt;</code> pro skladový, <code>RYCHLE-&lt;lokace&gt;</code> pro rychlý.
+    Sešit, který ještě neexistuje, vznikne sám, jakmile do něj má co spadnout.
+    Lokace samotné se zakládají skriptem - visí na pobočce a jsou pojmenované v uživatelích,
+    dokladech i číselných řadách.
+</p>
+
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger" data-test="locations-error">@error</div>
+}
+
+@if (TempData["Result"] is string result)
+{
+    <div class="alert alert-success" data-test="locations-result">@result</div>
+}
+
+<table class="table table-striped align-middle">
+    <thead>
+        <tr>
+            <th style="width:160px">Kód</th>
+            <th>Název</th>
+            <th style="width:260px">Skladový sešit</th>
+            <th style="width:260px">Rychlý sešit (URGENT)</th>
+            <th style="width:110px"></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var row in Model.Rows)
+        {
+            var formId = $"loc-{row.Code}";
+            var listId = $"ws-{row.Code}";
+
+            <tr data-test="location-@row.Code">
+                <td><strong>@row.Code</strong></td>
+                <td>@row.Description</td>
+
+                <td>
+                    @if (Model.CanEdit)
+                    {
+                        <form asp-action="Update" method="post" id="@formId">
+                            <input type="hidden" name="code" value="@row.Code" />
+                            @* A dropdown of this location's worksheets that still takes a code
+                               nobody has used yet - the new worksheet is made on first use. *@
+                            <input name="worksheetCodeStock" list="@listId"
+                                   value="@row.Worksheet_Code_Stock"
+                                   placeholder="@RequirementWorksheet.DefaultCodeFor(row.Code, WorksheetKind.Stock)"
+                                   maxlength="20" autocomplete="off"
+                                   class="form-control form-control-sm"
+                                   data-test="stock-@row.Code" />
+                        </form>
+                    }
+                    else
+                    {
+                        <span>@row.Worksheet_Code_Stock</span>
+                    }
+
+                    <small class="text-muted d-block">
+                        @row.Effective_Stock
+                        @if (!row.Stock_Exists)
+                        {
+                            <span class="badge text-bg-secondary ms-1">vznikne při prvním použití</span>
+                        }
+                    </small>
+                </td>
+
+                <td>
+                    @if (Model.CanEdit)
+                    {
+                        <input name="worksheetCodeUrgent" form="@formId" list="@listId"
+                               value="@row.Worksheet_Code_Urgent"
+                               placeholder="@RequirementWorksheet.DefaultCodeFor(row.Code, WorksheetKind.Urgent)"
+                               maxlength="20" autocomplete="off"
+                               class="form-control form-control-sm"
+                               data-test="urgent-@row.Code" />
+                    }
+                    else
+                    {
+                        <span>@row.Worksheet_Code_Urgent</span>
+                    }
+
+                    <small class="text-muted d-block">
+                        @row.Effective_Urgent
+                        @if (!row.Urgent_Exists)
+                        {
+                            <span class="badge text-bg-secondary ms-1">vznikne při prvním použití</span>
+                        }
+                    </small>
+                </td>
+
+                <td>
+                    @if (Model.CanEdit)
+                    {
+                        <button type="submit" form="@formId" class="btn btn-sm btn-primary"
+                                data-test="save-@row.Code">Uložit</button>
+                    }
+                </td>
+            </tr>
+
+            <datalist id="@listId">
+                @foreach (var choice in row.Choices)
+                {
+                    <option value="@choice.Code">
+                        @choice.Description (@choice.Default_Order_Type, řádků: @choice.Line_Count)
+                    </option>
+                }
+            </datalist>
+        }
+
+        @if (Model.Rows.Count == 0)
+        {
+            <tr><td colspan="5" class="text-muted">Žádná lokace.</td></tr>
+        }
+    </tbody>
+</table>
+
+<a class="btn btn-secondary" asp-controller="Setup" asp-action="Index">Zpět na Setup</a>

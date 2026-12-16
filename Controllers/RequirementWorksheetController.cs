@@ -39,7 +39,8 @@ namespace CARDIS.Controllers
         }
 
         public async Task<IActionResult> Index(
-            string? code, string? vendorNo, string? purchOrderType, string? itemNo)
+            string? code, string? vendorNo, string? purchOrderType, string? itemNo,
+            string? locationCode)
         {
             var allowed = await AllowedWorksheetsAsync();
 
@@ -55,11 +56,15 @@ namespace CARDIS.Controllers
                 });
             }
 
-            var selected = allowed.FirstOrDefault(w =>
-                               string.Equals(w.Code, code, StringComparison.OrdinalIgnoreCase))
-                           ?? DefaultWorksheetOf(allowed);
+            // A buyer works this page all day and comes back to it from every order it made.
+            // Arriving at an unfiltered list each time is how a line gets processed twice.
+            var filter = RememberFilter(code, vendorNo, purchOrderType, itemNo, locationCode);
 
-            return View(await BuildAsync(selected, allowed, vendorNo, purchOrderType, itemNo));
+            var selected = allowed.FirstOrDefault(w =>
+                               string.Equals(w.Code, filter.Code, StringComparison.OrdinalIgnoreCase))
+                           ?? await DefaultWorksheetOfAsync(allowed);
+
+            return View(await BuildAsync(selected, allowed, filter));
         }
 
         /// <summary>
@@ -325,7 +330,9 @@ namespace CARDIS.Controllers
         /// </summary>
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> ProcessPreview(string code, int[]? lineNos)
+        public async Task<IActionResult> ProcessPreview(
+            string code, int[]? lineNos,
+            string? vendorNo, string? purchOrderType, string? itemNo, string? locationCode)
         {
             var worksheet = await FindAllowedAsync(code);
 
@@ -339,20 +346,28 @@ namespace CARDIS.Controllers
                 return Forbid();
             }
 
-            var selected = (lineNos ?? Array.Empty<int>()).Distinct().OrderBy(n => n).ToList();
+            var selected = await ScopeAsync(
+                worksheet.Code, lineNos, vendorNo, purchOrderType, itemNo, locationCode);
 
             return View("ProcessPreview", new WorksheetProcessPreviewViewModel
             {
                 Worksheet_Code = worksheet.Code,
                 Worksheet_Description = worksheet.Description,
                 Line_Nos = selected,
+                Ticked = lineNos is { Length: > 0 },
+                Filter_Vendor_No = vendorNo,
+                Filter_Purch_Order_Type = purchOrderType,
+                Filter_Item_No = itemNo,
+                Filter_Location_Code = locationCode,
                 Result = await _processing.PreviewAsync(worksheet.Code, selected)
             });
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Process(string code, int[]? lineNos)
+        public async Task<IActionResult> Process(
+            string code, int[]? lineNos,
+            string? vendorNo, string? purchOrderType, string? itemNo, string? locationCode)
         {
             var worksheet = await FindAllowedAsync(code);
 
@@ -368,7 +383,15 @@ namespace CARDIS.Controllers
                 return Forbid();
             }
 
-            var selected = (lineNos ?? Array.Empty<int>()).Distinct().OrderBy(n => n).ToList();
+            var selected = await ScopeAsync(
+                worksheet.Code, lineNos, vendorNo, purchOrderType, itemNo, locationCode);
+
+            if (selected.Count == 0)
+            {
+                TempData["Error"] = "Ve filtru není žádný řádek ke zpracování.";
+
+                return RedirectToAction(nameof(Index), new { code = worksheet.Code });
+            }
 
             var result = await _processing.ProcessAsync(worksheet.Code, selected);
 
@@ -400,9 +423,7 @@ namespace CARDIS.Controllers
         private async Task<RequirementWorksheetViewModel> BuildAsync(
             RequirementWorksheetChoice selected,
             List<RequirementWorksheetChoice> allowed,
-            string? vendorNo,
-            string? purchOrderType,
-            string? itemNo)
+            WorksheetFilter filter)
         {
             var worksheet = await _context.RequirementWorksheets
                 .AsNoTracking()
@@ -416,39 +437,18 @@ namespace CARDIS.Controllers
                 Default_Order_Type = worksheet.Default_Order_Type,
                 Worksheets = allowed,
                 OrderTypes = await _context.PurchOrderTypes.AsNoTracking().OrderBy(t => t.Code).ToListAsync(),
-                Filter_Vendor_No = vendorNo,
-                Filter_No_Vendor = vendorNo == NoVendorFilter,
-                Filter_Purch_Order_Type = purchOrderType,
-                Filter_Item_No = itemNo,
+                Locations = await AllowedLocationsAsync(),
+                Filter_Vendor_No = filter.Vendor_No,
+                Filter_No_Vendor = filter.Vendor_No == NoVendorFilter,
+                Filter_Purch_Order_Type = filter.Purch_Order_Type,
+                Filter_Item_No = filter.Item_No,
+                Filter_Location_Code = filter.Location_Code,
                 CanEdit = _currentUser.HasPermission(Permissions.PurchaseWorksheetEdit),
                 CanProcess = CanProcess(),
                 DisplayLimit = DisplayLimit
             };
 
-            var query = _context.RequirementWorksheetLines
-                .AsNoTracking()
-                .Where(l => l.Worksheet_Code == worksheet.Code);
-
-            if (vm.Filter_No_Vendor)
-            {
-                query = query.Where(l => l.Vendor_No == null || l.Vendor_No == "");
-            }
-            else if (!string.IsNullOrWhiteSpace(vendorNo))
-            {
-                query = query.Where(l => l.Vendor_No == vendorNo);
-            }
-
-            if (!string.IsNullOrWhiteSpace(purchOrderType))
-            {
-                query = query.Where(l => l.Purch_Order_Type == purchOrderType);
-            }
-
-            if (!string.IsNullOrWhiteSpace(itemNo))
-            {
-                var term = itemNo.Trim();
-
-                query = query.Where(l => l.Item_No != null && l.Item_No.StartsWith(term));
-            }
+            var query = FilteredQuery(worksheet.Code, filter);
 
             vm.TotalCount = await query.CountAsync();
 
@@ -566,13 +566,172 @@ namespace CARDIS.Controllers
                 .ToListAsync();
         }
 
-        private RequirementWorksheetChoice DefaultWorksheetOf(List<RequirementWorksheetChoice> allowed)
+        /// <summary>
+        /// Where the page opens: the user's own warehouse, and of its two worksheets the
+        /// stock one - the fast queue is a place you go on purpose, not the view you land in.
+        /// </summary>
+        private async Task<RequirementWorksheetChoice> DefaultWorksheetOfAsync(
+            List<RequirementWorksheetChoice> allowed)
         {
             var home = _currentUser.GetDefaultLocationCode();
+
+            if (!string.IsNullOrWhiteSpace(home))
+            {
+                var location = await _context.Locations
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(l => l.Code == home);
+
+                var wanted = location != null
+                    ? location.WorksheetCodeFor(WorksheetKind.Stock)
+                    : RequirementWorksheet.DefaultCodeFor(home, WorksheetKind.Stock);
+
+                var stock = allowed.FirstOrDefault(w =>
+                    string.Equals(w.Code, wanted, StringComparison.OrdinalIgnoreCase));
+
+                if (stock != null)
+                {
+                    return stock;
+                }
+            }
 
             return allowed.FirstOrDefault(w =>
                        string.Equals(w.Location_Code, home, StringComparison.OrdinalIgnoreCase))
                    ?? allowed[0];
+        }
+
+        // ----- filters -------------------------------------------------------------
+
+        /// <summary>The filter the page is showing, and the one it remembers.</summary>
+        private sealed record WorksheetFilter(
+            string? Code,
+            string? Vendor_No,
+            string? Purch_Order_Type,
+            string? Item_No,
+            string? Location_Code);
+
+        private const string FilterSessionPrefix = "worksheet.filter.";
+
+        /// <summary>
+        /// A filter the request names is used and kept; one it does not name comes back from
+        /// the session. Named-but-empty clears it, which is why this asks the query string
+        /// whether the key is there rather than whether the value is blank - those are two
+        /// different answers and only one of them means "show me everything".
+        /// </summary>
+        private WorksheetFilter RememberFilter(
+            string? code, string? vendorNo, string? purchOrderType, string? itemNo,
+            string? locationCode)
+        {
+            return new WorksheetFilter(
+                Remember("code", code),
+                Remember("vendorNo", vendorNo),
+                Remember("purchOrderType", purchOrderType),
+                Remember("itemNo", itemNo),
+                Remember("locationCode", locationCode));
+        }
+
+        private string? Remember(string name, string? value)
+        {
+            var session = HttpContext.Session;
+            var key = FilterSessionPrefix + name;
+
+            if (!Request.Query.ContainsKey(name))
+            {
+                var kept = session.GetString(key);
+
+                return string.IsNullOrWhiteSpace(kept) ? null : kept;
+            }
+
+            var trimmed = (value ?? "").Trim();
+
+            if (trimmed.Length == 0)
+            {
+                session.Remove(key);
+
+                return null;
+            }
+
+            session.SetString(key, trimmed);
+
+            return trimmed;
+        }
+
+        /// <summary>
+        /// Which lines the action works on: the ticked ones, or every line the filter is
+        /// showing. "All" has to mean what the buyer can see - processing lines hidden by a
+        /// filter is how an order appears for a vendor nobody was looking at.
+        /// </summary>
+        private async Task<List<int>> ScopeAsync(
+            string worksheetCode, int[]? lineNos,
+            string? vendorNo, string? purchOrderType, string? itemNo, string? locationCode)
+        {
+            if (lineNos is { Length: > 0 })
+            {
+                return lineNos.Distinct().OrderBy(n => n).ToList();
+            }
+
+            var filter = new WorksheetFilter(worksheetCode, vendorNo, purchOrderType, itemNo, locationCode);
+
+            return await FilteredQuery(worksheetCode, filter)
+                .OrderBy(l => l.Line_No)
+                .Select(l => l.Line_No)
+                .ToListAsync();
+        }
+
+        private IQueryable<RequirementWorksheetLine> FilteredQuery(
+            string worksheetCode, WorksheetFilter filter)
+        {
+            var query = _context.RequirementWorksheetLines
+                .AsNoTracking()
+                .Where(l => l.Worksheet_Code == worksheetCode);
+
+            if (filter.Vendor_No == NoVendorFilter)
+            {
+                query = query.Where(l => l.Vendor_No == null || l.Vendor_No == "");
+            }
+            else if (!string.IsNullOrWhiteSpace(filter.Vendor_No))
+            {
+                var vendor = filter.Vendor_No;
+
+                query = query.Where(l => l.Vendor_No == vendor);
+            }
+
+            if (!string.IsNullOrWhiteSpace(filter.Purch_Order_Type))
+            {
+                var type = filter.Purch_Order_Type;
+
+                query = query.Where(l => l.Purch_Order_Type == type);
+            }
+
+            if (!string.IsNullOrWhiteSpace(filter.Location_Code))
+            {
+                var location = filter.Location_Code;
+
+                query = query.Where(l => l.Location_Code == location);
+            }
+
+            if (!string.IsNullOrWhiteSpace(filter.Item_No))
+            {
+                var term = filter.Item_No.Trim();
+
+                query = query.Where(l => l.Item_No != null && l.Item_No.StartsWith(term));
+            }
+
+            return query;
+        }
+
+        /// <summary>The locations the filter may offer - the user's own, unless they see all.</summary>
+        private async Task<List<Location>> AllowedLocationsAsync()
+        {
+            var query = _context.Locations.AsNoTracking().AsQueryable();
+
+            if (!_currentUser.HasPermission(Permissions.DataAllBranches))
+            {
+                var locations = _currentUser.GetLocationCodes();
+
+                query = query.Where(l => locations.Contains(l.Code));
+            }
+
+            return await query.OrderBy(l => l.Code).ToListAsync();
         }
 
         private async Task<RequirementWorksheet?> FindAllowedAsync(string? code)

@@ -1865,6 +1865,7 @@ namespace CARDIS.Controllers
             ReservationMode.Auto => "Automaticky",
             ReservationMode.StockOnly => "Jen sklad",
             ReservationMode.WorksheetOnly => "Jen sešit",
+            ReservationMode.WorksheetUrgentOnly => "Jen sešit - rychlý",
             ReserveMode_Cancel => "Zrušit rezervaci",
             _ => mode
         };

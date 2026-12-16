@@ -14,27 +14,35 @@
         @* The checkboxes live only in the browser; what is ticked rides along with the
            action. A column in the table would make a passing selection look like data. *@
         <button type="submit" form="worksheet-process" class="btn btn-primary"
-                data-test="worksheet-process" data-process-button>
-            Zpracovat (všechny)
+                data-test="worksheet-process" data-process-button
+                data-all-count="@Model.TotalCount">
+            Vytvořit nákupní objednávku (všechny: @Model.TotalCount)
         </button>
     }
     else if (Model.CanProcess)
     {
-        <button type="button" class="btn btn-primary" disabled>Zpracovat</button>
+        <button type="button" class="btn btn-primary" disabled>Vytvořit nákupní objednávku</button>
     }
 </div>
 
 @if (Model.CanProcess)
 {
+    @* The filter rides along too: without it "all" would mean the whole worksheet, and the
+       button just promised the user it meant what they can see. *@
     <form asp-action="ProcessPreview" method="post" id="worksheet-process">
         <input type="hidden" name="code" value="@Model.Worksheet_Code" />
+        <input type="hidden" name="vendorNo" value="@Model.Filter_Vendor_No" />
+        <input type="hidden" name="purchOrderType" value="@Model.Filter_Purch_Order_Type" />
+        <input type="hidden" name="locationCode" value="@Model.Filter_Location_Code" />
+        <input type="hidden" name="itemNo" value="@Model.Filter_Item_No" />
     </form>
 }
 
 <p class="text-muted">
     Fronta „co je potřeba objednat“. Rezervace, které nepokryl sklad ani otevřená nákupní
     objednávka, sem padají samy; zbytek sem patří ručně. Není to nákupní objednávka - ta
-    vzniká až zpracováním, které se teprve připravuje.
+    vzniká až tlačítkem <em>Vytvořit nákupní objednávku</em>, jednou na dodavatele, lokaci
+    a typ objednávky. Filtry si stránka pamatuje po dobu přihlášení.
 </p>
 
 @if (TempData["Error"] is string error)
@@ -107,13 +115,41 @@
             </div>
 
             <div class="col-md-2">
+                <label class="form-label">Lokace</label>
+                <select name="locationCode" class="form-select form-select-sm"
+                        data-test="worksheet-location">
+                    <option value="">(všechny)</option>
+                    @foreach (var location in Model.Locations)
+                    {
+                        <option value="@location.Code"
+                                selected="@(location.Code == Model.Filter_Location_Code)">
+                            @location.Code - @location.Description
+                        </option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-md-2">
                 <label class="form-label">Zboží</label>
                 <input name="itemNo" value="@Model.Filter_Item_No" placeholder="Číslo zboží"
                        class="form-control form-control-sm" />
             </div>
 
-            <div class="col-md-2">
-                <button type="submit" class="btn btn-sm btn-primary w-100">Filtrovat</button>
+            <div class="col-md-12 d-flex gap-2">
+                <button type="submit" class="btn btn-sm btn-primary" data-test="worksheet-filter">
+                    Filtrovat
+                </button>
+                @* Every box named explicitly and empty: the page remembers a filter it is not
+                   told about, so clearing has to say so rather than say nothing. *@
+                <a class="btn btn-sm btn-outline-secondary" data-test="worksheet-filter-clear"
+                   asp-action="Index"
+                   asp-route-code="@Model.Worksheet_Code"
+                   asp-route-vendorNo=""
+                   asp-route-purchOrderType=""
+                   asp-route-locationCode=""
+                   asp-route-itemNo="">
+                    Zrušit filtr
+                </a>
             </div>
         </form>
     </div>
@@ -353,14 +389,22 @@
 
             if (!button) { return; }
 
+            // 1 označený, 2-4 označené, 5+ označených.
+            function countLabel(n) {
+                var word = n === 1 ? 'označený' : (n < 5 ? 'označené' : 'označených');
+
+                return n + ' ' + word;
+            }
+
             function retitle() {
                 var ticked = boxes.filter(function (b) { return b.checked; }).length;
 
-                // No ticks means the whole worksheet, and the button has to say so before
-                // it is pressed - "Zpracovat" alone does not tell you how much.
+                // No ticks means every line the filter is showing, and the button has to say
+                // how many that is before it is pressed.
                 button.textContent = ticked > 0
-                    ? 'Zpracovat (' + ticked + ' označené)'
-                    : 'Zpracovat (všechny)';
+                    ? 'Vytvořit objednávku (' + countLabel(ticked) + ')'
+                    : 'Vytvořit nákupní objednávku (všechny: '
+                      + (button.getAttribute('data-all-count') || boxes.length) + ')';
 
                 if (all) {
                     all.checked = ticked > 0 && ticked === boxes.length;

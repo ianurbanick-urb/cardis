@@ -158,7 +158,25 @@ namespace CARDIS.Models
         /// </summary>
         public const string WorksheetOnly = "WorksheetOnly";
 
-        public static readonly string[] All = { Auto, StockOnly, PurchaseOnly, WorksheetOnly };
+        /// <summary>
+        /// Straight into the location's fast worksheet, on an URGENT order. The same step as
+        /// WorksheetOnly, in the queue the buyer works through first.
+        /// </summary>
+        public const string WorksheetUrgentOnly = "WorksheetUrgentOnly";
+
+        public static readonly string[] All =
+            { Auto, StockOnly, PurchaseOnly, WorksheetOnly, WorksheetUrgentOnly };
+
+        /// <summary>Which of the location's worksheets this mode writes into.</summary>
+        public static string WorksheetKindOf(string? mode) =>
+            string.Equals(mode, WorksheetUrgentOnly, StringComparison.OrdinalIgnoreCase)
+                ? WorksheetKind.Urgent
+                : WorksheetKind.Stock;
+
+        /// <summary>True for a mode that skips the shelf and open orders entirely.</summary>
+        public static bool IsWorksheetOnly(string? mode) =>
+            string.Equals(mode, WorksheetOnly, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(mode, WorksheetUrgentOnly, StringComparison.OrdinalIgnoreCase);
 
         public static string Describe(string? mode) => mode switch
         {
@@ -166,6 +184,7 @@ namespace CARDIS.Models
             StockOnly => "Jen ze skladu",
             PurchaseOnly => "Jen z nákupu",
             WorksheetOnly => "Jen do sešitu požadavků",
+            WorksheetUrgentOnly => "Jen do sešitu požadavků - rychlý (URGENT)",
             _ => mode ?? ""
         };
     }

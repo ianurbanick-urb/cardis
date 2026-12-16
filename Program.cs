@@ -100,6 +100,20 @@ builder.Services.AddScoped<IHomeWidget, SalesWaitingWidget>();
 builder.Services.AddScoped<IHomeWidget, SalesOverdueWidget>();
 builder.Services.AddScoped<IHomeWidget, SalesShippedWidget>();
 builder.Services.AddScoped<IHomeWidget, ServicePlaceholderWidget>();
+
+// Session, for the handful of places where a page has to remember what the user was last
+// looking at - the requirement worksheet's filters. Nothing that matters is kept here: a
+// session that expires costs the user a filter, not data.
+builder.Services.AddDistributedMemoryCache();
+builder.Services.AddSession(options =>
+{
+    options.Cookie.Name = "cardis_session";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.IsEssential = true;
+    options.IdleTimeout = TimeSpan.FromHours(8);
+});
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
@@ -112,6 +126,8 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseRouting();
+
+app.UseSession();
 
 app.UseAuthentication();
 app.UseAuthorization();

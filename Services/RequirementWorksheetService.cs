@@ -12,10 +12,12 @@ namespace CARDIS.Services
     public interface IRequirementWorksheetService
     {
         /// <summary>
-        /// The worksheet a location's requirements fall into, created if it is not there yet.
-        /// Called on the way into reserving, so a location nobody set up still works.
+        /// The worksheet a location's requirements of this kind fall into, created if it is
+        /// not there yet. Called on the way into reserving, so a location nobody set up still
+        /// works. The code comes from the location (Worksheet_Code_Stock / _Urgent), and only
+        /// from the convention when the location leaves it blank.
         /// </summary>
-        Task<RequirementWorksheet> EnsureDefaultWorksheetAsync(string locationCode);
+        Task<RequirementWorksheet> EnsureWorksheetAsync(string locationCode, string kind);
 
         /// <summary>
         /// Creates every missing default worksheet in one pass - for a database that gained
@@ -27,13 +29,18 @@ namespace CARDIS.Services
         /// The line a requirement for this item at this location belongs on: an existing
         /// unprocessed line it can be merged into, or a new one. Does not touch any quantity -
         /// the caller writes the reservation and the recalculation reads it back.
+        ///
+        /// orderType overrides the worksheet's own default, for a caller whose mode decides
+        /// the type rather than the worksheet - "rychlý" is URGENT whichever worksheet the
+        /// location points at.
         /// </summary>
         Task<WorksheetLinePlacement> FindOrCreateLineAsync(
             RequirementWorksheet worksheet,
             string itemNo,
             string locationCode,
             string? source,
-            DateOnly? neededDate);
+            DateOnly? neededDate,
+            string? orderType = null);
 
         /// <summary>
         /// Who this part is usually bought from: the item card first, then whoever sold it
@@ -68,10 +75,19 @@ namespace CARDIS.Services
             _prices = prices;
         }
 
-        public async Task<RequirementWorksheet> EnsureDefaultWorksheetAsync(string locationCode)
+        public async Task<RequirementWorksheet> EnsureWorksheetAsync(string locationCode, string kind)
         {
-            var location = (locationCode ?? "").Trim();
-            var code = RequirementWorksheet.DefaultCodeFor(location);
+            var locationCodeTrimmed = (locationCode ?? "").Trim();
+
+            var location = await _context.Locations
+                .AsNoTracking()
+                .FirstOrDefaultAsync(l => l.Code == locationCodeTrimmed);
+
+            // The location says which worksheet it uses; the convention is only the answer
+            // for a location that has not been asked yet, or one nobody has set up at all.
+            var code = location != null
+                ? location.WorksheetCodeFor(kind)
+                : RequirementWorksheet.DefaultCodeFor(locationCodeTrimmed, kind);
 
             var existing = await _context.RequirementWorksheets
                 .FirstOrDefaultAsync(w => w.Code == code);
@@ -81,20 +97,13 @@ namespace CARDIS.Services
                 return existing;
             }
 
-            var description = await _context.Locations
-                .AsNoTracking()
-                .Where(l => l.Code == location)
-                .Select(l => l.Description)
-                .FirstOrDefaultAsync();
-
             var worksheet = new RequirementWorksheet
             {
                 Code = code,
-                Description = RequirementWorksheet.DefaultDescriptionFor(description, location),
-                Location_Code = location,
-                // A requirement that came off a sales order is by definition somebody's
-                // order, not stock replenishment.
-                Default_Order_Type = "ZAKAZ"
+                Description = RequirementWorksheet.DefaultDescriptionFor(
+                    location?.Description, locationCodeTrimmed, kind),
+                Location_Code = locationCodeTrimmed,
+                Default_Order_Type = RequirementWorksheet.DefaultOrderTypeFor(kind)
             };
 
             _context.RequirementWorksheets.Add(worksheet);
@@ -108,7 +117,6 @@ namespace CARDIS.Services
         {
             var locations = await _context.Locations
                 .AsNoTracking()
-                .Select(l => new { l.Code, l.Description })
                 .ToListAsync();
 
             var existing = await _context.RequirementWorksheets
@@ -119,9 +127,12 @@ namespace CARDIS.Services
             var known = existing.ToHashSet(StringComparer.OrdinalIgnoreCase);
             var created = 0;
 
+            // Only the stock worksheet: it is the one every location needs, because an
+            // ordinary reservation has to land somewhere. The fast one is created the first
+            // time somebody actually asks for it, so a dealer who never uses it never sees it.
             foreach (var location in locations)
             {
-                var code = RequirementWorksheet.DefaultCodeFor(location.Code);
+                var code = location.WorksheetCodeFor(WorksheetKind.Stock);
 
                 if (known.Contains(code))
                 {
@@ -131,9 +142,10 @@ namespace CARDIS.Services
                 _context.RequirementWorksheets.Add(new RequirementWorksheet
                 {
                     Code = code,
-                    Description = RequirementWorksheet.DefaultDescriptionFor(location.Description, location.Code),
+                    Description = RequirementWorksheet.DefaultDescriptionFor(
+                        location.Description, location.Code, WorksheetKind.Stock),
                     Location_Code = location.Code,
-                    Default_Order_Type = "ZAKAZ"
+                    Default_Order_Type = RequirementWorksheet.DefaultOrderTypeFor(WorksheetKind.Stock)
                 });
 
                 created++;
@@ -152,14 +164,15 @@ namespace CARDIS.Services
             string itemNo,
             string locationCode,
             string? source,
-            DateOnly? neededDate)
+            DateOnly? neededDate,
+            string? orderType = null)
         {
             // Taken before the highest line number is read: the number is only unique if
             // nobody else is picking one at the same moment. Last lock in
             // ReservationPosting's order, so reserving cannot deadlock against itself.
             await ReservationPosting.LockWorksheetLinesAsync(_context, worksheet.Code);
 
-            var orderType = worksheet.Default_Order_Type;
+            var type = string.IsNullOrWhiteSpace(orderType) ? worksheet.Default_Order_Type : orderType.Trim();
             var vendorNo = await SuggestVendorAsync(itemNo);
 
             // Merging is by what an order would be placed on: the same part, to the same
@@ -169,7 +182,7 @@ namespace CARDIS.Services
                 .Where(l => l.Worksheet_Code == worksheet.Code
                             && l.Item_No == itemNo
                             && l.Location_Code == locationCode
-                            && l.Purch_Order_Type == orderType
+                            && l.Purch_Order_Type == type
                             && l.Vendor_No == vendorNo)
                 .OrderBy(l => l.Line_No)
                 .FirstOrDefaultAsync();
@@ -208,9 +221,9 @@ namespace CARDIS.Services
                 Extra_Quantity = 0m,
                 Quantity = 0m,
                 Vendor_No = vendorNo,
-                Purch_Order_Type = orderType,
+                Purch_Order_Type = type,
                 Needed_Date = neededDate,
-                Unit_Cost = await SuggestUnitCostAsync(itemNo, orderType),
+                Unit_Cost = await SuggestUnitCostAsync(itemNo, type),
                 Source = source,
                 Created_By = _currentUser.UserName,
                 Created_Date = DateTime.Now

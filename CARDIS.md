@@ -283,7 +283,8 @@ objednávky. Proto je vidět, čí zboží to je, až přijde na sklad.
   `GetAvailabilityAsync` (na skladě / rezervováno / dostupné, zvlášť
   pro sklad a pro zboží na cestě), `ReserveAsync` (`Auto` =
   nejdřív sklad, pak nákup, zbytek do sešitu požadavků;
-  `StockOnly`, `PurchaseOnly`, `WorksheetOnly`),
+  `StockOnly`, `PurchaseOnly`, `WorksheetOnly`,
+  `WorksheetUrgentOnly`),
   `CancelAsync`, `CheckLineChangeAsync` / `CheckDocumentChangeAsync`,
   `RecalculateReservedQuantitiesAsync` a `CheckConsistencyAsync`.
   Rezervovat lze jen řádek prodejní **objednávky** typu `Item`
@@ -352,9 +353,16 @@ slibu, ne slib sám (`ReservationsApply` na view modelu).
   „Rezervovat (3 označené)“ nebo „Rezervovat (všechny)“ a potvrzení
   jmenuje počet řádků, které se opravdu zkusí – **stejné číslo pak
   hlásí i souhrn**, jinak by si odporovaly.
-- **Čtyři volby** (Automaticky, Jen sklad, Jen sešit, Zrušit
-  rezervaci) jedou jednou akcí `Reserve`; `Cancel` není mód služby,
-  ale v menu je čtvrtou položkou, tak cestuje jako mód. Právo se
+- **Pět voleb** (Automaticky, Jen sklad, Jen sešit, Jen sešit –
+  rychlý, Zrušit rezervaci) jede jednou akcí `Reserve`; `Cancel` není
+  mód služby, ale v menu je položkou jako ostatní, tak cestuje jako
+  mód. *Jen sešit* a *Jen sešit – rychlý* se liší jen tím, do kterého
+  sešitu lokace řádek spadne (`ReservationMode.WorksheetKindOf`) –
+  sklad ani otevřené objednávky **neobchází ani jedna**
+  (`IsWorksheetOnly`). Rychlá fronta účtuje na `URGENT`, protože to
+  říká **mód**, ne jak kdo ten sešit zrovna nastavil: `URGENT` se
+  předá `FindOrCreateLineAsync` jako přepis, kdežto běžná fronta
+  nepředá nic a dál si bere `Default_Order_Type` sešitu. Právo se
   kontroluje **per volba** (`Sales.Order.Reserve` /
   `Sales.Order.CancelReservation`) – skrytí položky v menu je
   slušnost, rozhoduje server. `PurchaseOnly` karta nenabízí a
@@ -452,11 +460,24 @@ Sešit **není nákupní objednávka** a nebydlí v nákupních tabulkách.
 Je to fronta toho, co se má koupit – a každý řádek nese dvě různé
 věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
 - **`Requirement_Worksheet`** (skript 026) je hlavička: `Code`,
-  `Description`, `Location_Code`, `Default_Order_Type`. Každá lokace
-  dostane svůj sešit `DILY-<lokace>` s typem `ZAKAZ` sama
-  (`EnsureDefaultWorksheetAsync`, hromadně
-  `EnsureAllDefaultWorksheetsAsync`); ručně se spravují v Setup →
-  Nákup → Sešity požadavků.
+  `Description`, `Location_Code`, `Default_Order_Type`. Ručně se
+  spravují v Setup → Nákup → Sešity požadavků; **kam která rezervace
+  padá, ale neurčuje sešit, nýbrž lokace** – viz níže.
+- **Dva sešity na lokaci** (skript 032). `Location` nese
+  `Worksheet_Code_Stock` a `Worksheet_Code_Urgent`. Prázdné pole
+  znamená konvenci: `DILY-<lokace>`, respektive `RYCHLE-<lokace>`
+  (`RequirementWorksheet.DefaultCodeFor(code, kind)`). Ptát se má
+  **lokace**, ne konvence – `Location.WorksheetCodeFor(kind)`;
+  `DefaultCodeFor` je odpověď jen pro lokaci, kterou se nikdo
+  nezeptal, nebo která v číselníku vůbec není. Sešit vzniká **až při
+  prvním použití** (`EnsureWorksheetAsync(locationCode, kind)`), takže
+  dealer, který rychlou frontu nepoužívá, ji nikdy neuvidí; skladový
+  sešit zakládá všem najednou `EnsureAllDefaultWorksheetsAsync`, protože
+  někam padat musí každá běžná rezervace. Nový sešit dostane
+  `Default_Order_Type` podle druhu: `ZAKAZ` skladový, `URGENT` rychlý
+  (`DefaultOrderTypeFor`). Skript 032 vepsal stávajícím lokacím jejich
+  dnešní `DILY-<lokace>` natvrdo, aby se chování nezměnilo ani kdyby se
+  konvence v kódu později hnula.
 - **`Requirement_Worksheet_Line`** (PK `Worksheet_Code` + `Line_No`)
   drží `Reserved_Quantity` (součet otevřených rezervací typu
   `Worksheet` na ten řádek), `Extra_Quantity` (co přidal nákupčí) a
@@ -482,16 +503,46 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
 - **`Item.Vendor_No`** („obvyklý dodavatel“) je lookup na kartě
   zboží, plní se z `Item_Master` při zakládání z katalogu a skript
   026 ho jednorázově doplnil stávajícímu zboží.
+- **Setup → Sklad → Lokace** (`LocationsController`, skript 032) je
+  jediná stránka, kde se lokace vůbec spravují – a spravuje jen tohle
+  nastavení. Samotné lokace se **zakládají skriptem**: visí na pobočce
+  a jsou pojmenované v uživatelích, dokladech i číselných řadách, takže
+  vymyslet novou z webového formuláře je větší rozhodnutí než tahle
+  stránka. Pole sešitů je `<input list>` nad `<datalist>` – rozbalovací
+  nabídka sešitů **té lokace**, která zároveň bere kód, jaký ještě
+  nikdo nepoužil. Jediný `datalist` v CARDIS; lookup to neumí, protože
+  `LookupMode` zná jen našeptávač a `select`, a ani jeden nepřijme
+  hodnotu mimo číselník. Odmítne se kód delší než 20 znaků, **sešit cizí
+  lokace** (nasměrovat Brno do pražské fronty si nikdo nevšimne, dokud
+  díly nedorazí do špatného skladu) a **týž kód v obou slotech**.
 - **Stránka** `RequirementWorksheet/Index` (menu Nákup) je hustá
-  tabulka s editovatelnými sloupci, filtry (dodavatel včetně
-  prázdného, typ objednávky, zboží), souhrnem podle dodavatele přes
-  **celý sešit** a zvýrazněním řádků bez dodavatele. Odkaz
-  u „Rezervováno“ ukáže, které prodejní objednávky na řádek čekají.
+  tabulka s editovatelnými sloupci, filtry (sešit, dodavatel včetně
+  prázdného, typ objednávky, **lokace**, zboží), souhrnem podle
+  dodavatele přes **celý sešit** a zvýrazněním řádků bez dodavatele.
+  Odkaz u „Rezervováno“ ukáže, které prodejní objednávky na řádek
+  čekají. Otevírá se na **skladovém** sešitu lokace uživatele
+  (`DefaultWorksheetOfAsync`) – do rychlé fronty se chodí schválně, ne
+  se do ní padá.
+- **Filtry si stránka pamatuje po dobu relace** (`AddSession`
+  v `Program.cs`, klíče `worksheet.filter.*`). Rozhoduje se podle
+  `Request.Query.ContainsKey`, ne podle prázdné hodnoty: filtr, který
+  požadavek **nejmenuje**, se vrátí ze session, kdežto **jmenovaný
+  a prázdný** se zruší – to jsou dvě různé odpovědi a jen jedna z nich
+  znamená „ukaž mi všechno“. Proto má stránka tlačítko *Zrušit filtr*,
+  které vyjmenuje všechny boxy prázdné. V session nic podstatného
+  neleží: vypršení stojí uživatele filtr, ne data.
 - **Zpracování na nákupní objednávky** (skript 027,
   `RequirementWorksheetProcessing`). Zaškrtávátka u řádků žijí jen
   v prohlížeči – co je zaškrtnuté, jede s akcí, a tlačítko to říká
-  dopředu („Zpracovat (3 označené)“, bez zaškrtnutí „Zpracovat
-  (všechny)“); sloupec v DB by z pomíjivého výběru udělal data.
+  dopředu („Vytvořit objednávku (3 označené)“, bez zaškrtnutí
+  „Vytvořit nákupní objednávku (všechny: 12)“); sloupec v DB by
+  z pomíjivého výběru udělal data. **Bez zaškrtnutí se zpracují
+  všechny řádky aktuálního filtru**, ne celý sešit: „všechny“ musí
+  znamenat to, co nákupčí vidí, jinak se objeví objednávka pro
+  dodavatele, na kterého se nikdo nedíval. Filtr proto jede
+  s akcí jako skrytá pole a `ScopeAsync` z něj vyrobí **vyjmenovaný**
+  seznam čísel řádků – náhled i potvrzení pak pracují s toutéž
+  konkrétní množinou.
   `ProcessPreview` nejdřív ukáže, kolik objednávek vznikne a co se
   přeskočí (chybí dodavatel, dodavatel blokovaný, nulové množství,
   chybí nebo je blokované zboží) – přeskočený řádek ostatní nebrzdí
@@ -942,10 +993,14 @@ opravdu potřebuje, a nese `Created_From_Master`.
 - Vzorový CRUD pattern: `CustomersController` (Adresy, Zákazníci).
 - **Sklad náhradních dílů už „plánovaný“ není** – stojí na něm
   příjem a výdej, rezervace, sešit požadavků a fakturace z příjemek;
-  každé má svoji sekci výš. Co z něj chybí: rezervace nemají UI na
-  kartě objednávky (zatím jen diagnostická stránka) a sešit
-  požadavků neumí návrh podle minimálních zásob (`Source` hodnotu
-  `MinStock` zná, nic ji nezapisuje).
+  každé má svoji sekci výš. Kolečko **rezervace → sešit požadavků →
+  nákupní objednávka** je uzavřené: slib z prodejní objednávky spadne
+  do sešitu lokace, z něj vznikne objednávka a rezervace se po
+  `Parent_Entry_No` dá dohledat zpátky. Co z něj chybí: sešit
+  požadavků neumí návrh podle **minimálních zásob** (`Source` hodnotu
+  `MinStock` zná, nic ji nezapisuje), a diagnostická stránka
+  `Reservations` je pořád v Setupu, i když karta objednávky už
+  rezervace obsluhuje sama.
 - Plánováno: obchodní případy.
 
 ## Při přidávání nového modulu
