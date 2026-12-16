@@ -85,6 +85,38 @@ namespace CARDIS.Services
         /// a number it cannot find might still be creatable.
         /// </summary>
         public string? CreateFromAction { get; init; }
+
+        /// <summary>
+        /// Where the search window sends someone who wants a record this table has not got
+        /// yet - the customer card, opened blank. Unlike <see cref="CreateFromAction"/>,
+        /// which creates a record from a second source without asking anything, this is a
+        /// form the user fills in, so they leave the page they were on and come back.
+        /// Null for the lookups whose records are not made by hand.
+        /// </summary>
+        public string? CreateUrl { get; init; }
+
+        /// <summary>What that button says - "Nový zákazník".</summary>
+        public string? CreateLabel { get; init; }
+
+        /// <summary>
+        /// The right it takes. Checked on the server when the window is filled and again
+        /// by the card itself: hiding the button is a courtesy, the card decides.
+        /// </summary>
+        public string? CreatePermission { get; init; }
+    }
+
+    /// <summary>
+    /// Collations the lookups reach for.
+    ///
+    /// CARDIS_test is Slovak_CI_AS: case already does not matter, accents do, so "Novak"
+    /// finds nothing while "Novák" sits in the table. Comparing under the _AI form of the
+    /// database's own collation relaxes exactly that one thing and leaves the sort order
+    /// alone.
+    /// </summary>
+    public static class Collations
+    {
+        /// <summary>Case- and accent-insensitive, same culture as the database.</summary>
+        public const string Loose = "Slovak_CI_AI";
     }
 
     /// <summary>
@@ -227,7 +259,14 @@ namespace CARDIS.Services
                 Key = "Customer",
                 Title = "Zákazník",
                 MinChars = 2,
-                Columns = { new LookupColumn("Extra", "Město") },
+                Columns =
+                {
+                    new LookupColumn("Extra", "Město"),
+                    new LookupColumn("Extra2", "IČO")
+                },
+                CreateUrl = "/Customers/New",
+                CreateLabel = "Nový zákazník",
+                CreatePermission = Permissions.CustomersEdit,
                 Query = q =>
                 {
                     // A blocked customer is one nobody may sell to, so it is not offered.
@@ -235,7 +274,18 @@ namespace CARDIS.Services
 
                     if (q.HasTerm)
                     {
-                        rows = rows.Where(c => c.CustomerNo.StartsWith(q.Term) || c.Name.Contains(q.Term));
+                        // The two number fields keep their plain prefix comparison: a
+                        // customer number and an IČO hold no accents, and a prefix is the
+                        // one form of this search an index can answer. Only the name and
+                        // the town, where accents live, pay for the looser collation - and
+                        // those are a Contains, which scans either way.
+                        rows = rows.Where(c =>
+                            c.CustomerNo.StartsWith(q.Term)
+                            || EF.Functions.Collate(c.Name, Collations.Loose).Contains(q.Term)
+                            || (c.RegistrationNo != null && c.RegistrationNo.StartsWith(q.Term))
+                            || q.Db.Addresses.Any(a => a.ID == c.AddressID
+                                && a.City != null
+                                && EF.Functions.Collate(a.City, Collations.Loose).Contains(q.Term)));
                     }
 
                     return rows.Select(c => new LookupRow
@@ -245,7 +295,8 @@ namespace CARDIS.Services
                         Extra = q.Db.Addresses
                             .Where(a => a.ID == c.AddressID)
                             .Select(a => a.City)
-                            .FirstOrDefault()
+                            .FirstOrDefault(),
+                        Extra2 = c.RegistrationNo
                     });
                 }
             },
@@ -255,15 +306,28 @@ namespace CARDIS.Services
                 Key = "Vendor",
                 Title = "Dodavatel",
                 MinChars = 2,
-                Columns = { new LookupColumn("Extra", "Město") },
+                Columns =
+                {
+                    new LookupColumn("Extra", "Město"),
+                    new LookupColumn("Extra2", "IČO")
+                },
+                CreateUrl = "/Vendors/New",
+                CreateLabel = "Nový dodavatel",
+                CreatePermission = Permissions.VendorsEdit,
                 Query = q =>
                 {
                     var rows = q.Db.Vendors.Where(v => v.Blocked != 1);
 
                     if (q.HasTerm)
                     {
-                        rows = rows.Where(v => v.No_.StartsWith(q.Term)
-                            || (v.Name != null && v.Name.Contains(q.Term)));
+                        rows = rows.Where(v =>
+                            v.No_.StartsWith(q.Term)
+                            || (v.Name != null
+                                && EF.Functions.Collate(v.Name, Collations.Loose).Contains(q.Term))
+                            || (v.RegistrationNo != null && v.RegistrationNo.StartsWith(q.Term))
+                            || q.Db.Addresses.Any(a => a.ID == v.AddressID
+                                && a.City != null
+                                && EF.Functions.Collate(a.City, Collations.Loose).Contains(q.Term)));
                     }
 
                     return rows.Select(v => new LookupRow
@@ -273,7 +337,8 @@ namespace CARDIS.Services
                         Extra = q.Db.Addresses
                             .Where(a => a.ID == v.AddressID)
                             .Select(a => a.City)
-                            .FirstOrDefault()
+                            .FirstOrDefault(),
+                        Extra2 = v.RegistrationNo
                     });
                 }
             },

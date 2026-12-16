@@ -29,7 +29,9 @@
 }
 
 <div class="document-actions">
-    <h1 class="document-actions-caption">Vendor Card @Model.No_</h1>
+    <h1 class="document-actions-caption">
+        @(isNew ? "Nový dodavatel" : $"Vendor Card {Model.No_}")
+    </h1>
 
     <div class="document-actions-buttons">
         @if (!isNew)
@@ -44,9 +46,18 @@
     <div class="alert alert-danger" data-test="post-error">@postError</div>
 }
 
-<form asp-controller="Vendors" asp-action="Card" method="post">
+@* data-requires-save="false": this form IS the card, not an action on a document. *@
+<form asp-controller="Vendors" asp-action="Card" method="post" data-requires-save="false">
+
+    @* Anything wrong with the card as a whole rather than with one field. *@
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"
+         data-test="card-errors"></div>
 
     <input type="hidden" asp-for="OriginalNo" />
+    <input type="hidden" asp-for="IsNew" />
+    @* Where the user came from, carried through the post so the save can send them back. *@
+    <input type="hidden" asp-for="ReturnUrl" />
+    <input type="hidden" asp-for="ReturnField" />
     <input type="hidden" asp-for="AddressID" />
 
     <div class="card mb-3">
@@ -60,7 +71,11 @@
                     <label class="form-label">Vendor No.</label>
                     @if (isNew)
                     {
-                        <input asp-for="No_" class="form-control" />
+                        @* Left blank the series hands one out when this is first saved;
+                           typed in, that number stands - which is how a vendor is made at
+                           a branch whose series is not set up. *@
+                        <input asp-for="No_" class="form-control"
+                               placeholder="přidělí se při uložení" />
                     }
                     else
                     {
@@ -228,13 +243,24 @@
         </div>
     </div>
 
-    <a class="btn btn-secondary"
-       asp-controller="Vendors"
-       asp-action="Index">
-        Back to list
-    </a>
+    @if (!string.IsNullOrEmpty(Model.ReturnUrl))
+    {
+        @* Back to the document and nothing else - no record has been made to undo.
+           @Model.ReturnUrl was checked for being local on the way in. *@
+        <a class="btn btn-secondary" href="@Model.ReturnUrl" data-test="back-to-document">
+            Zpět na doklad
+        </a>
+    }
+    else
+    {
+        <a class="btn btn-secondary"
+           asp-controller="Vendors"
+           asp-action="Index">
+            Back to list
+        </a>
+    }
 
-    <button type="submit" class="btn btn-primary">
+    <button type="submit" class="btn btn-primary" data-test="save-record">
         Save
     </button>
 

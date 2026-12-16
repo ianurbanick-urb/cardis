@@ -126,6 +126,14 @@
                 </div>
                 <small class="text-muted">Šipky vybírají, Enter potvrdí, dvojklik také, Esc zavře.</small>
             </div>
+            @* Only drawn for a lookup whose records are made by hand, and only for someone
+               allowed to make one - the server says which, per lookup, with the rows. *@
+            <div class="modal-footer lookup-modal-footer" hidden>
+                <span class="text-danger small me-auto lookup-modal-create-error"
+                      data-test="lookup-create-error" hidden></span>
+                <button type="button" class="btn btn-outline-primary lookup-modal-create"
+                        data-test="lookup-create"></button>
+            </div>
         </div>
     </div>
 </div>

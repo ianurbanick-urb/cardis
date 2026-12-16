@@ -36,45 +36,31 @@ namespace CARDIS.Controllers
             return View(vendors);
         }
 
+        /// <summary>
+        /// A blank card - see the customer's. Nothing is written and no number is drawn
+        /// until the first save, so opening this from a purchase document and changing
+        /// your mind costs nothing.
+        /// </summary>
         [HasPermission(Permissions.VendorsEdit)]
-        public async Task<IActionResult> New()
+        public IActionResult New(
+            string? returnUrl = null, string? returnField = null,
+            string? name = null, string? registrationNo = null)
         {
-            var (vendorNo, _) = await _numberSeriesService.GetNextNoAsync(
-                NoSeriesRegisters.Vendor, _currentUser.BranchCode, _currentUser.GetDefaultLocationCode());
-
-            if (string.IsNullOrEmpty(vendorNo))
+            var vm = new VendorCardViewModel
             {
-                var vm = new VendorCardViewModel();
-
-                return View("Card", vm);
-            }
-
-            var vendor = new Vendor
-            {
-                No_ = vendorNo,
-                VendorID = Guid.NewGuid(),
-                TenantID = Guid.NewGuid()
+                IsNew = true,
+                Name = name?.Trim(),
+                RegistrationNo = registrationNo?.Trim(),
+                ReturnUrl = this.Safe(returnUrl),
+                ReturnField = returnField
             };
 
-            var address = new Address { TenantID = vendor.TenantID };
-            _context.Addresses.Add(address);
-            vendor.Address = address;
+            this.ForgetReturnInput();
 
-            _context.Vendors.Add(vendor);
-
-            _context.AddressLinks.Add(new AddressLink
-            {
-                Address = address,
-                LinkTypeCode = "VENDOR",
-                EntityID = vendor.VendorID
-            });
-
-            await _context.SaveChangesAsync();
-
-            return RedirectToAction("Card", new { id = vendor.No_ });
+            return View("Card", vm);
         }
 
-        public async Task<IActionResult> Card(string id)
+        public async Task<IActionResult> Card(string id, string? returnUrl = null, string? returnField = null)
         {
             var vendor = await _context.Vendors
                 .Include(v => v.Address)
@@ -120,6 +106,11 @@ namespace CARDIS.Controllers
             ViewBag.DeleteRefusal = (await _deletionGuard.CheckRecordAsync(
                 DeletionEntities.Vendor, vendor.No_)).Message;
 
+            vm.ReturnUrl = this.Safe(returnUrl);
+            vm.ReturnField = returnField;
+
+            this.ForgetReturnInput();
+
             return View(vm);
         }
 
@@ -161,7 +152,8 @@ namespace CARDIS.Controllers
         {
             var isNew = string.IsNullOrEmpty(vm.OriginalNo);
 
-            if (isNew && await _context.Vendors.AnyAsync(v => v.No_ == vm.No_))
+            if (isNew && !string.IsNullOrWhiteSpace(vm.No_)
+                && await _context.Vendors.AnyAsync(v => v.No_ == vm.No_))
             {
                 ModelState.AddModelError(nameof(vm.No_), "Dodavatel s tímto číslem již existuje.");
             }
@@ -170,6 +162,9 @@ namespace CARDIS.Controllers
 
             if (!ModelState.IsValid)
             {
+                vm.IsNew = isNew;
+                vm.ReturnUrl = this.Safe(vm.ReturnUrl);
+                this.ForgetReturnInput();
 
                 return View(vm);
             }
@@ -178,9 +173,35 @@ namespace CARDIS.Controllers
 
             if (isNew)
             {
+                // The number comes from the series now, at the first save. A number typed
+                // by hand still stands: that is how a vendor is made where the branch has
+                // no series set up, and this is not the place to take that away.
+                var number = vm.No_;
+
+                if (string.IsNullOrWhiteSpace(number))
+                {
+                    var (fromSeries, numberError) = await _numberSeriesService.GetNextNoAsync(
+                        NoSeriesRegisters.Vendor, _currentUser.BranchCode,
+                        _currentUser.GetDefaultLocationCode());
+
+                    if (string.IsNullOrWhiteSpace(fromSeries))
+                    {
+                        ModelState.AddModelError(nameof(vm.No_),
+                            numberError ?? "Dodavateli se nepodařilo přidělit číslo, vyplňte je ručně.");
+
+                        vm.IsNew = true;
+                        vm.ReturnUrl = this.Safe(vm.ReturnUrl);
+                        this.ForgetReturnInput();
+
+                        return View(vm);
+                    }
+
+                    number = fromSeries;
+                }
+
                 vendor = new Vendor
                 {
-                    No_ = vm.No_,
+                    No_ = number,
                     VendorID = Guid.NewGuid(),
                     TenantID = Guid.NewGuid()
                 };
@@ -245,6 +266,15 @@ namespace CARDIS.Controllers
             }
 
             await _context.SaveChangesAsync();
+
+            // Made for a purchase document that was waiting for it: back there with the
+            // number, which the field picks up as if it had been chosen from the window.
+            var back = this.BuildTarget(vm.ReturnUrl, vm.ReturnField, vendor.No_);
+
+            if (back != null)
+            {
+                return Redirect(back);
+            }
 
             return RedirectToAction("Card", new { id = vendor.No_ });
         }

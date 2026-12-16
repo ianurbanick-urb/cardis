@@ -24,10 +24,12 @@ namespace CARDIS.Controllers
         private const int CatalogueLimit = 20;
 
         private readonly LookupService _lookups;
+        private readonly ICurrentUserService _currentUser;
 
-        public LookupController(LookupService lookups)
+        public LookupController(LookupService lookups, ICurrentUserService currentUser)
         {
             _lookups = lookups;
+            _currentUser = currentUser;
         }
 
         [HttpGet]
@@ -61,6 +63,13 @@ namespace CARDIS.Controllers
                     filter, wide)
                 : new List<CARDIS.Models.LookupRow>();
 
+            // Whether this user may make one of these, decided here rather than in the
+            // browser: the window only draws what it is told it may draw, and the card the
+            // button leads to asks the same question again when it is opened.
+            var mayCreate = definition.CreateUrl != null
+                && (definition.CreatePermission == null
+                    || _currentUser.HasPermission(definition.CreatePermission));
+
             return Json(new
             {
                 title = definition.Title,
@@ -68,6 +77,9 @@ namespace CARDIS.Controllers
                 hasMore,
                 catalogueLabel = definition.CatalogueLabel,
                 createFrom = definition.CreateFromAction,
+                allowCreate = mayCreate,
+                createUrl = mayCreate ? definition.CreateUrl : null,
+                createLabel = mayCreate ? definition.CreateLabel : null,
                 items = rows.Take(take).Select(Shape),
                 catalogue = catalogue.Select(Shape)
             });

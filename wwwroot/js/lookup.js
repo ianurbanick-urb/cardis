@@ -33,6 +33,44 @@
         return text(row[field.toLowerCase()]);
     }
 
+    // The two parameters a card adds when it sends someone back to the document it came
+    // from. They are an instruction carried out once, so they are taken out of the address
+    // as soon as they have been: a reload must not pick the customer a second time, and the
+    // address a user bookmarks or copies should be the document's own.
+    var RETURN_FIELD = 'lookupField';
+    var RETURN_VALUE = 'lookupValue';
+
+    function stripReturn(url) {
+        var parts = String(url).split('?');
+
+        if (parts.length < 2) {
+            return url;
+        }
+
+        var kept = new URLSearchParams(parts[1]);
+        kept.delete(RETURN_FIELD);
+        kept.delete(RETURN_VALUE);
+
+        var query = kept.toString();
+
+        return query.length > 0 ? parts[0] + '?' + query : parts[0];
+    }
+
+    /// Finds an input by its name without building a selector out of it: the name arrives
+    /// in a query string, and a selector interpolated from one is a selector a visitor
+    /// writes.
+    function inputNamed(name) {
+        var found = null;
+
+        document.querySelectorAll('input[name], select[name]').forEach(function (element) {
+            if (!found && element.name === name) {
+                found = element;
+            }
+        });
+
+        return found;
+    }
+
     function search(entity, query, skip, take, filter, scope) {
         var url = '/Lookup/Search?entity=' + encodeURIComponent(entity)
             + '&q=' + encodeURIComponent(query || '')
@@ -665,6 +703,9 @@
         this.headNode = root.querySelector('.lookup-modal-head');
         this.bodyNode = root.querySelector('.lookup-modal-body');
         this.emptyNode = root.querySelector('.lookup-modal-empty');
+        this.footerNode = root.querySelector('.lookup-modal-footer');
+        this.createNode = root.querySelector('.lookup-modal-create');
+        this.createErrorNode = root.querySelector('.lookup-modal-create-error');
 
         this.field = null;
         this.rows = [];
@@ -674,6 +715,13 @@
         this.hasMore = false;
         this.loading = false;
         this.timer = null;
+
+        // What the server last said about making one of these by hand. Per lookup, and
+        // per user: a lookup with a card behind it still hides the button from someone
+        // who may not use it.
+        this.allowCreate = false;
+        this.createUrl = null;
+        this.createLabel = null;
 
         this.bind();
     }
@@ -714,6 +762,12 @@
                 self.load(false);
             }
         });
+
+        if (this.createNode) {
+            this.createNode.addEventListener('click', function () {
+                self.create();
+            });
+        }
 
         this.root.addEventListener('shown.bs.modal', function () {
             self.searchNode.focus();
@@ -777,6 +831,9 @@
                 self.columns = data.columns || [];
                 self.hasMore = !!data.hasMore;
                 self.field.createFrom = data.createFrom;
+                self.allowCreate = !!data.allowCreate;
+                self.createUrl = data.createUrl || null;
+                self.createLabel = data.createLabel || null;
 
                 if (first) {
                     self.renderHead();
@@ -810,11 +867,104 @@
                 }
 
                 self.emptyNode.hidden = self.rows.length > 0;
+                self.renderFooter();
             })
             .catch(function (error) {
                 self.loading = false;
                 console.error(error);
             });
+    };
+
+    /// The button, and what it says. Plain while there are rows to pick from; once a
+    /// search has come back empty the typed text goes into the label, because at that
+    /// point making the record is the only thing left to do and the text is what it
+    /// would be made from.
+    Modal.prototype.renderFooter = function () {
+        if (!this.footerNode || !this.createNode) {
+            return;
+        }
+
+        this.footerNode.hidden = !this.allowCreate;
+
+        if (!this.allowCreate) {
+            return;
+        }
+
+        var typed = this.searchNode.value.trim();
+        var label = this.createLabel || 'Nový záznam';
+
+        this.createNode.textContent = this.rows.length === 0 && typed.length > 0
+            ? label + ': ' + typed
+            : label;
+    };
+
+    Modal.prototype.createError = function (message) {
+        if (!this.createErrorNode) {
+            return;
+        }
+
+        this.createErrorNode.textContent = message || '';
+        this.createErrorNode.hidden = !message;
+    };
+
+    /// Leaves for the card that makes one of these. The document being filled in is saved
+    /// first: the user is about to navigate away from a header they have been typing into,
+    /// and coming back to a blank one would be worse than not going. A header that will not
+    /// save keeps them here with the reason, rather than quietly losing it.
+    Modal.prototype.create = function () {
+        var self = this;
+
+        if (!this.allowCreate || !this.createUrl || !this.field) {
+            return;
+        }
+
+        this.createError('');
+        this.createNode.disabled = true;
+
+        var leave = function () {
+            window.location.href = self.createTarget();
+        };
+
+        var autosave = window.cardisDocumentAutosave;
+
+        if (!autosave || !autosave.isActive) {
+            leave();
+            return;
+        }
+
+        autosave.flush().then(function (ok) {
+            if (!ok) {
+                self.createNode.disabled = false;
+                self.createError('Doklad se nepodařilo uložit, opravte hlášku u pole a zkuste to znovu.');
+                return;
+            }
+
+            leave();
+        }).catch(function () {
+            self.createNode.disabled = false;
+            self.createError('Doklad se nepodařilo uložit.');
+        });
+    };
+
+    /// Where to go, and how to get back. returnField names the input to fill in on
+    /// return, so the card does not have to know which document sent it; the typed text
+    /// goes along as a head start - all digits reads as an IČO, anything else as a name.
+    Modal.prototype.createTarget = function () {
+        var typed = this.searchNode.value.trim();
+        var here = window.location.pathname + window.location.search;
+
+        var url = this.createUrl
+            + (this.createUrl.indexOf('?') >= 0 ? '&' : '?')
+            + 'returnUrl=' + encodeURIComponent(stripReturn(here))
+            + '&returnField=' + encodeURIComponent(this.field.input.name || '');
+
+        if (typed.length > 0) {
+            url += /^[0-9]+$/.test(typed)
+                ? '&registrationNo=' + encodeURIComponent(typed)
+                : '&name=' + encodeURIComponent(typed);
+        }
+
+        return url;
     };
 
     Modal.prototype.renderHead = function () {
@@ -954,7 +1104,63 @@
         }
 
         init(document);
+        applyReturn();
     });
+
+    /// A value a card made and sent back. It is put in the same way picking a row from the
+    /// window puts one - the row is fetched so the description comes with it, and
+    /// lookup:selected fires - because everything that hangs off choosing a customer (the
+    /// document's defaults, then autosave storing them) listens for exactly that.
+    function applyReturn() {
+        var params = new URLSearchParams(window.location.search);
+        var name = params.get(RETURN_FIELD);
+        var code = params.get(RETURN_VALUE);
+
+        if (!name || !code) {
+            return;
+        }
+
+        if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, '',
+                stripReturn(window.location.pathname + window.location.search));
+        }
+
+        var input = inputNamed(name);
+
+        if (!input) {
+            return;
+        }
+
+        var field = fieldFor(input);
+
+        if (!field) {
+            // Not a lookup after all - write it in and let the page's own handlers see it.
+            input.value = code;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            return;
+        }
+
+        search(field.entity, code, 0, SUGGESTION_LIMIT, field.filter(), 'modal')
+            .then(function (data) {
+                var match = (data.items || []).filter(function (row) {
+                    return String(row.code).toLowerCase() === code.toLowerCase();
+                });
+
+                if (match.length === 1) {
+                    field.accept(match[0], true);
+                    return;
+                }
+
+                // The record exists - it was just made - but this field will not have it:
+                // a vendor lookup narrowed elsewhere, or one blocked on the way back. Put
+                // the code in and let the field say what is wrong with it.
+                field.input.value = code;
+                field.validate();
+            })
+            .catch(function (error) {
+                console.error(error);
+            });
+    }
 
     /// The lookup behind an input, if it has one. A page filling fields in asks this
     /// before writing a value, so a lookup gets fill() and a plain input gets written.

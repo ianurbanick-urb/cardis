@@ -38,47 +38,36 @@ namespace CARDIS.Controllers
 
             return View(customers);
         }
+        /// <summary>
+        /// A blank card. Nothing is written and no number is drawn: the series hands one
+        /// out when the card is first saved, so a form opened and abandoned - which is what
+        /// happens every time somebody opens this from a lookup and changes their mind -
+        /// leaves no gap in the numbering.
+        ///
+        /// <paramref name="name"/> and <paramref name="registrationNo"/> are what the user
+        /// had typed into the lookup before giving up on finding it, put where it belongs:
+        /// digits read as an IČO, anything else as a name.
+        /// </summary>
         [HasPermission(Permissions.CustomersEdit)]
-        public async Task<IActionResult> New()
+        public IActionResult New(
+            string? returnUrl = null, string? returnField = null,
+            string? name = null, string? registrationNo = null)
         {
-            var (customerNo, _) = await _numberSeriesService.GetNextNoAsync(
-                NoSeriesRegisters.Customer, _currentUser.BranchCode, _currentUser.GetDefaultLocationCode());
-
-            var tenantId = Guid.NewGuid();
-
-            var address = new Address
+            var vm = new CustomerCardViewModel
             {
-                TenantID = tenantId
+                IsNew = true,
+                Name = name?.Trim() ?? "",
+                RegistrationNo = registrationNo?.Trim(),
+                ReturnUrl = this.Safe(returnUrl),
+                ReturnField = returnField
             };
 
-            _context.Addresses.Add(address);
+            this.ForgetReturnInput();
 
-            await _context.SaveChangesAsync();
-
-            var customer = new Customer
-            {
-                CustomerID = Guid.NewGuid(),
-                TenantID = tenantId,
-                CustomerNo = customerNo,
-                Name = "New Customer",
-                AddressID = address.ID
-            };
-
-            _context.Customers.Add(customer);
-
-            _context.AddressLinks.Add(new AddressLink
-            {
-                AddressID = address.ID,
-                LinkTypeCode = "CUSTOMER",
-                EntityID = customer.CustomerID
-            });
-
-            await _context.SaveChangesAsync();
-
-            return RedirectToAction("Card", new { id = customer.CustomerID });
+            return View("Card", vm);
         }
 
-        public async Task<IActionResult> Card(Guid id)
+        public async Task<IActionResult> Card(Guid id, string? returnUrl = null, string? returnField = null)
         {
             var customer = await _context.Customers
                 .Include(c => c.Address)
@@ -131,6 +120,11 @@ namespace CARDIS.Controllers
             ViewBag.DeleteRefusal = (await _deletionGuard.CheckRecordAsync(
                 DeletionEntities.Customer, customer.CustomerNo)).Message;
 
+            vm.ReturnUrl = this.Safe(returnUrl);
+            vm.ReturnField = returnField;
+
+            this.ForgetReturnInput();
+
             return View(vm);
         }
 
@@ -170,12 +164,20 @@ namespace CARDIS.Controllers
         [HasPermission(Permissions.CustomersEdit)]
         public async Task<IActionResult> Card(CustomerCardViewModel vm)
         {
-            var customer = await _context.Customers
-                .Include(c => c.Address)
-                .FirstOrDefaultAsync(c => c.CustomerID == vm.CustomerID);
+            // A card that was opened blank has no record behind it yet; the first save is
+            // what makes one, number and all. Everything after this point then runs the
+            // same whether the customer is a minute old or ten years.
+            var customer = vm.CustomerID == Guid.Empty
+                ? null
+                : await _context.Customers
+                    .Include(c => c.Address)
+                    .FirstOrDefaultAsync(c => c.CustomerID == vm.CustomerID);
 
-            if (customer == null)
+            var isNew = customer == null;
+
+            if (isNew && !vm.IsNew)
             {
+                // An existing customer that is no longer there - deleted in another tab.
                 return NotFound();
             }
 
@@ -183,11 +185,57 @@ namespace CARDIS.Controllers
 
             if (!ModelState.IsValid)
             {
+                vm.IsNew = isNew;
+                vm.ReturnUrl = this.Safe(vm.ReturnUrl);
+                this.ForgetReturnInput();
 
                 return View(vm);
             }
 
-            customer.Name = vm.Name;
+            if (isNew)
+            {
+                var (customerNo, numberError) = await _numberSeriesService.GetNextNoAsync(
+                    NoSeriesRegisters.Customer, _currentUser.BranchCode,
+                    _currentUser.GetDefaultLocationCode());
+
+                if (string.IsNullOrWhiteSpace(customerNo))
+                {
+                    ModelState.AddModelError(string.Empty,
+                        numberError ?? "Zákazníkovi se nepodařilo přidělit číslo.");
+
+                    vm.IsNew = true;
+                    vm.ReturnUrl = this.Safe(vm.ReturnUrl);
+                    this.ForgetReturnInput();
+
+                    return View(vm);
+                }
+
+                var tenantId = Guid.NewGuid();
+
+                var address = new Address { TenantID = tenantId };
+
+                _context.Addresses.Add(address);
+
+                customer = new Customer
+                {
+                    CustomerID = Guid.NewGuid(),
+                    TenantID = tenantId,
+                    CustomerNo = customerNo,
+                    Name = vm.Name,
+                    Address = address
+                };
+
+                _context.Customers.Add(customer);
+
+                _context.AddressLinks.Add(new AddressLink
+                {
+                    Address = address,
+                    LinkTypeCode = "CUSTOMER",
+                    EntityID = customer.CustomerID
+                });
+            }
+
+            customer!.Name = vm.Name;
             customer.Name2 = vm.Name2;
             customer.RegisteredName = vm.RegisteredName;
             customer.RegistrationNo = vm.RegistrationNo;
@@ -226,6 +274,15 @@ namespace CARDIS.Controllers
             }
 
             await _context.SaveChangesAsync();
+
+            // Made for a document that was waiting for it: straight back there, with the
+            // number, so the field fills itself in the way picking a row would have.
+            var back = this.BuildTarget(vm.ReturnUrl, vm.ReturnField, customer.CustomerNo);
+
+            if (back != null)
+            {
+                return Redirect(back);
+            }
 
             return RedirectToAction("Card", new { id = customer.CustomerID });
         }

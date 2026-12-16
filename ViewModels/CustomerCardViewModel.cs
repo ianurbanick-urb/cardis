@@ -7,7 +7,14 @@ namespace CARDIS.ViewModels
         public Guid CustomerID { get; set; }
         public int? AddressID { get; set; }
 
-        public string CustomerNo { get; set; } = "";
+        /// <summary>
+        /// Nullable, and so not implicitly required: the number is the series' to give, not
+        /// the user's to type, and on a card that has not been saved yet there is none. A
+        /// non-nullable string here is an implicit [Required] under &lt;Nullable&gt;enable,
+        /// which would refuse the blank new card without saying why - the field is readonly,
+        /// so there is nowhere for the message to appear.
+        /// </summary>
+        public string? CustomerNo { get; set; }
 
         [Required]
         public string Name { get; set; } = "";
@@ -48,5 +55,21 @@ namespace CARDIS.ViewModels
         public string? MobilePhoneNo { get; set; }
         public string? Email { get; set; }
         public string? InvoicingEmail { get; set; }
+
+        /// <summary>
+        /// True while the card is a blank form that has never been saved. The record is
+        /// created by the first save, not by opening the form, so a number is taken out of
+        /// the series only once there is a customer to carry it - abandoning the form
+        /// leaves no gap.
+        /// </summary>
+        public bool IsNew { get; set; }
+
+        /// <summary>
+        /// The document that sent the user here, and the field on it to fill in on the way
+        /// back. Both empty on an ordinary visit from the customer list.
+        /// </summary>
+        public string? ReturnUrl { get; set; }
+
+        public string? ReturnField { get; set; }
     }
 }

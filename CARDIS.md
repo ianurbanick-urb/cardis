@@ -56,8 +56,12 @@ Webová aplikace typu dealer management system (DMS). ASP.NET Core MVC
   `ILogger<T>` přes DI, žádný externí logovací framework.
 
 ## Číselníková pole (našeptávač)
-Pole, za kterým je číselník, se nikdy nedělá jako `<select>`, ale jako
-textový input s našeptáváním z nativního `<datalist>`:
+Pole, za kterým je číselník, se dnes píše jako `<lookup asp-for="..."
+entity="..." />` – jeden tag helper nad `LookupService`, viz **Sdílený
+lookup** níž. Popis v tomhle odstavci je starší `<datalist>` pattern,
+ze kterého lookup vyrostl; drží se ho už jen pár polí mimo `<lookup>`.
+Pole se nikdy nedělá jako `<select>`, ale jako textový input
+s našeptáváním z nativního `<datalist>`:
 ```
 <input asp-for="Location_Code" class="form-control"
        list="locationOptions" autocomplete="off" />
@@ -78,6 +82,87 @@ textový input s našeptáváním z nativního `<datalist>`:
   `TempData["PostError"]`). Zadané „item001“ se uloží jako „ITEM001“.
 - Výjimka: PSČ na kartě zákazníka/dodavatele se nevaliduje, protože
   chybějící PSČ se z napsané hodnoty zakládá (`EnsurePostCodeExistsAsync`).
+
+## Sdílený lookup: sloupce, hledání, zakládání
+`Services/LookupService.cs` je registr všech číselníků a jediný dotaz za
+nimi; `wwwroot/js/lookup.js` je jediné chování nad nimi – našeptávač,
+vyhledávací okno (jedno na stránku, v `_Layout`) a kontrola při odchodu
+z pole. Nic z toho neví, který číselník zrovna obsluhuje: definice
+v `LookupService` říká sloupce, dotaz, kolik se musí napsat a jestli jde
+záznam založit.
+
+- **Sloupce** jsou `LookupColumn(Field, Title)` nad `LookupRow`, která
+  má `Extra`, `Extra2` a `Number`. Zákazník i dodavatel ukazují
+  **Město** (`Extra`, z `Address`) a **IČO** (`Extra2`,
+  `RegistrationNo` – to je pole, které plní i načtení z ARES).
+- **Hledá se podle čísla, názvu, města a IČO.** Číslo a IČO plným
+  prefixem bez `COLLATE`: žádné z nich nenese diakritiku a prefix je
+  jediný tvar tohohle hledání, na který se dá nasadit index. Název
+  a město, kde diakritika žije, se porovnávají pod
+  `Collations.Loose` = **`Slovak_CI_AI`**, tedy `_AI` variantou
+  kolace databáze – `CARDIS_test` je `Slovak_CI_AS`, takže velikost
+  písmen už neřeší, ale „Novak“ by „Nováka“ nenašel. `COLLATE` jde
+  na sloupec, ne na parametr, a jen na ty dva: oba jsou stejně
+  `Contains`, který skenuje tak jako tak. Výsledné SQL:
+  `[c].[Name] COLLATE Slovak_CI_AI LIKE @p ESCAPE N'\'` – escapování
+  zástupných znaků přidává EF samo.
+- **Blokovaný záznam se nenabízí** (`Blocked != 1`), i když se trefíte
+  jeho IČO. Pořadí zůstává „co jste napsali přesně, pak co tím
+  začíná, pak zbytek“.
+
+### Tlačítko „Nový" v okně a návrat na doklad
+Číselník, jehož záznamy se dělají rukou, nese v definici `CreateUrl`,
+`CreateLabel` a `CreatePermission` (zákazník → `/Customers/New`,
+`Customers.Edit`; dodavatel → `/Vendors/New`, `Vendors.Edit`). Je to
+něco jiného než `CreateFromAction`, který založí položku z katalogu
+výrobce bez ptaní – tohle je formulář, který uživatel vyplní, a tedy
+odchod ze stránky a návrat.
+
+- **Jestli to smí, rozhoduje server.** `/Lookup/Search` vrací
+  `allowCreate` podle `CreatePermission` přihlášeného uživatele;
+  bez práva se patička okna vůbec nekreslí a karta sama vrátí 403.
+  Skrytí tlačítka je slušnost.
+- **Popisek nese, co uživatel napsal**, jakmile hledání nic nenašlo:
+  „Nový zákazník: Pneuservis Kolínská“. V tu chvíli je založení jediné,
+  co zbývá, a ten text je to, z čeho vznikne. Do karty jde jako `name`,
+  nebo jako `registrationNo`, jsou-li to samé číslice.
+- **Před odchodem se doklad uloží** (`cardisDocumentAutosave.flush()`).
+  Hlavička, která se uložit nedá, uživatele nechá na místě s hláškou
+  v patičce okna – vrátit se k prázdné hlavičce by bylo horší než
+  nejít nikam.
+- **`returnUrl` a `returnField`** jedou s odkazem a karta je vrací
+  skrytým polem zpátky. Po uložení redirect na `returnUrl` doplněný
+  o `lookupField` a `lookupValue`; `lookup.js` je při načtení stránky
+  vyzvedne, **vymaže z adresy** (`history.replaceState` – je to pokyn
+  k jednomu provedení, reload nesmí vybrat zákazníka podruhé) a dosadí
+  hodnotu přes `Field.accept`, takže vyletí `lookup:selected` a na něm
+  visí všechno ostatní: výchozí hodnoty z partnera, dopočet splatnosti
+  a uložení autosavem. Tlačítko „Zpět na doklad“ se vrací bez uložení.
+- **`returnUrl` se ověřuje** (`Controllers/LookupReturn.cs`,
+  `Url.IsLocalUrl`): jen lokální relativní adresa, jinak by každá karta
+  byla přesměrovávač na cizí web a uživatel by měl plné právo myslet si,
+  že je pořád tady. Ověřuje se **na vstupu i při postu**, a `ModelState`
+  se pro ta dvě pole zahazuje (`ForgetReturnInput`) – tag helper jinak
+  vykreslí hodnotu z requestu místo té, kterou controller schválil, a
+  karta by s sebou nosila adresu, kterou už jednou odmítla.
+
+### Číslo se přiděluje až při uložení
+`Customers/New` i `Vendors/New` jen **vykreslí prázdný formulář**:
+nezapisují nic a netahají číslo z řady. Záznam vzniká prvním uložením
+(`Card` POST, `IsNew`), a teprve tam si řekne o číslo. Dřív `New`
+založilo „New Customer“ a hned přesměrovalo na kartu, takže každé
+otevření a rozmyšlení si – což je přesně to, co se děje při zakládání
+z lookupu – nechalo v číselné řadě díru a v tabulce prázdný záznam.
+U dodavatele platí, že **ručně napsané číslo má přednost**; to je cesta
+pro pobočku, která řadu nastavenou nemá, a karta to řekne, když řada
+pomoct nedokáže.
+
+Obě čísla (`CustomerNo`, `Vendor.No_`) jsou ve view modelech
+**nullable**. Pod `<Nullable>enable</Nullable>` je `string` bez otazníku
+implicitní `[Required]`, což prázdnou novou kartu odmítlo – a protože
+`Customer No.` je readonly a nemá u sebe `asp-validation-for`, hláška
+neměla kde vyjít a karta se jen tiše vrátila. Proto mají obě karty
+`asp-validation-summary="ModelOnly"`.
 
 ## Doklady (Purchase/Sales/Service)
 Všechny doklady (Quote / Order / Invoice / Credit Memo, nákupní i 

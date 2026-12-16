@@ -3,9 +3,9 @@
 @{
     ViewData["Title"] = "Customer Card";
 
-    // The customer card is only ever opened for a customer that exists - New creates the
-    // record and redirects here - so Smazat is always drawn.
-    var isNew = false;
+    // A card opened blank has no record behind it yet, so there is nothing to delete and
+    // no number to show: both arrive with the first save.
+    var isNew = Model.IsNew;
 }
 
 @{
@@ -32,7 +32,9 @@
 }
 
 <div class="document-actions">
-    <h1 class="document-actions-caption">Customer Card @Model.CustomerNo</h1>
+    <h1 class="document-actions-caption">
+        @(isNew ? "Nový zákazník" : $"Customer Card {Model.CustomerNo}")
+    </h1>
 
     <div class="document-actions-buttons">
         @if (!isNew)
@@ -47,10 +49,22 @@
     <div class="alert alert-danger" data-test="post-error">@postError</div>
 }
 
-<form asp-controller="Customers" asp-action="Card" method="post">
+@* data-requires-save="false": this form IS the card. The document's autosave is not on
+   this page at all, but saying so keeps it true if the card is ever shown beside one. *@
+<form asp-controller="Customers" asp-action="Card" method="post" data-requires-save="false">
+
+    @* Anything wrong with the card as a whole rather than with one field - a number the
+       series could not hand out. Without this the card would come back looking fine and
+       the user would press Save again. *@
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"
+         data-test="card-errors"></div>
 
     <input type="hidden" asp-for="CustomerID" />
     <input type="hidden" asp-for="AddressID" />
+    <input type="hidden" asp-for="IsNew" />
+    @* Where the user came from, carried through the post so the save can send them back. *@
+    <input type="hidden" asp-for="ReturnUrl" />
+    <input type="hidden" asp-for="ReturnField" />
 
     <div class="card mb-3">
         <div class="card-header">
@@ -61,7 +75,8 @@
             <div class="row mb-3">
                 <div class="col-md-3">
                     <label class="form-label">Customer No.</label>
-                    <input asp-for="CustomerNo" class="form-control" readonly />
+                    <input asp-for="CustomerNo" class="form-control" readonly
+                           placeholder="@(isNew ? "přidělí se při uložení" : "")" />
                 </div>
 
                 <div class="col-md-9">
@@ -256,13 +271,24 @@
         </div>
     </div>
 
-    <a class="btn btn-secondary"
-       asp-controller="Customers"
-       asp-action="Index">
-        Back to list
-    </a>
+    @if (!string.IsNullOrEmpty(Model.ReturnUrl))
+    {
+        @* Back to the document, and nothing else: no record has been made, so there is
+           nothing to undo. @Model.ReturnUrl was checked for being local on the way in. *@
+        <a class="btn btn-secondary" href="@Model.ReturnUrl" data-test="back-to-document">
+            Zpět na doklad
+        </a>
+    }
+    else
+    {
+        <a class="btn btn-secondary"
+           asp-controller="Customers"
+           asp-action="Index">
+            Back to list
+        </a>
+    }
 
-    <button type="submit" class="btn btn-primary">
+    <button type="submit" class="btn btn-primary" data-test="save-record">
         Save
     </button>
 

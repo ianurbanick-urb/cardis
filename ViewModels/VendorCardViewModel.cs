@@ -7,8 +7,13 @@ namespace CARDIS.ViewModels
         public string? OriginalNo { get; set; }
         public int? AddressID { get; set; }
 
-        [Required]
-        public string No_ { get; set; } = "";
+        /// <summary>
+        /// Nullable, and so not implicitly required: left blank, the series hands one out
+        /// at the first save; typed in, it stands - which is how a vendor is made at a
+        /// branch with no series set up, and the card says so when the series cannot help.
+        /// A non-nullable string here is an implicit [Required] under &lt;Nullable&gt;enable.
+        /// </summary>
+        public string? No_ { get; set; }
 
         public string? Name { get; set; }
         public string? RegisteredName { get; set; }
@@ -35,5 +40,16 @@ namespace CARDIS.ViewModels
         public string? MobilePhoneNo { get; set; }
         public string? Email { get; set; }
         public string? InvoicingEmail { get; set; }
+
+        /// <summary>
+        /// True while the card is a blank form that has never been saved - see the same
+        /// flag on the customer card. The number comes with the first save.
+        /// </summary>
+        public bool IsNew { get; set; }
+
+        /// <summary>The document that sent the user here, and the field to fill in back there.</summary>
+        public string? ReturnUrl { get; set; }
+
+        public string? ReturnField { get; set; }
     }
 }
