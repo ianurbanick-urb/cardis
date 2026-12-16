@@ -32,3 +32,8 @@ Thumbs.db
 # Claude Code: local settings and scratch worktrees
 .claude/settings.local.json
 .claude/worktrees/
+
+# Secrets that must never be committed
+secrets.json
+.env
+.env.*
