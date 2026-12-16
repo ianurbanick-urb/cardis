@@ -1,4 +1,4 @@
-using CARDIS.Authorization;
+﻿using CARDIS.Authorization;
 using CARDIS.Data;
 using CARDIS.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -75,11 +75,28 @@ namespace CARDIS.Controllers
                 return RedirectToAction(nameof(Index));
             }
 
-            // No foreign keys by project convention: a type a rule still names is refused
-            // here rather than by the database.
-            if (await _context.ItemSalesPriceCalcs.AnyAsync(r => r.Purch_Order_Type == code))
+            // No foreign keys by project convention: a type still named anywhere is refused
+            // here rather than by the database. Every place that stamps the code belongs in
+            // this list - it started as the price rules alone, and the documents and the
+            // requirement worksheet grew their own Purch_Order_Type afterwards.
+            var onRules = await _context.ItemSalesPriceCalcs.AnyAsync(r => r.Purch_Order_Type == code);
+
+            var onDocuments =
+                await _context.PurchaseHeaders.AnyAsync(h => h.Purch_Order_Type == code)
+                || await _context.PurchaseLines.AnyAsync(l => l.Purch_Order_Type == code)
+                || await _context.SalesInvoiceHeaders.AnyAsync(h => h.Purch_Order_Type == code)
+                || await _context.PostedPurchaseInvoiceHeaders.AnyAsync(h => h.Purch_Order_Type == code)
+                || await _context.PostedSalesInvoiceHeaders.AnyAsync(h => h.Purch_Order_Type == code);
+
+            var onWorksheets =
+                await _context.RequirementWorksheets.AnyAsync(w => w.Default_Order_Type == code)
+                || await _context.RequirementWorksheetLines.AnyAsync(l => l.Purch_Order_Type == code);
+
+            if (onRules || onDocuments || onWorksheets)
             {
-                TempData["Error"] = $"Typ {code} nelze smazat, je použitý v cenových pravidlech.";
+                TempData["Error"] = $"Typ {code} nelze smazat, je použitý "
+                    + (onDocuments ? "na dokladech" : onWorksheets ? "v sešitu požadavků" : "v cenových pravidlech")
+                    + ".";
             }
             else
             {

@@ -36,6 +36,7 @@ namespace CARDIS.Controllers
         private readonly IDocumentDefaultsService _defaults;
         private readonly IReservationService _reservations;
         private readonly IPurchaseReceiptInvoicingService _receiptInvoicing;
+        private readonly IDeletionGuard _deletionGuard;
 
         public PurchaseHeadersController(
             
@@ -46,7 +47,8 @@ namespace CARDIS.Controllers
             ICurrentUserService currentUser,
             IDocumentDefaultsService defaults,
             IReservationService reservations,
-            IPurchaseReceiptInvoicingService receiptInvoicing)
+            IPurchaseReceiptInvoicingService receiptInvoicing,
+            IDeletionGuard deletionGuard)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
@@ -56,6 +58,7 @@ namespace CARDIS.Controllers
             _defaults = defaults;
             _reservations = reservations;
             _receiptInvoicing = receiptInvoicing;
+            _deletionGuard = deletionGuard;
         }
 
         private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
@@ -290,6 +293,11 @@ namespace CARDIS.Controllers
                 .ToListAsync();
 
             FillLineTypeChoices(vm, vm.Lines.Select(l => l.Type));
+
+            // Why Smazat cannot be pressed, straight from the guard that would refuse the
+            // post anyway - so the button says it instead of the user finding out by trying.
+            ViewBag.DeleteRefusal = (await _deletionGuard.CheckDocumentAsync(
+                DeletionModules.Purchase, header.Document_Type, header.No_)).Message;
 
             return View(vm);
         }
@@ -1690,48 +1698,61 @@ namespace CARDIS.Controllers
         [HasDocumentPermission("Purchase", "Delete")]
         public async Task<IActionResult> DeleteLine(string documentType, string no, int lineNo)
         {
-            var header = await _context.PurchaseHeaders
-                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.No_ == no);
+            // Every rule about what may go - a converted document, a line already received or
+            // invoiced, a line a sales order is waiting for - is the guard's, and it checks
+            // them again inside the transaction that deletes.
+            var outcome = await _deletionGuard.DeleteLineAsync(
+                DeletionModules.Purchase, documentType, no, lineNo);
 
-            if (header?.Status == "Converted")
+            if (!outcome.Success)
             {
-                TempData["PostError"] = "Order byl již zkonvertován na Invoice a nelze dále upravovat.";
-                return RedirectToAction("Card", new { documentType, no });
-            }
+                TempData["PostError"] = outcome.Message;
 
-            var line = await _context.PurchaseLines.FirstOrDefaultAsync(pl =>
-                pl.Document_Type == documentType && pl.Document_No == no && pl.Line_No == lineNo);
-
-            // Deleting a line that has already been received would strand the receipt archive
-            // and the stock it created.
-            if (line != null && (line.Quantity_Received ?? 0m) > 0m)
-            {
-                TempData["PostError"] =
-                    $"Řádek {lineNo} už byl přijat ({line.Quantity_Received}) a nelze ho smazat.";
-                return RedirectToAction("Card", new { documentType, no });
-            }
-
-            // A sales order may be waiting for exactly these goods. Deleting the line would
-            // leave that promise pointing at nothing, so the refusal names who is waiting.
-            if (line != null)
-            {
-                var refusal = await _reservations.CheckPurchaseLineChangeAsync(no, lineNo, newQuantity: null);
-
-                if (refusal != null)
+                // The document itself is gone - somebody deleted the whole thing while this
+                // line was being looked at. The card would answer 404; the list can speak.
+                if (outcome.TargetMissing)
                 {
-                    TempData["PostError"] = refusal;
-                    return RedirectToAction("Card", new { documentType, no });
+                    return RedirectToAction("Index", new { documentType });
                 }
+
+                return RedirectToAction("Card", new { documentType, no });
             }
 
-            if (line != null)
-            {
-                _context.PurchaseLines.Remove(line);
-                await _context.SaveChangesAsync();
-                await RecalculateHeaderTotalsAsync(documentType, no);
-            }
+            await RecalculateHeaderTotalsAsync(documentType, no);
 
             return RedirectToAction("Card", new { documentType, no });
+        }
+
+        /// <summary>
+        /// Throws the whole document away, lines and all. Only a draft nothing has happened to
+        /// yet: the guard refuses one that has been received, invoiced, or whose goods some
+        /// sales order is waiting for.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Purchase", "Delete")]
+        public async Task<IActionResult> Delete(string documentType, string no)
+        {
+            var outcome = await _deletionGuard.DeleteDocumentAsync(
+                DeletionModules.Purchase, documentType, no);
+
+            if (!outcome.Success)
+            {
+                TempData["PostError"] = outcome.Message;
+
+                // Somebody deleted it first. Sending the user back to the card would answer
+                // 404 and the message would be lost with it, so the list says what happened.
+                if (outcome.TargetMissing)
+                {
+                    return RedirectToAction("Index", new { documentType });
+                }
+
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            TempData["PostSuccess"] = outcome.Message;
+
+            return RedirectToAction("Index", new { documentType });
         }
 
         // Each of these header fields is a type-ahead over a lookup table, so the posted

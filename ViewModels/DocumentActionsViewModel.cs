@@ -1,4 +1,4 @@
-namespace CARDIS.ViewModels
+﻿namespace CARDIS.ViewModels
 {
     /// <summary>
     /// The bar above a document card: the document's caption on the left, the save status and
@@ -50,5 +50,22 @@ namespace CARDIS.ViewModels
         /// allowed to press only leads to the 403 page. Empty means everyone sees it.
         /// </summary>
         public string? RequiredPermission { get; set; }
+
+        /// <summary>
+        /// The action must not wait for the autosave at all. Deleting is the case: saving a
+        /// header that is about to be thrown away is pointless, and a header that will not
+        /// save would otherwise keep the user from deleting the document that holds it.
+        /// </summary>
+        public bool SkipSave { get; set; }
+
+        /// <summary>
+        /// Why the action cannot be taken right now. Non-null draws the button dead with this
+        /// as its tooltip, instead of letting the user press it to be told no - the reason
+        /// comes from the same service the server checks with.
+        /// </summary>
+        public string? DisabledReason { get; set; }
+
+        /// <summary>A data-test hook, so a check can find this button by name.</summary>
+        public string? TestId { get; set; }
     }
 }

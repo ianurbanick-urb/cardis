@@ -32,6 +32,12 @@ namespace CARDIS.ViewModels
         public string? SalespersonCode { get; set; }
         public string? LanguageCode { get; set; }
 
+        /// <summary>
+        /// Retiring a customer instead of deleting one. On the card because the deletion
+        /// guard offers it as the substitute when the customer is used somewhere.
+        /// </summary>
+        public bool Blocked { get; set; }
+
         public string? AddressLine1 { get; set; }
         public string? AddressLine2 { get; set; }
         public string? PostCodeCode { get; set; }

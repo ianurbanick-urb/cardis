@@ -551,7 +551,15 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
 - Tlačítka dokladu jsou nahoře v jedné liště (sdílený partial 
   `Views/Shared/_DocumentActions.cshtml`, model 
   `DocumentActionsViewModel`): vlevo název a číslo dokladu, vpravo 
-  stav ukládání a akce. Pod formulářem už tlačítka nejsou. 
+  stav ukládání a akce. Lištu zatím používá jen prodejní karta; 
+  nákupní a servisní mají vlastní hlavičku `document-actions` a 
+  zbytek tlačítek pod formulářem. 
+- Jedno tlačítko kreslí `Views/Shared/_CardAction.cshtml` (model 
+  `DocumentActionViewModel`) – odkaz, POST formulář, nebo totéž 
+  tlačítko vypnuté s důvodem v tooltipu (`DisabledReason`). Používá 
+  ho i lišta dokladu i karty kartoték, takže Smazat vypadá a chová se 
+  všude stejně. `SkipSave = true` vyřadí akci z čekání na autosave 
+  (maže se doklad, nemá smysl ho předtím ukládat). 
 - Hlavička se ukládá sama. Formulář karty se označí tag helperem 
   `document-header="SaveHeader"` (+ `editable`, viz 
   `TagHelpers/DocumentHeaderFormTagHelper.cs`), který vyrenderuje 
@@ -574,7 +582,11 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   řádku odešel dřív a hlavička se nikdy nedostala do DB – karta se 
   pak vrátila z DB bez toho, co uživatel nahoře napsal. Vyřadit 
   formulář jde `data-requires-save="false"`. Dotaz na potvrzení 
-  patří do `data-confirm`, ne do inline `onsubmit`. 
+  patří do `data-confirm`, ne do inline `onsubmit`. Na stránkách bez 
+  autosave se na `data-confirm` ptá delegovaný listener ve 
+  `wwwroot/js/site.js`; ptá se jen tehdy, když událost ještě nikdo 
+  nezrušil, takže na dokladové kartě (kde se ptá autosave) ani u 
+  formuláře s vlastním `onsubmit` nepadne dotaz dvakrát. 
 - Needitovatelný doklad (Status `Converted`) nedostane URL pro 
   autosave, takže se nespustí; `SaveHeader` ho navíc odmítne s 409. 
 - **Hlavička se vždy čte z DB a zapisují se jen pole, která post 
@@ -596,6 +608,96 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   `document-header="SaveHeader"` a controller poděď z 
   `DocumentCardController`. Napojené jsou nákupní, prodejní 
   i servisní karta. 
+
+## Mazání (karty, doklady, řádky)
+- Cizí klíče v databázi nejsou, takže integritu při mazání hlídá 
+  kód, a hlídá ji **jedno místo**: `Services/DeletionGuard.cs` 
+  (`IDeletionGuard`). Karta se ho ptá, než nakreslí tlačítko, akce 
+  se ho ptá znovu uvnitř transakce, která maže – ruční POST tedy jde 
+  stejnou kontrolou jako tlačítko. 
+- Kartotéky: v registru má každý typ záznamu seznam míst, kde se může 
+  používat (tabulka, sloupec, co z použití vypsat, případně filtr na 
+  `Type`). Jeden dotaz vrátí počet i první tři příklady, takže se 
+  nemohou rozejít: „Použito na prodejních dokladech (3): SO00012, 
+  SO00015, SO00018 +1 další.“ Když karta nese `Blocked`, hláška 
+  nabídne zablokování místo mazání (zákazník, dodavatel, zboží, 
+  vozidlo; značka `Blocked` nemá). 
+- Vlastní podřízené záznamy jdou s kartou: zákazníkovi a dodavateli 
+  jeho `Address_link` a adresa, ale **jen pokud na ni nic jiného 
+  neukazuje** (druhá karta, zbylý link, `Sell_to/Bill_to_Address_ID` 
+  na dokladu) – sdílená adresa zůstane a log to poznamená. U zboží se 
+  maže jen karta `Item`; `Item_Master` a jeho ceny zůstávají. 
+- Doklady: smaže se jen rozpracovaný doklad, na jehož řádcích není 
+  vydané, přijaté ani vyfakturované množství a na kterém nestojí 
+  otevřená rezervace – ani vlastní (prodejní objednávka něco slíbila), 
+  ani cizí (na nákupní řádek se rezervoval prodejní řádek; hláška pak 
+  jmenuje prodejní doklad a řádek). Zkonvertovaný doklad 
+  (`Status = Converted`) se nemaže. Řádek dokladu má tytéž podmínky na 
+  úrovni řádku; po smazání řádku controller přepočte součty hlavičky. 
+- Rozpracovanou nákupní fakturu s řádky navázanými na příjemky smazat 
+  **jde** – množství se tím vrátí mezi dostupné k fakturaci, protože 
+  dostupné množství se počítá z rozpracovaných faktur, ne z příznaku. 
+  Totéž platí pro prodejní fakturu s řádky z výdejek. 
+- Pravidla jsou společná: `CheckDocumentCoreAsync` / 
+  `CheckLineCoreAsync` rozhodují nad `DocumentFacts`, které si tři 
+  malé loadery přečtou z prodejní, nákupní a servisní tabulky. Rule 
+  přidané pro jeden typ dokladu tedy nemůže chybět u jiného. 
+  Servisní řádek nenese vydané ani vyfakturované množství (servis 
+  účtuje vcelku), takže jsou tam vždy nuly. 
+- Zámky: cílový řádek (karta nebo hlavička) se čte 
+  `WITH (UPDLOCK, ROWLOCK)` a bere se **jako poslední** – nic za ním 
+  nečeká. Pořadí zbytku je stejné jako v `ReservationPosting` (vrstvy, 
+  nákupní řádky, prodejní řádky, řádky sešitu). Kontrola použití běží 
+  při mazání `WITH (HOLDLOCK)`, takže je součástí transakce, a ne 
+  odhadem těsně před ní; při vykreslování karty je bez hintu, aby 
+  prohlížení nic nezamykalo. Deadlock (1205) celou transakci zopakuje 
+  (`ReservationPosting.RetryOnDeadlockAsync`, max 3×). 
+- Audit: `Deletion_Log` (`Id`, `Entity_Type`, `Entity_Key`, 
+  `Description`, `Deleted_By`, `Deleted_Date`) dostane řádek ve stejné 
+  transakci jako samotné smazání. Řádky smazané spolu s dokladem jsou 
+  **jeden** záznam za doklad s jejich počtem v popisu. 
+- Tlačítko Smazat je nahoře vpravo, `btn-outline-danger`, odlišené od 
+  Účtovat; u řádku je to ikona koše. Všechno jde POSTem s CSRF 
+  tokenem a `data-confirm` dialogem, který jmenuje záznam i následek. 
+  Po smazání dokladu nebo karty jde přesměrování na seznam s hláškou. 
+- Číselná řada se smazáním rozpracovaného dokladu **nevrací** – 
+  v číslování vznikne mezera a tak to zůstane. 
+- Oprávnění jde po vzoru `Oblast.Doklad.Akce`: dokladové 
+  `Sales/Purchase/Service.<Typ>.Delete` (skript 016, doplněno 
+  `Service.Quote.Delete` a `Service.Order.Delete`, které chyběly, 
+  takže smazání řádku servisní nabídky a zakázky dosud nešlo vůbec) 
+  a kartotéční `Customers.Delete`, `Vendors.Delete`, 
+  `Master.Item.Delete`, `Vehicles.Delete` (skript 031). Značka jede 
+  na `Setup.Vehicles.Edit` jako zbytek její karty. 
+- Číselníky v Setupu si mazání řeší samy ve svém controlleru, ne přes 
+  `IDeletionGuard`: jejich mřížky existovaly dřív a `Item_Group` je 
+  navíc klíčovaný značkou a kódem, což jednoklíčový registr neumí. 
+  Každý kontroluje použití (`Unit_of_Measure`, `Purch_Order_Type`, 
+  `Item_Price_Category`, `Item_Sales_Price_Group`, `Item_Group`, 
+  `Number_Series`, `Requirement_Worksheet`); řádky pravidel 
+  (`Item_Sales_Price_Calc`, `Item_File_Price_Calc`, 
+  `Number_Series_Line`, `Master_Value_Convert`, `Item_Master_Price`) 
+  jsou listy, na které nic neukazuje, a kontrolu nepotřebují. 
+- Vlastní kontrola má cenu jen tak dlouho, dokud o ní ví ten, kdo 
+  přidá nový sloupec. Ověřování nad `ZAKAZ` ukázalo, že 
+  `Purch_Order_Type` kontroloval jen cenová pravidla, a kód použitý 
+  na čtyřech objednávkách a ve třech sešitech smazal bez hlásky; 
+  `Unit_of_Measure` neznal řádky dokladů, `Item_Price_Category` 
+  pravidla a `Item_Group` katalog výrobce. Doplněno podle 
+  `INFORMATION_SCHEMA` — při novém sloupci s kódem číselníku patří 
+  tabulka do příslušné kontroly, jinak se díra otevře znovu. 
+- Hláška o použití jmenuje nejvýš čtyři místa (`PlacesShown`) a z 
+  každého nejvýš tři záznamy (`SamplesShown`); zbytek shrne věta 
+  „Použito i na dalších N místech." Vzorky i počty jsou `DISTINCT` 
+  přes zobrazovaný sloupec, takže doklad, který zboží nese na pěti 
+  řádcích, se počítá jednou. 
+- Nadpis odmítnutí je ve čtvrtém pádě (`Caption`: „Zákazníka", 
+  „Zboží"), hláška o smazání v prvním a ve správném rodě 
+  (`Deleted`: „Zákazník {0} byl smazán.", „Zboží {0} bylo 
+  smazáno."). Jeden řetězec na obojí nestačí. 
+- Zaúčtované doklady se nemažou nikdy: `Posted_*`, příjemky 
+  (`Purchase_Receipt_*`) ani výdejky (`Sales_Shipment_*`) tlačítko 
+  nemají a jejich controllery žádnou mazací akci neznají. 
 
 ## Výchozí hodnoty z partnera (hlavička)
 `IDocumentDefaultsService` je jediné místo, které ví, co si doklad

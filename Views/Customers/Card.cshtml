@@ -2,9 +2,50 @@
 
 @{
     ViewData["Title"] = "Customer Card";
+
+    // The customer card is only ever opened for a customer that exists - New creates the
+    // record and redirects here - so Smazat is always drawn.
+    var isNew = false;
 }
 
-<h1>Customer Card</h1>
+@{
+    // Smazat sits apart from everything that saves or posts: destructive, outlined, top
+    // right. Drawn even when it cannot be used, with the deletion guard's reason in its
+    // tooltip, so the user reads why instead of pressing to find out - and the server asks
+    // the same guard again when the post arrives.
+    var deleteAction = new CARDIS.ViewModels.DocumentActionViewModel
+    {
+        Text = "Smazat",
+        Style = "btn-outline-danger",
+        Controller = "Customers",
+        Action = "Delete",
+        RequiredPermission = CARDIS.Models.Permissions.CustomersDelete,
+        DisabledReason = ViewBag.DeleteRefusal as string,
+        SkipSave = true,
+        TestId = "delete-record",
+        Confirm = $"Smazat zákazníka {Model.CustomerNo} ({Model.Name})? Karta i adresa, která patří jen jí, budou nenávratně smazány.",
+        FormValues = new Dictionary<string, string?>
+        {
+            ["customerNo"] = Model.CustomerNo
+        }
+    };
+}
+
+<div class="document-actions">
+    <h1 class="document-actions-caption">Customer Card @Model.CustomerNo</h1>
+
+    <div class="document-actions-buttons">
+        @if (!isNew)
+        {
+            <partial name="_CardAction" model="deleteAction" />
+        }
+    </div>
+</div>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger" data-test="post-error">@postError</div>
+}
 
 <form asp-controller="Customers" asp-action="Card" method="post">
 
@@ -76,6 +117,13 @@
                     <label class="form-label">Language</label>
                     <lookup asp-for="LanguageCode" entity="Language" />
                     <span asp-validation-for="LanguageCode" class="text-danger"></span>
+                </div>
+
+                <div class="col-md-4 d-flex align-items-end">
+                    <div class="form-check mb-2">
+                        <input asp-for="Blocked" class="form-check-input" />
+                        <label class="form-check-label" asp-for="Blocked">Blocked</label>
+                    </div>
                 </div>
             </div>
         </div>

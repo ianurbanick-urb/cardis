@@ -5,7 +5,44 @@
     var isNew = string.IsNullOrEmpty(Model.OriginalNo);
 }
 
-<h1>Vendor Card</h1>
+@{
+    // Smazat sits apart from everything that saves or posts: destructive, outlined, top
+    // right. Drawn even when it cannot be used, with the deletion guard's reason in its
+    // tooltip, so the user reads why instead of pressing to find out - and the server asks
+    // the same guard again when the post arrives.
+    var deleteAction = new CARDIS.ViewModels.DocumentActionViewModel
+    {
+        Text = "Smazat",
+        Style = "btn-outline-danger",
+        Controller = "Vendors",
+        Action = "Delete",
+        RequiredPermission = CARDIS.Models.Permissions.VendorsDelete,
+        DisabledReason = ViewBag.DeleteRefusal as string,
+        SkipSave = true,
+        TestId = "delete-record",
+        Confirm = $"Smazat dodavatele {Model.No_} ({Model.Name})? Karta i adresa, která patří jen jemu, budou nenávratně smazány.",
+        FormValues = new Dictionary<string, string?>
+        {
+            ["id"] = Model.No_
+        }
+    };
+}
+
+<div class="document-actions">
+    <h1 class="document-actions-caption">Vendor Card @Model.No_</h1>
+
+    <div class="document-actions-buttons">
+        @if (!isNew)
+        {
+            <partial name="_CardAction" model="deleteAction" />
+        }
+    </div>
+</div>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger" data-test="post-error">@postError</div>
+}
 
 <form asp-controller="Vendors" asp-action="Card" method="post">
 

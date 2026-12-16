@@ -94,6 +94,7 @@ namespace CARDIS.Data
         public DbSet<ReservationEntry> ReservationEntries { get; set; }
         public DbSet<RequirementWorksheet> RequirementWorksheets { get; set; }
         public DbSet<RequirementWorksheetLine> RequirementWorksheetLines { get; set; }
+        public DbSet<DeletionLogEntry> DeletionLog { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

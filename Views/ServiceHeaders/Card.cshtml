@@ -24,7 +24,36 @@
     var isEditable = Model.Status != "Converted";
 }
 
-<h1>@documentCaption @Model.Document_No</h1>
+@{
+    // Smazat sits apart from Účtovat: destructive, outlined, top right. Drawn even when it
+    // cannot be used, with the deletion guard's reason in its tooltip, so the user reads why
+    // instead of pressing to find out - and the server asks the same guard again.
+    var deleteAction = new CARDIS.ViewModels.DocumentActionViewModel
+    {
+        Text = "Smazat",
+        Style = "btn-outline-danger",
+        Controller = "ServiceHeaders",
+        Action = "Delete",
+        RequiredPermission = Permissions.Document("Service", Model.Document_Type, "Delete"),
+        DisabledReason = ViewBag.DeleteRefusal as string,
+        SkipSave = true,
+        TestId = "delete-document",
+        Confirm = $"Smazat doklad {Model.Document_No}? Doklad i všechny jeho řádky budou nenávratně smazány a jeho číslo se znovu nepoužije.",
+        FormValues = new Dictionary<string, string?>
+        {
+            ["documentType"] = Model.Document_Type,
+            ["no"] = Model.Document_No
+        }
+    };
+}
+
+<div class="document-actions">
+    <h1 class="document-actions-caption">@documentCaption @Model.Document_No</h1>
+
+    <div class="document-actions-buttons">
+        <partial name="_CardAction" model="deleteAction" />
+    </div>
+</div>
 
 @if (TempData["PostError"] is string postError)
 {
@@ -347,11 +376,18 @@
                         <td>
                             @if (Model.Status != "Converted")
                             {
-                                <form asp-controller="ServiceHeaders" asp-action="DeleteLine" method="post">
+                                @* A bin, asked about once: the dialog names the line, and the
+                                   server asks the deletion guard whether it may go at all. *@
+                                <form asp-controller="ServiceHeaders" asp-action="DeleteLine" method="post"
+                                      data-confirm="Smazat řádek @line.Line_No (@line.Type @line.No_)?">
                                     <input type="hidden" name="documentType" value="@Model.Document_Type" />
                                     <input type="hidden" name="no" value="@Model.Document_No" />
                                     <input type="hidden" name="lineNo" value="@line.Line_No" />
-                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                    <button type="submit" class="btn btn-sm btn-outline-danger"
+                                            title="Smazat řádek" aria-label="Smazat řádek"
+                                            data-test="delete-line">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
                                 </form>
                             }
                         </td>

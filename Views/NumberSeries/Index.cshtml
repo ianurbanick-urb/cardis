@@ -1,7 +1,12 @@
-@model IEnumerable<CARDIS.Models.NumberSeries>
+﻿@model IEnumerable<CARDIS.Models.NumberSeries>
 
 @{
     ViewData["Title"] = "No. Series";
+}
+
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger">@error</div>
 }
 
 <h1>No. Series</h1>

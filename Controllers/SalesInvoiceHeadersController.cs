@@ -39,6 +39,7 @@ namespace CARDIS.Controllers
         private readonly IReservationService _reservations;
         private readonly IReservationChainService _chains;
         private readonly IReservationCoverageService _coverage;
+        private readonly IDeletionGuard _deletionGuard;
 
         /// <summary>
         /// Cancelling is not one of the service's modes - it is the opposite of reserving -
@@ -53,7 +54,8 @@ namespace CARDIS.Controllers
             CardisDbContext context, NumberSeriesService numberSeriesService, SalesInvoicePostingService postingService,
             SalesShipmentPostingService shipmentPostingService, ICurrentUserService currentUser,
             IDocumentDefaultsService defaults, IReservationService reservations,
-            IReservationChainService chains, IReservationCoverageService coverage)
+            IReservationChainService chains, IReservationCoverageService coverage,
+            IDeletionGuard deletionGuard)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
@@ -64,6 +66,7 @@ namespace CARDIS.Controllers
             _reservations = reservations;
             _chains = chains;
             _coverage = coverage;
+            _deletionGuard = deletionGuard;
         }
 
         private static string? GetNoSeriesRegisterFor(string documentType) => documentType switch
@@ -325,6 +328,11 @@ namespace CARDIS.Controllers
                 ViewBag.ReservationSummary = System.Text.Json.JsonSerializer
                     .Deserialize<ReservationActionSummary>(summaryJson);
             }
+
+            // Why Smazat cannot be pressed, straight from the guard that would refuse the
+            // post anyway - so the button says it instead of the user finding out by trying.
+            ViewBag.DeleteRefusal = (await _deletionGuard.CheckDocumentAsync(
+                DeletionModules.Sales, header.Document_Type, header.Document_No)).Message;
 
             return View(vm);
         }
@@ -855,43 +863,69 @@ namespace CARDIS.Controllers
         [HasDocumentPermission("Sales", "Delete")]
         public async Task<IActionResult> DeleteLine(string documentType, string no, int lineNo)
         {
-            var header = await _context.SalesInvoiceHeaders
-                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
+            // Every rule about what may go - a converted document, a line that has already
+            // shipped or been invoiced, a line somebody is counting on - is the guard's, and
+            // it checks them again inside the transaction that deletes.
+            var outcome = await _deletionGuard.DeleteLineAsync(
+                DeletionModules.Sales, documentType, no, lineNo);
 
-            if (header?.Status == "Converted")
+            if (!outcome.Success)
             {
-                TempData["PostError"] = "Order byl již zkonvertován na Invoice a nelze dále upravovat.";
-                return RedirectToAction("Card", new { documentType, no });
-            }
+                TempData["PostError"] = outcome.Message;
 
-            // Somebody is counting on this line. Dropping it would leave reservation entries
-            // pointing at a line that is not there, so the user cancels the reservation first
-            // and then decides again.
-            var refusal = await _reservations.CheckLineChangeAsync(
-                ReservationSourceType.SalesLine, no, lineNo, newQuantity: null);
-
-            if (refusal != null)
-            {
                 // The refusal states the fact; on its own it leaves the user stuck, because
                 // nothing on the card says where a reservation is cancelled. The line number
                 // travels with it so the card can offer the window itself.
-                TempData["PostError"] = refusal;
-                TempData["ReservationRefusalLine"] = lineNo;
+                if (outcome.ReservationLineNo is int reservedLine)
+                {
+                    TempData["ReservationRefusalLine"] = reservedLine;
+                }
+
+                // The document itself is gone - somebody deleted the whole thing while this
+                // line was being looked at. The card would answer 404; the list can speak.
+                if (outcome.TargetMissing)
+                {
+                    return RedirectToAction("Index", new { documentType });
+                }
 
                 return RedirectToAction("Card", new { documentType, no });
             }
 
-            var line = await _context.SalesInvoiceLines.FirstOrDefaultAsync(l =>
-                l.Document_Type == documentType && l.Document_No == no && l.Line_No == lineNo);
-
-            if (line != null)
-            {
-                _context.SalesInvoiceLines.Remove(line);
-                await _context.SaveChangesAsync();
-                await RecalculateHeaderTotalsAsync(documentType, no);
-            }
+            await RecalculateHeaderTotalsAsync(documentType, no);
 
             return RedirectToAction("Card", new { documentType, no });
+        }
+
+        /// <summary>
+        /// Throws the whole document away, lines and all. Only a draft nothing has happened to
+        /// yet: the guard refuses one that has shipped, been received, been invoiced or has a
+        /// promise standing on it.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Sales", "Delete")]
+        public async Task<IActionResult> Delete(string documentType, string no)
+        {
+            var outcome = await _deletionGuard.DeleteDocumentAsync(
+                DeletionModules.Sales, documentType, no);
+
+            if (!outcome.Success)
+            {
+                TempData["PostError"] = outcome.Message;
+
+                // Somebody deleted it first. Sending the user back to the card would answer
+                // 404 and the message would be lost with it, so the list says what happened.
+                if (outcome.TargetMissing)
+                {
+                    return RedirectToAction("Index", new { documentType });
+                }
+
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            TempData["PostSuccess"] = outcome.Message;
+
+            return RedirectToAction("Index", new { documentType });
         }
 
         // Each of these header fields is a type-ahead over a lookup table, so the posted

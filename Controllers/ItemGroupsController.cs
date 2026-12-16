@@ -1,4 +1,4 @@
-using CARDIS.Authorization;
+﻿using CARDIS.Authorization;
 using CARDIS.Data;
 using CARDIS.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -101,7 +101,9 @@ namespace CARDIS.Controllers
                 || await _context.ItemSalesPriceCalcs
                     .AnyAsync(r => r.Make_Code == make && r.Item_Group == code)
                 || await _context.Items
-                    .AnyAsync(i => i.Make_Code == make && i.Item_Group == code);
+                    .AnyAsync(i => i.Make_Code == make && i.Item_Group == code)
+                || await _context.ItemMasters
+                    .AnyAsync(m => m.Make_Code == make && m.Item_Group == code);
 
             if (inUse)
             {

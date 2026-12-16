@@ -1,4 +1,4 @@
-@using CARDIS.Controllers
+﻿@using CARDIS.Controllers
 @using CARDIS.Models
 @model CARDIS.ViewModels.RequirementWorksheetViewModel
 
@@ -276,10 +276,13 @@
                     <td class="text-nowrap">
                         <button type="submit" form="@formId" class="btn btn-sm btn-primary">Uložit</button>
 
-                        <form asp-action="DeleteLine" method="post" class="d-inline">
+                        @* Asks once, through the listener in site.js, like every other delete. *@
+                        <form asp-action="DeleteLine" method="post" class="d-inline"
+                              data-confirm="Smazat řádek @line.Line_No (@line.Item_No)?">
                             <input type="hidden" name="code" value="@Model.Worksheet_Code" />
                             <input type="hidden" name="lineNo" value="@line.Line_No" />
-                            <button type="submit" class="btn btn-sm btn-outline-danger">Smazat</button>
+                            <button type="submit" class="btn btn-sm btn-outline-danger"
+                                    title="Smazat řádek" aria-label="Smazat řádek"><i class="bi bi-trash"></i></button>
                         </form>
                     </td>
                 }

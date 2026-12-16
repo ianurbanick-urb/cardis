@@ -1,0 +1,48 @@
+@using CARDIS.Services
+@model CARDIS.ViewModels.DocumentActionViewModel
+@inject ICurrentUserService CurrentUser
+
+@*
+    One button of a card's action bar - a link, a POST, or the same button drawn dead with
+    the reason in its tooltip. Used by _DocumentActions for a document card and directly by
+    the master cards, so Smazat looks and behaves the same everywhere.
+
+    A button whose RequiredPermission the user does not hold is not drawn at all; the server
+    checks the same right again, this only keeps the bar honest about what can be done.
+
+    data-confirm is asked once: on a document card by document-autosave.js before it flushes
+    the header, anywhere else by the handler in site.js.
+*@
+
+@{
+    var allowed = string.IsNullOrWhiteSpace(Model.RequiredPermission)
+        || CurrentUser.HasPermission(Model.RequiredPermission);
+
+    var requiresSave = Model.SkipSave ? "false" : Model.WaitsForSave ? "true" : null;
+}
+
+@if (allowed)
+{
+    @if (Model.DisabledReason != null)
+    {
+        <button type="button" class="btn @Model.Style" disabled
+                title="@Model.DisabledReason" data-test="@Model.TestId">@Model.Text</button>
+    }
+    else if (!string.IsNullOrEmpty(Model.Url))
+    {
+        <a class="btn @Model.Style" href="@Model.Url" data-test="@Model.TestId">@Model.Text</a>
+    }
+    else
+    {
+        <form asp-controller="@Model.Controller" asp-action="@Model.Action" method="post"
+              class="d-inline"
+              data-requires-save="@requiresSave"
+              data-confirm="@Model.Confirm">
+            @foreach (var value in Model.FormValues)
+            {
+                <input type="hidden" name="@value.Key" value="@value.Value" />
+            }
+            <button type="submit" class="btn @Model.Style" data-test="@Model.TestId">@Model.Text</button>
+        </form>
+    }
+}

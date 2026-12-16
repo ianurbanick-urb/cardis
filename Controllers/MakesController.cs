@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using CARDIS.Models;
+using CARDIS.Services;
 using CARDIS.ViewModels;
 
 namespace CARDIS.Controllers
@@ -12,10 +13,12 @@ namespace CARDIS.Controllers
     public class MakesController : Controller
     {
         private readonly CardisDbContext _context;
+        private readonly IDeletionGuard _deletionGuard;
 
-        public MakesController(CardisDbContext context)
+        public MakesController(CardisDbContext context, IDeletionGuard deletionGuard)
         {
             _context = context;
+            _deletionGuard = deletionGuard;
         }
 
         public async Task<IActionResult> Index()
@@ -53,7 +56,42 @@ namespace CARDIS.Controllers
                 Serv_Contract = make.Serv_Contract
             };
 
+            // Why Smazat cannot be pressed, from the same guard that would refuse the post.
+            ViewBag.DeleteRefusal = (await _deletionGuard.CheckRecordAsync(
+                DeletionEntities.Make, make.Code)).Message;
+
             return View(vm);
+        }
+
+        /// <summary>
+        /// Takes the make out. Everything hangs off a make - items, the catalogue, models,
+        /// vehicles, price rules - so this succeeds only for one nobody ever used. There is no
+        /// Blocked flag on a make, so there is nothing to offer instead.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.SetupVehiclesEdit)]
+        public async Task<IActionResult> Delete(string id)
+        {
+            var outcome = await _deletionGuard.DeleteRecordAsync(DeletionEntities.Make, id);
+
+            if (!outcome.Success)
+            {
+                TempData["PostError"] = outcome.Message;
+
+                // Somebody deleted it first. Sending the user back to the card would answer
+                // 404 and the message would be lost with it, so the list says what happened.
+                if (outcome.TargetMissing)
+                {
+                    return RedirectToAction("Index");
+                }
+
+                return RedirectToAction(nameof(Card), new { id });
+            }
+
+            TempData["PostSuccess"] = outcome.Message;
+
+            return RedirectToAction(nameof(Index));
         }
 
         [HttpPost]

@@ -5,7 +5,44 @@
     var isNew = string.IsNullOrEmpty(Model.OriginalVIN);
 }
 
-<h1>Vehicle Card</h1>
+@{
+    // Smazat sits apart from everything that saves or posts: destructive, outlined, top
+    // right. Drawn even when it cannot be used, with the deletion guard's reason in its
+    // tooltip, so the user reads why instead of pressing to find out - and the server asks
+    // the same guard again when the post arrives.
+    var deleteAction = new CARDIS.ViewModels.DocumentActionViewModel
+    {
+        Text = "Smazat",
+        Style = "btn-outline-danger",
+        Controller = "Vehicles",
+        Action = "Delete",
+        RequiredPermission = CARDIS.Models.Permissions.VehiclesDelete,
+        DisabledReason = ViewBag.DeleteRefusal as string,
+        SkipSave = true,
+        TestId = "delete-record",
+        Confirm = $"Smazat vozidlo {Model.VIN}? Karta vozidla bude nenávratně smazána.",
+        FormValues = new Dictionary<string, string?>
+        {
+            ["id"] = Model.VIN
+        }
+    };
+}
+
+<div class="document-actions">
+    <h1 class="document-actions-caption">Vehicle Card @Model.VIN</h1>
+
+    <div class="document-actions-buttons">
+        @if (!isNew)
+        {
+            <partial name="_CardAction" model="deleteAction" />
+        }
+    </div>
+</div>
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger" data-test="post-error">@postError</div>
+}
 
 <form asp-controller="Vehicles" asp-action="Card" method="post">
 

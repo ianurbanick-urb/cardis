@@ -14,13 +14,16 @@ namespace CARDIS.Controllers
     {
         private readonly CardisDbContext _context;
         private readonly ICurrentUserService _currentUser;
+        private readonly IDeletionGuard _deletionGuard;
 
         public VehiclesController(
             CardisDbContext context,
-            ICurrentUserService currentUser)
+            ICurrentUserService currentUser,
+            IDeletionGuard deletionGuard)
         {
             _context = context;
             _currentUser = currentUser;
+            _deletionGuard = deletionGuard;
         }
 
         public async Task<IActionResult> Index()
@@ -75,7 +78,41 @@ namespace CARDIS.Controllers
                 Initial_Registration = vehicle.Initial_Registration
             };
 
+            // Why Smazat cannot be pressed, from the same guard that would refuse the post.
+            ViewBag.DeleteRefusal = (await _deletionGuard.CheckRecordAsync(
+                DeletionEntities.Vehicle, vehicle.VIN)).Message;
+
             return View(vm);
+        }
+
+        /// <summary>
+        /// Takes the vehicle card out. A car that has been serviced, bought or sold stays:
+        /// the refusal names the documents and offers the Blocked flag instead.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.VehiclesDelete)]
+        public async Task<IActionResult> Delete(string id)
+        {
+            var outcome = await _deletionGuard.DeleteRecordAsync(DeletionEntities.Vehicle, id);
+
+            if (!outcome.Success)
+            {
+                TempData["PostError"] = outcome.Message;
+
+                // Somebody deleted it first. Sending the user back to the card would answer
+                // 404 and the message would be lost with it, so the list says what happened.
+                if (outcome.TargetMissing)
+                {
+                    return RedirectToAction("Index");
+                }
+
+                return RedirectToAction(nameof(Card), new { id });
+            }
+
+            TempData["PostSuccess"] = outcome.Message;
+
+            return RedirectToAction(nameof(Index));
         }
 
         [HttpGet]

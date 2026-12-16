@@ -1,4 +1,4 @@
-using CARDIS.Authorization;
+﻿using CARDIS.Authorization;
 using CARDIS.Data;
 using CARDIS.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -77,11 +77,14 @@ namespace CARDIS.Controllers
             {
                 // There are no foreign keys here by project convention, so a category still
                 // used by a price row is refused in code rather than by the database.
-                var inUse = await _context.ItemMasterPrices.AnyAsync(p => p.Item_Price_Category == code);
+                var inUse = await _context.ItemMasterPrices.AnyAsync(p => p.Item_Price_Category == code)
+                    || await _context.ItemSalesPriceCalcs.AnyAsync(r => r.Item_Price_Category == code)
+                    || await _context.ItemFilePriceCalcs.AnyAsync(r => r.Item_Price_Category == code);
 
                 if (inUse)
                 {
-                    TempData["Error"] = $"Kategorii {code} nelze smazat, je použitá v ceníku.";
+                    TempData["Error"] =
+                        $"Kategorii {code} nelze smazat, je použitá v ceníku nebo v cenových pravidlech.";
                 }
                 else
                 {

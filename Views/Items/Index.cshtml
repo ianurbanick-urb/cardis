@@ -4,6 +4,17 @@
     ViewData["Title"] = "Zboží";
     var makes = (List<string>)ViewBag.Makes;
 }
+@* What a deletion left behind, said on the list the card redirected to. *@
+@if (TempData["PostSuccess"] is string postSuccess)
+{
+    <div class="alert alert-success" data-test="post-success">@postSuccess</div>
+}
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger" data-test="post-error">@postError</div>
+}
+
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h1 class="mb-0">Zboží</h1>

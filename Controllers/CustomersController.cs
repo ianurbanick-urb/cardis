@@ -15,16 +15,19 @@ namespace CARDIS.Controllers
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
         private readonly ICurrentUserService _currentUser;
+        private readonly IDeletionGuard _deletionGuard;
 
         public CustomersController(
             
             CardisDbContext context,
             NumberSeriesService numberSeriesService,
-            ICurrentUserService currentUser)
+            ICurrentUserService currentUser,
+            IDeletionGuard deletionGuard)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
             _currentUser = currentUser;
+            _deletionGuard = deletionGuard;
         }
 
         public async Task<IActionResult> Index()
@@ -120,10 +123,47 @@ namespace CARDIS.Controllers
                 PhoneNo = customer.Address?.PhoneNo,
                 MobilePhoneNo = customer.Address?.MobilePhoneNo,
                 Email = customer.Address?.Email,
-                InvoicingEmail = customer.Address?.InvoicingEmail
+                InvoicingEmail = customer.Address?.InvoicingEmail,
+                Blocked = customer.Blocked != 0
             };
 
+            // Why Smazat cannot be pressed, from the same guard that would refuse the post.
+            ViewBag.DeleteRefusal = (await _deletionGuard.CheckRecordAsync(
+                DeletionEntities.Customer, customer.CustomerNo)).Message;
+
             return View(vm);
+        }
+
+        /// <summary>
+        /// Takes the customer card out, with the address that belongs to it alone. A customer
+        /// anybody ever sold to, serviced or shipped to stays: the refusal names where and
+        /// offers the Blocked flag instead.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.CustomersDelete)]
+        public async Task<IActionResult> Delete(string customerNo)
+        {
+            var outcome = await _deletionGuard.DeleteRecordAsync(
+                DeletionEntities.Customer, customerNo);
+
+            if (!outcome.Success)
+            {
+                var customer = await _context.Customers.AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.CustomerNo == customerNo);
+
+                TempData["PostError"] = outcome.Message;
+
+                // The card is addressed by the customer's id, so one that is gone - deleted
+                // by somebody else first - has nowhere to go back to but the list.
+                return customer == null || outcome.TargetMissing
+                    ? RedirectToAction(nameof(Index))
+                    : RedirectToAction(nameof(Card), new { id = customer.CustomerID });
+            }
+
+            TempData["PostSuccess"] = outcome.Message;
+
+            return RedirectToAction(nameof(Index));
         }
         [HttpPost]
         [ValidateAntiForgeryToken]
@@ -165,6 +205,7 @@ namespace CARDIS.Controllers
             customer.CurrencyCode = vm.CurrencyCode;
             customer.SalespersonCode = vm.SalespersonCode;
             customer.LanguageCode = vm.LanguageCode;
+            customer.Blocked = vm.Blocked ? 1 : 0;
 
             if (customer.Address != null)
             {

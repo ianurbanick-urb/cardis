@@ -56,8 +56,10 @@
 
         public const string ServiceQuoteView = "Service.Quote.View";
         public const string ServiceQuoteEdit = "Service.Quote.Edit";
+        public const string ServiceQuoteDelete = "Service.Quote.Delete";
         public const string ServiceOrderView = "Service.Order.View";
         public const string ServiceOrderEdit = "Service.Order.Edit";
+        public const string ServiceOrderDelete = "Service.Order.Delete";
         public const string ServiceInvoiceView = "Service.Invoice.View";
         public const string ServiceInvoiceEdit = "Service.Invoice.Edit";
         public const string ServiceInvoicePost = "Service.Invoice.Post";
@@ -69,13 +71,16 @@
 
         public const string VehiclesView = "Vehicles.View";
         public const string VehiclesEdit = "Vehicles.Edit";
+        public const string VehiclesDelete = "Vehicles.Delete";
         public const string VehiclePurchasePost = "Vehicles.Purchase.Post";
         public const string VehicleSalePost = "Vehicles.Sale.Post";
 
         public const string CustomersView = "Customers.View";
         public const string CustomersEdit = "Customers.Edit";
+        public const string CustomersDelete = "Customers.Delete";
         public const string VendorsView = "Vendors.View";
         public const string VendorsEdit = "Vendors.Edit";
+        public const string VendorsDelete = "Vendors.Delete";
 
         public const string InventoryView = "Inventory.View";
 
@@ -89,6 +94,7 @@
         /// <summary>The stock item card, and the two ways its prices get recalculated.</summary>
         public const string ItemView = "Master.Item.View";
         public const string ItemEdit = "Master.Item.Edit";
+        public const string ItemDelete = "Master.Item.Delete";
         public const string PricingRecalcItem = "Pricing.Recalc.Item";
 
         /// <summary>Putting a catalogue part into the dealer's own stock list.</summary>

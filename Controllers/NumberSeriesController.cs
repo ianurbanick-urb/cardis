@@ -1,4 +1,4 @@
-using CARDIS.Authorization;
+﻿using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -72,12 +72,24 @@ namespace CARDIS.Controllers
         {
             var series = await _context.NumberSeries.FirstOrDefaultAsync(s => s.Code == code);
 
-            if (series != null)
+            if (series == null)
+            {
+                // A code nobody has is not a code that may go: silence here reads as "done".
+                TempData["Error"] = $"Řada {code} neexistuje.";
+            }
+            else
             {
                 var inUse = await _context.BranchNoSeriesSetups.AnyAsync(s => s.No_Series_Code == code)
                     || await _context.NumberSeriesLines.AnyAsync(l => l.SeriesCode == code);
 
-                if (!inUse)
+                // No foreign keys by project convention, so a series still in use is refused
+                // here - and said out loud: the button used to do nothing at all.
+                if (inUse)
+                {
+                    TempData["Error"] =
+                        $"Řadu {code} nelze smazat, je použitá v nastavení pobočky nebo má řádky.";
+                }
+                else
                 {
                     _context.NumberSeries.Remove(series);
                     await _context.SaveChangesAsync();

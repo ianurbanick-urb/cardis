@@ -1,4 +1,4 @@
-@model IEnumerable<CARDIS.Models.Vendor>
+﻿@model IEnumerable<CARDIS.Models.Vendor>
 @using CARDIS.Models
 @using CARDIS.Services
 @inject ICurrentUserService CurrentUser
@@ -6,6 +6,17 @@
 @{
     ViewData["Title"] = "Vendors";
 }
+@* What a deletion left behind, said on the list the card redirected to. *@
+@if (TempData["PostSuccess"] is string postSuccess)
+{
+    <div class="alert alert-success" data-test="post-success">@postSuccess</div>
+}
+
+@if (TempData["PostError"] is string postError)
+{
+    <div class="alert alert-danger" data-test="post-error">@postError</div>
+}
+
 
 <h1>Vendors</h1>
 @if (CurrentUser.HasPermission(Permissions.VendorsEdit))

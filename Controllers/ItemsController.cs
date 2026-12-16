@@ -1,4 +1,4 @@
-using CARDIS.Authorization;
+﻿using CARDIS.Authorization;
 using CARDIS.Data;
 using CARDIS.Models;
 using CARDIS.Services;
@@ -23,11 +23,14 @@ namespace CARDIS.Controllers
 
         private readonly CardisDbContext _context;
         private readonly IItemPriceCalcService _priceCalc;
+        private readonly IDeletionGuard _deletionGuard;
 
-        public ItemsController(CardisDbContext context, IItemPriceCalcService priceCalc)
+        public ItemsController(
+            CardisDbContext context, IItemPriceCalcService priceCalc, IDeletionGuard deletionGuard)
         {
             _context = context;
             _priceCalc = priceCalc;
+            _deletionGuard = deletionGuard;
         }
 
         public async Task<IActionResult> Index(string? make, string? search, int page = 1)
@@ -100,7 +103,43 @@ namespace CARDIS.Controllers
                 return NotFound();
             }
 
+            // Why Smazat cannot be pressed, from the same guard that would refuse the post.
+            ViewBag.DeleteRefusal = (await _deletionGuard.CheckRecordAsync(
+                DeletionEntities.Item, item.Code)).Message;
+
             return View(await ToViewModelAsync(item));
+        }
+
+        /// <summary>
+        /// Takes the stock card out. Only the card: the catalogue row it was created from and
+        /// the manufacturer's prices under it are not the dealer's to throw away. An item used
+        /// anywhere - a document, a stock movement, a reservation, the worksheet - is refused,
+        /// and the refusal offers the Blocked flag instead.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.ItemDelete)]
+        public async Task<IActionResult> Delete(string code)
+        {
+            var outcome = await _deletionGuard.DeleteRecordAsync(DeletionEntities.Item, code);
+
+            if (!outcome.Success)
+            {
+                TempData["PostError"] = outcome.Message;
+
+                // Somebody deleted it first. Sending the user back to the card would answer
+                // 404 and the message would be lost with it, so the list says what happened.
+                if (outcome.TargetMissing)
+                {
+                    return RedirectToAction("Index");
+                }
+
+                return RedirectToAction(nameof(Card), new { code });
+            }
+
+            TempData["PostSuccess"] = outcome.Message;
+
+            return RedirectToAction(nameof(Index));
         }
 
         [HttpPost]

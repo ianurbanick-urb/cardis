@@ -15,14 +15,16 @@ namespace CARDIS.Controllers
         private readonly CardisDbContext _context;
         private readonly NumberSeriesService _numberSeriesService;
         private readonly ICurrentUserService _currentUser;
+        private readonly IDeletionGuard _deletionGuard;
 
         public VendorsController(
             CardisDbContext context, NumberSeriesService numberSeriesService,
-            ICurrentUserService currentUser)
+            ICurrentUserService currentUser, IDeletionGuard deletionGuard)
         {
             _context = context;
             _numberSeriesService = numberSeriesService;
             _currentUser = currentUser;
+            _deletionGuard = deletionGuard;
         }
 
         public async Task<IActionResult> Index()
@@ -114,7 +116,42 @@ namespace CARDIS.Controllers
                 InvoicingEmail = vendor.Address?.InvoicingEmail
             };
 
+            // Why Smazat cannot be pressed, from the same guard that would refuse the post.
+            ViewBag.DeleteRefusal = (await _deletionGuard.CheckRecordAsync(
+                DeletionEntities.Vendor, vendor.No_)).Message;
+
             return View(vm);
+        }
+
+        /// <summary>
+        /// Takes the vendor card out, with the address that belongs to it alone. A vendor
+        /// anybody ever ordered from, received from or carries on an item stays: the refusal
+        /// names where and offers the Blocked flag instead.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasPermission(Permissions.VendorsDelete)]
+        public async Task<IActionResult> Delete(string id)
+        {
+            var outcome = await _deletionGuard.DeleteRecordAsync(DeletionEntities.Vendor, id);
+
+            if (!outcome.Success)
+            {
+                TempData["PostError"] = outcome.Message;
+
+                // Somebody deleted it first. Sending the user back to the card would answer
+                // 404 and the message would be lost with it, so the list says what happened.
+                if (outcome.TargetMissing)
+                {
+                    return RedirectToAction("Index");
+                }
+
+                return RedirectToAction(nameof(Card), new { id });
+            }
+
+            TempData["PostSuccess"] = outcome.Message;
+
+            return RedirectToAction(nameof(Index));
         }
 
         [HttpPost]
