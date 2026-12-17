@@ -3,6 +3,7 @@ using CARDIS.Services;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Razor.TagHelpers;
+using System.Globalization;
 using System.Text.Encodings.Web;
 
 namespace CARDIS.TagHelpers
@@ -169,6 +170,15 @@ namespace CARDIS.TagHelpers
 
             html.Append('>');
 
+            // The code decides how wide its own box is. A lookup sized by a stylesheet fits
+            // whatever was typical when the stylesheet was written, and clips the first
+            // customer whose number is longer - so the control carries the measurement and
+            // the stylesheet only says how narrow it may get.
+            input.MergeAttribute(
+                "size",
+                Math.Max(8, (value?.Length ?? 0) + 1).ToString(CultureInfo.InvariantCulture),
+                replaceExisting: false);
+
             html.Append(Render(input));
 
             if (!Compact)
@@ -176,10 +186,15 @@ namespace CARDIS.TagHelpers
                 html.Append($"<span class=\"input-group-text lookup-description\" data-lookup-description>{encode(description)}</span>");
             }
 
+            // The suggestion list goes before the button, not after it. It is positioned
+            // absolutely, so where it sits in the markup changes nothing on screen - but
+            // Bootstrap rounds an input group by asking who is :last-child, and with the
+            // list standing after it the search button counted as a middle piece and came
+            // out square on both sides.
+            html.Append($"<ul class=\"lookup-suggestions\" id=\"{listId}\" role=\"listbox\" hidden></ul>");
+
             html.Append($"<button class=\"btn btn-outline-secondary lookup-open\" type=\"button\" tabindex=\"-1\"");
             html.Append($" aria-label=\"Najít - {encode(definition.Title)}\"><i class=\"bi bi-search\" aria-hidden=\"true\"></i></button>");
-
-            html.Append($"<ul class=\"lookup-suggestions\" id=\"{listId}\" role=\"listbox\" hidden></ul>");
             html.Append("</div>");
 
             return html.ToString();

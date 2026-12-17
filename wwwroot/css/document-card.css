@@ -311,8 +311,6 @@ body {
     flex-wrap: wrap;
 }
 
-
-
 /* -------------------------------------------------------- lišta řádků */
 
 .cardis-line-toolbar {
@@ -1098,3 +1096,241 @@ select.cardis-cell-input {
 .cardis-ctl-mail { --ctl: 12rem; }
 .cardis-ctl-terms { --ctl: 8.5rem; }
 .cardis-ctl-currency { --ctl: 4.5rem; }
+
+/* ===================================================================
+   JEDNOTNÉ OVLÁDACÍ PRVKY KOSTRY DOKLADU
+   ===================================================================
+
+   Jedna definice pro všechno, co se v dokladu dá zmáčknout nebo do
+   čeho se dá psát. Dřív si každý typ nesl výšku, kterou mu dal
+   prohlížeč nebo Bootstrap: pole 32 px, lupa u lookupu 34.6, tlačítka
+   v liště 29.1 a k tomu tři různá zaoblení. V jednom řádku vedle sebe
+   to bylo vidět.
+
+   Platí pro celou kostru (.cardis-doc), ne pro jednu stránku, takže
+   každý doklad, který ji převezme, dostane totéž.
+   =================================================================== */
+
+.cardis-doc {
+    --doc-control-height: 34px;
+    --doc-control-font: 14px;
+    --doc-control-radius: 6px;
+    --doc-control-border: var(--cardis-border);
+    --doc-control-padding-x: .625rem;
+    --doc-control-label: 13px;
+
+    /* Tabulka řádků je hustá schválně - v ní platí totéž, jen menší.
+       Pravidlo zní "v jednom řádku stejně", ne "všude stejně vysoké". */
+    --doc-control-height-dense: 28px;
+}
+
+/* Jedna výška, jedno písmo, jedno zaoblení. Chrome u date a select
+   nedědí rodinu ani velikost, proto jsou vyjmenované. */
+.cardis-doc .form-control,
+.cardis-doc .form-select,
+.cardis-doc input[type="text"],
+.cardis-doc input[type="email"],
+.cardis-doc input[type="tel"],
+.cardis-doc input[type="number"],
+.cardis-doc input[type="date"],
+.cardis-doc select,
+.cardis-doc .lookup-input,
+.cardis-doc .lookup-open {
+    box-sizing: border-box;
+    height: var(--doc-control-height);
+    min-height: var(--doc-control-height);
+    font-family: inherit;
+    font-size: var(--doc-control-font);
+    line-height: 1.25;
+    border-radius: var(--doc-control-radius);
+    border: 1px solid var(--doc-control-border);
+    padding-top: 0;
+    padding-bottom: 0;
+    padding-left: var(--doc-control-padding-x);
+    padding-right: var(--doc-control-padding-x);
+}
+
+/* Šipka výběru potřebuje místo vpravo, jinak leží na textu. */
+.cardis-doc .form-select,
+.cardis-doc select {
+    padding-right: 1.75rem;
+}
+
+/* Výběr se nesmí osekávat: šířku mu dá nejdelší volba a řádek se
+   zalomí. Proto tu --ctl neplatí - od toho je flex-wrap. */
+.cardis-doc .cardis-inline-fields select,
+.cardis-doc .cardis-inline-fields .form-select {
+    width: auto;
+    max-width: 100%;
+}
+
+/* ------------------------------------------------- lookup: pole + lupa */
+
+.cardis-doc .lookup-group {
+    height: var(--doc-control-height);
+    flex-wrap: nowrap;
+}
+
+/* Spojený pár: zaoblení jen zvenku a jediný rámeček mezi nimi. */
+.cardis-doc .lookup-group .lookup-input {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.cardis-doc .lookup-group .lookup-open {
+    flex: 0 0 var(--doc-control-height);
+    width: var(--doc-control-height);
+    padding-left: 0;
+    padding-right: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    border-left-width: 0;
+}
+
+.cardis-doc .lookup-group .lookup-open > i {
+    font-size: var(--doc-control-font);
+    line-height: 1;
+}
+
+/* Popisný box (nekompaktní lookup) je třetí díl téhož páru. */
+.cardis-doc .lookup-group .lookup-description {
+    box-sizing: border-box;
+    height: var(--doc-control-height);
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--doc-control-font);
+    border: 1px solid var(--doc-control-border);
+    border-left-width: 0;
+    border-radius: 0;
+    padding: 0 var(--doc-control-padding-x);
+}
+
+.cardis-doc .lookup-group .lookup-description + .lookup-open {
+    border-left-width: 0;
+}
+
+/* ------------------------------------------------- popisky a hodnoty */
+
+.cardis-doc .cardis-inline-fields > .cardis-field,
+.cardis-doc .cardis-inline-fields > .cardis-fact {
+    align-items: center;
+}
+
+.cardis-doc .cardis-field > label,
+.cardis-doc .cardis-fact-label {
+    font-size: var(--doc-control-label);
+    color: var(--cardis-label);
+}
+
+.cardis-doc .cardis-fact-value {
+    font-size: var(--doc-control-font);
+}
+
+/* ------------------------------------------------- tlačítka nad řádky */
+
+.cardis-doc .cardis-line-toolbar .btn {
+    box-sizing: border-box;
+    height: var(--doc-control-height);
+    min-height: var(--doc-control-height);
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
+    font-size: var(--doc-control-font);
+    line-height: 1.25;
+    border-radius: var(--doc-control-radius);
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+/* Položky rozbalovací nabídky jsou seznam, ne ovládací prvky řádky. */
+.cardis-doc .cardis-line-toolbar .dropdown-menu .btn,
+.cardis-doc .cardis-line-toolbar .dropdown-item {
+    height: auto;
+    min-height: 0;
+    border-radius: 0;
+    padding: .375rem .75rem;
+    font-size: var(--doc-control-font);
+}
+
+/* ------------------------------------------------- hustá tabulka řádků */
+
+.cardis-doc .cardis-table .cardis-cell-input,
+.cardis-doc .cardis-table select,
+.cardis-doc .cardis-table .lookup-input,
+.cardis-doc .cardis-table .lookup-open {
+    box-sizing: border-box;
+    height: var(--doc-control-height-dense);
+    min-height: var(--doc-control-height-dense);
+    font-family: inherit;
+    font-size: var(--doc-control-font);
+}
+
+.cardis-doc .cardis-table .lookup-group {
+    height: var(--doc-control-height-dense);
+}
+
+.cardis-doc .cardis-table .lookup-group .lookup-open {
+    flex-basis: var(--doc-control-height-dense);
+    width: var(--doc-control-height-dense);
+}
+
+.cardis-doc .cardis-table .cardis-line-action {
+    height: var(--doc-control-height-dense);
+    min-height: var(--doc-control-height-dense);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--doc-control-font);
+}
+
+/* Šířku pole určuje kód, který v něm je (atribut size z tag helperu);
+   --ctl říká jen, pod co se nesmí zmenšit, aby řádek krátkých polí
+   zůstal zarovnaný. */
+.cardis-doc .cardis-inline-fields .lookup-group {
+    width: auto;
+    min-width: var(--ctl, 7.5rem);
+}
+
+.cardis-doc .lookup-group .lookup-input {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+}
+
+/* Koš a plus v řádku jsou taky ovládací prvky své řádky. */
+.cardis-doc .cardis-table .cardis-bin {
+    box-sizing: border-box;
+    height: var(--doc-control-height-dense);
+    min-height: var(--doc-control-height-dense);
+    width: var(--doc-control-height-dense);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--doc-control-font);
+    border-radius: var(--doc-control-radius);
+}
+
+/* Buňka tabulky řádků není kolonka formuláře: rámeček ukáže, až když
+   na ni jde myš nebo v ní stojí kurzor. Sjednocení výšky a písma se
+   jí týká, sjednocení rámečku a zaoblení ne - mřížka orámovaných
+   boxů je přesně to, čemu se hustá tabulka vyhýbá. */
+.cardis-doc .cardis-table .cardis-cell-input {
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding-left: 6px;
+    padding-right: 6px;
+    background-color: transparent;
+}
+
+.cardis-doc .cardis-table .cardis-cell-input:hover:not(:disabled),
+.cardis-doc .cardis-table .cardis-cell-input:focus {
+    border-color: var(--doc-control-border);
+    background-color: #fff;
+}
+
+.cardis-doc .cardis-table .cardis-cell-input:focus {
+    border-color: var(--cardis-primary);
+}

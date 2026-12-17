@@ -964,6 +964,40 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   `0.##` / `0.####` (prohlížeč je sám zobrazí s desetinnou čárkou,
   jen bez mezer v tisících).
 
+### Jednotné ovládací prvky
+Jedna definice pro všechno, do čeho se v dokladu píše nebo co se dá
+zmáčknout – v `wwwroot/css/document-card.css`, pod `.cardis-doc`,
+takže ji dostane každý doklad, který kostru převezme, ne jedna
+stránka. **Žádné úpravy po jednotlivých polích a žádné `!important`.**
+- `--doc-control-height: 34px`, `--doc-control-font: 14px`,
+  `--doc-control-radius: 6px`, `--doc-control-border`,
+  `--doc-control-padding-x`, `--doc-control-label: 13px`.
+  `box-sizing: border-box` u všech. Rodina i velikost písma se
+  u `input[type=date]` a `select` **vyjmenovávají**: Chrome je
+  u nich nedědí a bez toho má datum jiné písmo než text vedle něj.
+- Hustá tabulka řádků má `--doc-control-height-dense: 28px`.
+  Pravidlo zní „v jednom řádku stejně“, ne „všude stejně vysoké“ –
+  buňka tabulky si navíc nechává rámeček průhledný, dokud na ni
+  nejde myš nebo kurzor; mřížka orámovaných boxů je přesně to,
+  čemu se hustá tabulka vyhýbá.
+- **Lookup je jeden spojený prvek**: pole a lupa mají tutéž výšku,
+  lupa je čtvercová (`width: var(--doc-control-height)`), mezi nimi
+  je jediný rámeček (`border-left-width: 0`) a zaoblení jen zvenku.
+  Seznam našeptávače stojí v markupu **před** tlačítkem – je
+  `position: absolute`, takže na vzhled nemá vliv, ale Bootstrap
+  zaobluje podle `:last-child` a s listem za tlačítkem vycházela
+  lupa hranatá z obou stran.
+- **Šířku lookupu určuje kód, ne stylopis.** `LookupTagHelper` dává
+  poli `size` podle délky hodnoty (minimum 8) a `lookup.js` ho při
+  psaní dorovnává; CSS říká jen `min-width: var(--ctl)`, tedy pod
+  co se pole nesmí zmenšit.
+- **Výběry se neořezávají**: v `cardis-inline-fields` mají
+  `width: auto`, takže je roztáhne nejdelší volba a řádek se radši
+  zalomí. „TUZEMSKO - Tuzemsti zakaznici“ i „21 - Základní sazba
+  21 %“ se tak vejdou celé i při 1280 px.
+- Popisky 13 px šedě, hodnoty 14 px, položky řádky zarovnané na
+  `align-items: center`.
+
 ## Levé menu: pruh ikon nebo plná šířka
 - `Views/Shared/Components/NavMenu/Default.cshtml` kreslí skupiny
   jako `[data-nav-group]` s tlačítkem a vysouvacím seznamem. Ikonu

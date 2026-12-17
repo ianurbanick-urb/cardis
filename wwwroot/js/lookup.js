@@ -200,12 +200,32 @@
         return source ? source.value : null;
     };
 
+    // The code decides how wide its own box is. The tag helper sets `size` from the value
+    // it renders; this keeps it in step while somebody is typing, so a number longer than
+    // the one the field started with is never cut off halfway.
+    Field.prototype.fitToCode = function () {
+        if (!this.input.hasAttribute('size')) {
+            return;
+        }
+
+        var wanted = Math.max(8, (this.input.value || '').length + 1);
+
+        if (String(wanted) !== this.input.getAttribute('size')) {
+            this.input.setAttribute('size', wanted);
+        }
+    };
+
     Field.prototype.bind = function () {
         var self = this;
 
         this.input.addEventListener('input', function () {
+            self.fitToCode();
             self.invalidateCheck();
             self.scheduleSuggest();
+        });
+
+        this.input.addEventListener('change', function () {
+            self.fitToCode();
         });
 
         this.input.addEventListener('keydown', function (event) {
