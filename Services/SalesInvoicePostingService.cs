@@ -100,10 +100,17 @@ namespace CARDIS.Services
             // have it empty, so they still read the customer's current group.
             var postingGroupCode = header.Customer_Posting_Group;
 
-            if (string.IsNullOrWhiteSpace(postingGroupCode) && !string.IsNullOrWhiteSpace(header.Customer_No))
+            // The invoice is made out to the payer, so the receivable is theirs: that is
+            // what the payer field means. Ordinarily they are the same customer, and a
+            // document written before the field existed has none - then it is the buyer.
+            var payerNo = string.IsNullOrWhiteSpace(header.Bill_to_Customer_No)
+                ? header.Customer_No
+                : header.Bill_to_Customer_No;
+
+            if (string.IsNullOrWhiteSpace(postingGroupCode) && !string.IsNullOrWhiteSpace(payerNo))
             {
                 postingGroupCode = await _context.Customers
-                    .Where(c => c.CustomerNo == header.Customer_No)
+                    .Where(c => c.CustomerNo == payerNo)
                     .Select(c => c.CustomerPostingGroup)
                     .FirstOrDefaultAsync();
             }
@@ -119,7 +126,7 @@ namespace CARDIS.Services
             if (string.IsNullOrWhiteSpace(receivablesAccount))
             {
                 return new PostingResult(false,
-                    $"Zákazník '{header.Customer_No}' nemá (přes Customer Posting Group) nastavený Receivables Account.");
+                    $"Zákazník '{payerNo}' nemá (přes Customer Posting Group) nastavený Receivables Account.");
             }
 
             var postingDate = header.Posting_Date ?? DateOnly.FromDateTime(DateTime.Today);
@@ -382,7 +389,7 @@ namespace CARDIS.Services
                 {
                     Account_No = receivablesAccount,
                     Debit_Amount = header.Amount_Including_VAT ?? 0m,
-                    Description = $"Pohledávka - {header.Customer_No} - {documentNo}"
+                    Description = $"Pohledávka - {payerNo} - {documentNo}"
                 });
 
                 var sumDebit = entries.Sum(e => e.Debit_Amount);
@@ -429,6 +436,8 @@ namespace CARDIS.Services
                     Salesperson_Code = header.Salesperson_Code,
                     Bill_to_Customer_No = header.Bill_to_Customer_No ?? header.Customer_No,
                     Bill_to_Customer_Name = header.Bill_to_Customer_Name ?? header.Sell_to_Customer_Name,
+                    Phone_No = header.Phone_No,
+                    E_Mail = header.E_Mail,
                     General_Group_Code = header.General_Group_Code,
                     VAT_Group_Code = header.VAT_Group_Code,
                     Currency_Code = header.Currency_Code,

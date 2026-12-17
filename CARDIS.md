@@ -922,8 +922,13 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   První pás se čte jako věta: popisek a hodnota vedle sebe oddělené
   dvojtečkou („Číslo dokladu: SO00031   Pobočka: Praha“), každá
   položka široká podle svého textu – prázdné kolonky nad hodnotami
-  braly výšku a nic neříkaly. Druhý pás má popisek nad polem, aby
-  seděl s editovatelnými poli vedle sebe.
+  braly výšku a nic neříkaly. **Stejně se čtou i pole**: třída
+  `cardis-inline-fields` postaví popisek a vstup vedle sebe
+  s dvojtečkou a šířku dá vstupu přes `--ctl` (`cardis-ctl-date`
+  7.5rem, `cardis-ctl-currency` 4.5rem…), ne celé položce – popisek
+  si vezme, co potřebuje, a víc se nic neroztahuje. Druhý pás
+  hlavičky je tak na jednom řádku a panel „Účtování“ s devíti poli
+  na dvou; v užším okně se zalomí.
   Šířky dávají třídy `.cardis-w-*` podle obsahu (měna 90 px);
   píšou se jako `flex-basis`, a základní pravidlo proto nastavuje
   `flex-grow`/`flex-shrink` zvlášť – zkratka `flex` by `flex-basis`
@@ -1084,6 +1089,27 @@ u prodeje adresy, fakturačního zákazníka a prodejce, u nákupu
   dodavatele ano.
 - `ResolveVatPercentAsync` dá procento DPH z `VAT_Posting_Setup`
   pro dvojici skupin – řádek si ho ukládá, nepočítá se ve view.
+
+### Plátce a kontakt na prodejní hlavičce
+`Bill_to_Customer_No` / `Bill_to_Customer_Name` na hlavičce byly
+odjakživa, jen je karta neukazovala; **Plátce** je teď pole v panelu
+„Účtování a další údaje“. `Phone_No` a `E_Mail` přibyly migrací 034
+na `Sales_Invoice_Header` i `Posted_Sales_Invoice_Header`, berou se
+z `Address` (`PhoneNo ?? MobilePhoneNo`, `InvoicingEmail ?? Email`).
+- **Plátce je zákazník, dokud někdo neřekne jinak.** Prázdný plátce
+  se při uložení doplní zákazníkem, změna zákazníka plátce resetuje.
+- Kdokoli je nakonec plátcem, má poslední slovo: `ApplyHeaderEditsAsync`
+  po `ApplyToSalesHeaderAsync` přepíše jeho jménem, adresou, kontaktem
+  **a `Customer_Posting_Group`** – a to i prázdnými hodnotami. Kontakt
+  tedy neprochází přes `Pick`: ten nikdy neztratí hodnotu, což je
+  u kódů správně, ale u kontaktu by nechalo e-mail jedné firmy na
+  dokladu jiné.
+- Kontakt napsaný ručně vydrží, dokud se nehne zákazník ani plátce.
+- **Faktura se vystaví na plátce**: pohledávka jde na účet z jeho
+  `Customer_Posting_Group` a `GL_Entry.Description` nese jeho číslo.
+  Nemá-li skupinu, účtování to řekne – raději než aby dluh potichu
+  padl na účet kupujícího. Převod nabídka → objednávka → faktura
+  plátce i kontakt přenáší.
 
 ### Záměna partnera na rozepsaném dokladu
 `CustomerChangeVerdictAsync` (prodej) vrací buď odmítnutí, nebo

@@ -17,6 +17,8 @@ namespace CARDIS.Services
         public string? Bill_to_Customer_No { get; set; }
         public string? Bill_to_Customer_Name { get; set; }
         public int? Bill_to_Address_ID { get; set; }
+        public string? Phone_No { get; set; }
+        public string? E_Mail { get; set; }
         public string? General_Group_Code { get; set; }
         public string? VAT_Group_Code { get; set; }
         public string? Customer_Posting_Group { get; set; }
@@ -180,16 +182,27 @@ namespace CARDIS.Services
                 return null;
             }
 
+            // The phone and the e-mail live on the address, not on the customer card.
+            var address = customer.AddressID == null
+                ? null
+                : await _context.Addresses
+                    .AsNoTracking()
+                    .Where(a => a.ID == customer.AddressID)
+                    .Select(a => new { a.PhoneNo, a.MobilePhoneNo, a.Email, a.InvoicingEmail })
+                    .FirstOrDefaultAsync();
+
             return new CustomerDefaults
             {
                 Customer_No = customer.CustomerNo,
                 Sell_to_Customer_Name = customer.Name,
                 Sell_to_Address_ID = customer.AddressID,
-                // Bill-to equals sell-to until someone says otherwise; CARDIS has no
-                // separate bill-to customer on the card yet.
+                // Bill-to equals sell-to until someone says otherwise - the card offers
+                // the payer as its own field, and changing it there replaces these three.
                 Bill_to_Customer_No = customer.CustomerNo,
                 Bill_to_Customer_Name = customer.Name,
                 Bill_to_Address_ID = customer.AddressID,
+                Phone_No = address?.PhoneNo ?? address?.MobilePhoneNo,
+                E_Mail = address?.InvoicingEmail ?? address?.Email,
                 General_Group_Code = customer.GeneralGroupCode,
                 VAT_Group_Code = customer.VATGroupCode,
                 Customer_Posting_Group = customer.CustomerPostingGroup,
@@ -391,6 +404,12 @@ namespace CARDIS.Services
             header.Bill_to_Customer_No = Pick(header.Bill_to_Customer_No, defaults.Bill_to_Customer_No, overwrite);
             header.Bill_to_Customer_Name = Pick(header.Bill_to_Customer_Name, defaults.Bill_to_Customer_Name, overwrite);
             header.Bill_to_Address_ID = Pick(header.Bill_to_Address_ID, defaults.Bill_to_Address_ID, overwrite);
+            // A contact is not a code, so it does not follow Pick's rule of never losing a
+            // value: when the party is replaced and the new one has no phone or e-mail, the
+            // old one has to go. Keeping it would leave one company's invoicing address on
+            // another company's document, which is the one place that rule does harm.
+            header.Phone_No = overwrite ? defaults.Phone_No : header.Phone_No ?? defaults.Phone_No;
+            header.E_Mail = overwrite ? defaults.E_Mail : header.E_Mail ?? defaults.E_Mail;
             header.General_Group_Code = Pick(header.General_Group_Code, defaults.General_Group_Code, overwrite);
             header.VAT_Group_Code = Pick(header.VAT_Group_Code, defaults.VAT_Group_Code, overwrite);
             header.Customer_Posting_Group = Pick(header.Customer_Posting_Group, defaults.Customer_Posting_Group, overwrite);

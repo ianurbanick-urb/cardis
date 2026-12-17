@@ -254,6 +254,10 @@ namespace CARDIS.Controllers
                 Promised_Delivery_Date = header.Promised_Delivery_Date,
                 Customer_No = header.Customer_No,
                 Sell_to_Customer_Name = header.Sell_to_Customer_Name,
+                Bill_to_Customer_No = header.Bill_to_Customer_No,
+                Bill_to_Customer_Name = header.Bill_to_Customer_Name,
+                Phone_No = header.Phone_No,
+                E_Mail = header.E_Mail,
                 General_Group_Code = header.General_Group_Code,
                 VAT_Group_Code = header.VAT_Group_Code,
                 Currency_Code = header.Currency_Code,
@@ -703,6 +707,17 @@ namespace CARDIS.Controllers
             if (posted.Has(nameof(vm.Currency_Code))) existing.Currency_Code = vm.Currency_Code;
             if (posted.Has(nameof(vm.Payment_Terms_Code))) existing.Payment_Terms_Code = vm.Payment_Terms_Code;
             if (posted.Has(nameof(vm.Payment_Method_Code))) existing.Payment_Method_Code = vm.Payment_Method_Code;
+            if (posted.Has(nameof(vm.Phone_No))) existing.Phone_No = vm.Phone_No;
+            if (posted.Has(nameof(vm.E_Mail))) existing.E_Mail = vm.E_Mail;
+
+            // The payer follows the customer unless the post names one of their own.
+            var payerChanged = posted.Has(nameof(vm.Bill_to_Customer_No))
+                && !string.Equals(existing.Bill_to_Customer_No, vm.Bill_to_Customer_No, StringComparison.OrdinalIgnoreCase);
+
+            if (payerChanged)
+            {
+                existing.Bill_to_Customer_No = vm.Bill_to_Customer_No;
+            }
 
             // The card locks these, so what the form says about them is ignored: the No. and
             // the branch identify the document, the location picked the number series it was
@@ -716,8 +731,32 @@ namespace CARDIS.Controllers
             }
 
             // A new customer brings their own terms wholesale; otherwise only the gaps are
-            // filled, so a value someone typed over is never pulled back.
+            // filled, so a value someone typed over is never pulled back. This also resets
+            // the payer to the customer when the customer moved, and fills the payer in when
+            // the post cleared it - the payer is the customer until somebody says otherwise.
             await _defaults.ApplyToSalesHeaderAsync(existing, overwrite: customerChanged);
+
+            // Whoever the payer ended up being - their own, or the customer the defaults
+            // just put back - has the last word on who the invoice is made out to and how
+            // to reach them. Their name, address and contact replace what was there
+            // outright, empty ones included: an invoice addressed to one company carrying
+            // another's e-mail is worse than an invoice carrying none.
+            if (payerChanged || customerChanged)
+            {
+                var payer = string.IsNullOrWhiteSpace(existing.Bill_to_Customer_No)
+                    ? null
+                    : await _defaults.ForCustomerAsync(existing.Bill_to_Customer_No);
+
+                existing.Bill_to_Customer_Name = payer?.Sell_to_Customer_Name;
+                existing.Bill_to_Address_ID = payer?.Sell_to_Address_ID;
+                existing.Phone_No = payer?.Phone_No;
+                existing.E_Mail = payer?.E_Mail;
+
+                // The receivable is the payer's, so the group that says which account it
+                // lands on is theirs too. Left empty when they have none, so posting says
+                // so instead of quietly booking the debt against the buyer's account.
+                existing.Customer_Posting_Group = payer?.Customer_Posting_Group;
+            }
         }
 
         /// <summary>
@@ -965,6 +1004,13 @@ namespace CARDIS.Controllers
                     Promised_Delivery_Date = quote.Promised_Delivery_Date,
                     Customer_No = quote.Customer_No,
                     Sell_to_Customer_Name = quote.Sell_to_Customer_Name,
+                    // Who the invoice is made out to and how to reach them travels with it:
+                    // that is the whole point of naming a payer on the order.
+                    Bill_to_Customer_No = quote.Bill_to_Customer_No,
+                    Bill_to_Customer_Name = quote.Bill_to_Customer_Name,
+                    Bill_to_Address_ID = quote.Bill_to_Address_ID,
+                    Phone_No = quote.Phone_No,
+                    E_Mail = quote.E_Mail,
                     General_Group_Code = quote.General_Group_Code,
                     VAT_Group_Code = quote.VAT_Group_Code,
                     Currency_Code = quote.Currency_Code,
@@ -1572,6 +1618,9 @@ namespace CARDIS.Controllers
         {
             vm.Customer_No = await this.ResolveOrInvalidAsync(vm.Customer_No, nameof(vm.Customer_No), "Customer");
 
+            vm.Bill_to_Customer_No = await this.ResolveOrInvalidAsync(
+                vm.Bill_to_Customer_No, nameof(vm.Bill_to_Customer_No), "Customer");
+
             vm.Payment_Terms_Code = await this.ResolveOrInvalidAsync(vm.Payment_Terms_Code, nameof(vm.Payment_Terms_Code), "PaymentTerm");
 
             vm.Payment_Method_Code = await this.ResolveOrInvalidAsync(vm.Payment_Method_Code, nameof(vm.Payment_Method_Code), "PaymentMethod");
@@ -2038,6 +2087,13 @@ namespace CARDIS.Controllers
                     Promised_Delivery_Date = order.Promised_Delivery_Date,
                     Customer_No = order.Customer_No,
                     Sell_to_Customer_Name = order.Sell_to_Customer_Name,
+                    // Who the invoice is made out to and how to reach them travels with it:
+                    // that is the whole point of naming a payer on the order.
+                    Bill_to_Customer_No = order.Bill_to_Customer_No,
+                    Bill_to_Customer_Name = order.Bill_to_Customer_Name,
+                    Bill_to_Address_ID = order.Bill_to_Address_ID,
+                    Phone_No = order.Phone_No,
+                    E_Mail = order.E_Mail,
                     General_Group_Code = order.General_Group_Code,
                     VAT_Group_Code = order.VAT_Group_Code,
                     Currency_Code = order.Currency_Code,

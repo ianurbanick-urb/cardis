@@ -84,6 +84,17 @@ namespace CARDIS.Models
 
         public int? Bill_to_Address_ID { get; set; }
 
+        /// <summary>
+        /// The contact the document was written against. A snapshot, like the name and the
+        /// address: the customer's card moves on, the document keeps the number that was
+        /// called and the address the invoice was sent to.
+        /// </summary>
+        [StringLength(30)]
+        public string? Phone_No { get; set; }
+
+        [StringLength(100)]
+        public string? E_Mail { get; set; }
+
         public decimal? Amount { get; set; }
         public decimal? Amount_Including_VAT { get; set; }
 

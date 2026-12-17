@@ -33,6 +33,17 @@ namespace CARDIS.Models
         [StringLength(100)]
         public string? Bill_to_Customer_Name { get; set; }
 
+        /// <summary>
+        /// The contact the document was written against. A snapshot, like the name and the
+        /// address: the customer's card moves on, the document keeps the number that was
+        /// called and the address the invoice was sent to.
+        /// </summary>
+        [StringLength(30)]
+        public string? Phone_No { get; set; }
+
+        [StringLength(100)]
+        public string? E_Mail { get; set; }
+
         [StringLength(10)]
         public string? General_Group_Code { get; set; }
 

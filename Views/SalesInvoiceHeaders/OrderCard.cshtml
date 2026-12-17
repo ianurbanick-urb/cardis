@@ -162,12 +162,12 @@
                         }
                         </div>
 
-                        <div class="cardis-field-row">
+                        <div class="cardis-field-row cardis-inline-fields">
                         @* The code is the field; the name is in the title above, which is
                            where the user is already looking. compact drops the lookup's own
                            description box for the same reason - the name would then stand
                            in three places on one card. *@
-                        <div class="cardis-field cardis-w-customer">
+                        <div class="cardis-field cardis-ctl-party">
                             <label class="form-label" for="Customer_No">Zákazník</label>
                             <lookup asp-for="Customer_No" entity="Customer" compact="true"
                                     description-target="#Sell_to_Customer_Name"
@@ -179,31 +179,31 @@
                            card can tell one Novák from another, read-only because changing
                            them belongs on the customer's card. document-defaults.js rewrites
                            both the moment a different customer is picked. *@
-                        <div class="cardis-fact cardis-w-reg">
+                        <div class="cardis-fact">
                             <span class="cardis-fact-label">IČ</span>
                             <span class="cardis-fact-value cardis-mono" data-party-fact="Registration_No"
                                   data-test="fact-registration-no">@(Model.CustomerRegistrationNo ?? "—")</span>
                         </div>
 
-                        <div class="cardis-fact cardis-w-vat">
+                        <div class="cardis-fact">
                             <span class="cardis-fact-label">DIČ</span>
                             <span class="cardis-fact-value cardis-mono" data-party-fact="VAT_Registration_No"
                                   data-test="fact-vat-registration-no">@(Model.CustomerVatRegistrationNo ?? "—")</span>
                         </div>
 
-                        <div class="cardis-field cardis-w-terms">
+                        <div class="cardis-field cardis-ctl-terms">
                             <label class="form-label" for="Payment_Terms_Code">Platební podmínky</label>
                             <lookup asp-for="Payment_Terms_Code" entity="PaymentTerm" compact="true" />
                             <span asp-validation-for="Payment_Terms_Code" class="text-danger small"></span>
                         </div>
 
-                        <div class="cardis-field cardis-w-terms">
+                        <div class="cardis-field cardis-ctl-terms">
                             <label class="form-label" for="Payment_Method_Code">Způsob úhrady</label>
                             <lookup asp-for="Payment_Method_Code" entity="PaymentMethod" compact="true" />
                             <span asp-validation-for="Payment_Method_Code" class="text-danger small"></span>
                         </div>
 
-                        <div class="cardis-field cardis-w-currency">
+                        <div class="cardis-field cardis-ctl-currency">
                             <label class="form-label" for="Currency_Code">Měna</label>
                             <input asp-for="Currency_Code" class="form-control" />
                             <span asp-validation-for="Currency_Code" class="text-danger small"></span>
@@ -248,41 +248,68 @@
             </div>
 
             <div data-panel-content>
-                <div class="cardis-field-grid">
-                    <div class="cardis-field">
+                <div class="cardis-field-row cardis-inline-fields">
+                    @* Who the invoice is made out to. Starts as the customer and follows them
+                       while nobody says otherwise; picking somebody else here brings their
+                       name and contact along and sends the receivable to them. *@
+                    <div class="cardis-field cardis-ctl-party">
+                        <label class="form-label" for="Bill_to_Customer_No">Plátce</label>
+                        <lookup asp-for="Bill_to_Customer_No" entity="Customer" compact="true"
+                                description-target="#Bill_to_Customer_Name"
+                                data-test="bill-to-customer-no" />
+                        <span asp-validation-for="Bill_to_Customer_No" class="text-danger small"></span>
+                    </div>
+
+                    <div class="cardis-field cardis-ctl-phone">
+                        <label class="form-label" for="Phone_No">Telefon</label>
+                        <input asp-for="Phone_No" class="form-control" data-test="phone-no" />
+                        <span asp-validation-for="Phone_No" class="text-danger small"></span>
+                    </div>
+
+                    <div class="cardis-field cardis-ctl-mail">
+                        <label class="form-label" for="E_Mail">E-mail</label>
+                        <input asp-for="E_Mail" type="email" class="form-control" data-test="e-mail" />
+                        <span asp-validation-for="E_Mail" class="text-danger small"></span>
+                    </div>
+
+                    <div class="cardis-field cardis-ctl-date">
                         <label class="form-label" for="Posting_Date">Datum účtování</label>
                         <input asp-for="Posting_Date" type="date" class="form-control" />
                     </div>
 
-                    <div class="cardis-field">
-                        <label class="form-label" for="Due_Date">Datum splatnosti</label>
+                    <div class="cardis-field cardis-ctl-date">
+                        <label class="form-label" for="Due_Date">Splatnost</label>
                         <input asp-for="Due_Date" type="date" class="form-control" />
                     </div>
 
-                    <div class="cardis-field">
+                    <div class="cardis-field cardis-ctl-date">
                         <label class="form-label" for="Promised_Delivery_Date">Přislíbené dodání</label>
-                        <input asp-for="Promised_Delivery_Date" type="date" class="form-control" />
-                        <span class="cardis-fact-label">Termín, proti kterému je doklad po termínu</span>
+                        <input asp-for="Promised_Delivery_Date" type="date" class="form-control"
+                               title="Termín, proti kterému je doklad po termínu" />
                     </div>
 
-                    <div class="cardis-field">
-                        <label class="form-label" for="General_Group_Code">Hlavní účetní skupina</label>
-                        <lookup asp-for="General_Group_Code" entity="GeneralGroup" />
+                    <div class="cardis-field cardis-ctl-group">
+                        <label class="form-label" for="General_Group_Code">Hlavní skupina</label>
+                        <lookup asp-for="General_Group_Code" entity="GeneralGroup" compact="true" />
                         <span asp-validation-for="General_Group_Code" class="text-danger small"></span>
                     </div>
 
-                    <div class="cardis-field">
-                        <label class="form-label" for="VAT_Group_Code">DPH skupina</label>
-                        <lookup asp-for="VAT_Group_Code" entity="VatGroup" />
+                    <div class="cardis-field cardis-ctl-group">
+                        <label class="form-label" for="VAT_Group_Code">DPH</label>
+                        <lookup asp-for="VAT_Group_Code" entity="VatGroup" compact="true" />
                         <span asp-validation-for="VAT_Group_Code" class="text-danger small"></span>
                     </div>
 
-                    <div class="cardis-field">
-                        <label class="form-label" for="Customer_Posting_Group">Zákaznická účetní skupina</label>
-                        <lookup asp-for="Customer_Posting_Group" entity="CustomerPostingGroup" />
+                    <div class="cardis-field cardis-ctl-group">
+                        <label class="form-label" for="Customer_Posting_Group">Zákaznická skupina</label>
+                        <lookup asp-for="Customer_Posting_Group" entity="CustomerPostingGroup" compact="true" />
                         <span asp-validation-for="Customer_Posting_Group" class="text-danger small"></span>
                     </div>
                 </div>
+
+                @* The payer's name, like the customer's: the lookup writes it here and the
+                   save carries it, so the document keeps the name it was billed to. *@
+                <input type="hidden" asp-for="Bill_to_Customer_Name" />
             </div>
         </document-panel>
     </form>

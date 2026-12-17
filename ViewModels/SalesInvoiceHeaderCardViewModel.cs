@@ -26,6 +26,21 @@ namespace CARDIS.ViewModels
         public string? Customer_No { get; set; }
         public string? Sell_to_Customer_Name { get; set; }
 
+        /// <summary>
+        /// Who the invoice is made out to. The same as the customer unless someone says
+        /// otherwise - a fleet whose bills go to its leasing company, say.
+        /// </summary>
+        public string? Bill_to_Customer_No { get; set; }
+        public string? Bill_to_Customer_Name { get; set; }
+
+        /// <summary>The contact on the document, taken from the payer when they are picked.</summary>
+        [StringLength(30)]
+        public string? Phone_No { get; set; }
+
+        [StringLength(100)]
+        [EmailAddress(ErrorMessage = "Zadejte platný e-mail.")]
+        public string? E_Mail { get; set; }
+
         public string? General_Group_Code { get; set; }
         public string? VAT_Group_Code { get; set; }
         public string? Currency_Code { get; set; }
