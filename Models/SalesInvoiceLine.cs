@@ -49,6 +49,13 @@ namespace CARDIS.Models
         [StringLength(100)]
         public string? Description_2 { get; set; }
 
+        /// <summary>
+        /// Percent knocked off this line, the same field Purchase_Line already carries.
+        /// Empty means no discount: Line_Amount is then quantity times price, exactly as
+        /// before, so no existing line changes value.
+        /// </summary>
+        public decimal? Line_Discount_Percent { get; set; }
+
         public decimal? Line_Amount { get; set; }
         public decimal? VAT_Percent { get; set; }
         public decimal? Amount_Including_VAT { get; set; }

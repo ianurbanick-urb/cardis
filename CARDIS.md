@@ -806,6 +806,103 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   `document-header="SaveHeader"` a controller poděď z 
   `DocumentCardController`. Napojené jsou nákupní, prodejní 
   i servisní karta. 
+- Prodejní **objednávka** má od úlohy s kostrou vlastní rozvržení – 
+  viz „Kostra dokladu „hlavička + řádky““ níž. Všechno z této 
+  kapitoly (autosave, `_CardAction`, `PostedHeaderFields`) pro ni 
+  platí dál, mění se jen rozvržení a způsob ukládání řádků. 
+
+## Kostra dokladu „hlavička + řádky“ (zatím prodejní objednávka)
+- Prodejní **objednávka** se kreslí jinou cestou než ostatní prodejní
+  doklady: `Card` se po načtení modelu rozdělí a pro `Document_Type
+  == "Order"` vrátí `Views/SalesInvoiceHeaders/OrderCard.cshtml`.
+  Nabídka, faktura a dobropis dál jedí původní `Card.cshtml`, stejně
+  jako nákupní a servisní karty – kostru přebírá jeden doklad po
+  druhém a stará view zůstává nedotčená.
+- Sdílené díly jsou v `Views/Shared/Documents/`:
+  `_DocumentTitleBar.cshtml` (název, štítek stavu, lišta akcí),
+  `_DocumentActionList.cshtml` (jen tlačítka lišty, aby šla po akci
+  překreslit), `_DocumentLines.cshtml` (tabulka řádků i s vkládacím
+  řádkem) a `_DocumentLineCover.cshtml` (buňka krytí). Modely k nim
+  jsou v `ViewModels/DocumentCardViewModels.cs`
+  (`DocumentTitleBarViewModel`, `DocumentStatusChip`,
+  `DocumentLinesViewModel`, `DocumentFact`). Nákupní objednávka je
+  naplní dodavatelem a vlastními akcemi, nic se kvůli tomu nekopíruje.
+- Panel (bílá karta s nadpisem, volitelně sbalitelný a ukotvený)
+  kreslí tag helper `<document-panel title= collapsible= storage-key=
+  sticky= collapsed=>` (`TagHelpers/DocumentPanelTagHelper.cs`).
+  Je to tag helper, ne partial: partial neumí dostat obsah jako
+  parametr, musel by dostat model popisující každé pole.
+- **Akce dokladu patří nahoru, akce řádků nad tabulku.** Účtovat,
+  Smazat a Zpět na seznam jsou v titulní liště; Přidat řádek,
+  Rezervovat (Automaticky / Jen sklad / Jen sešit / Jen sešit –
+  rychlý / Zrušit) a případné další patří do lišty nad řádky. Lišta
+  je seznam `DocumentActionViewModel`, takže přidat tlačítko znamená
+  přidat položku.
+- **Ukládání řádků bez načtení stránky.** Přidání, úprava, smazání
+  řádku i rezervace jdou přes `fetch` s hlavičkou
+  `X-Requested-With: fetch`; server pozná dotaz přes
+  `PartialRendering.IsFetchRequest()` a místo přesměrování vrátí JSON
+  s překresleným fragmentem (`RenderPartialToStringAsync`). Bez JS
+  tytéž akce dál posílají formulář a končí přesměrováním na kartu –
+  žádný zvláštní endpoint pro AJAX nevznikl.
+  * `AddLine`, `DeleteLine` a `Reserve` vracejí celou tabulku
+    (`html`), součty hlavičky a překreslenou lištu akcí
+    (`actionsHtml`) – zrušení poslední rezervace je právě ta změna,
+    po které Smazat zase jde.
+  * `UpdateLine` (nová akce pro úpravu buňky) vrací jen to, co se
+    změnilo: částku řádku, součty a buňku krytí. Tabulka se
+    nepřekresluje, takže kurzor zůstane, kde byl.
+  * **Při odmítnutí se fragment nepřekresluje vůbec** – rozepsané
+    hodnoty by jinak zmizely. Hláška jde nad tabulku, buňka dostane
+    `is-invalid`.
+- Klient je `wwwroot/js/document-card.js` + `wwwroot/css/document-card.css`
+  (oboje v `_Layout.cshtml` pro celou aplikaci). JS řeší: ukotvení
+  (výšky horní a titulní lišty se měří a zapisují do CSS proměnných,
+  protože název se v úzkém okně zalomí), sbalování panelů
+  (`localStorage`, vše v `try/catch`), obnovu pozice scrollu po plném
+  načtení (`sessionStorage`, ukládá se na `submit` i `pagehide`),
+  rozsah u tlačítek („3 označené“ / „všechny: 12“), Enter ve
+  vkládacím řádku a ochranu proti dvojímu odeslání.
+- **Ptá se na stránce, ne přes `window.confirm`.** Lišta
+  `[data-lines-confirm]` nad tabulkou. Listener na submit je
+  v **capture** fázi, aby doběhl dřív než delegovaný `data-confirm`
+  ve `site.js` – jinak by se uživatel ptal dvakrát.
+- Formulář hlavičky je `display: contents` (`.cardis-doc-header-form`):
+  ukotvený panel se drží jen uvnitř svého rodiče a formulář vysoký
+  jako dva panely by ho pustil, jakmile začnou řádky.
+- Tabulka řádků má `table-layout: fixed` a `min-width`; když se
+  nevejde, posouvá se ve svém kontejneru (`.cardis-table-scroll`
+  s `overflow-x: auto` **a `contain: paint`** – samotné `overflow-x`
+  v Chromu nestačí, široká tabulka protlačí celou stránku). Sloupce,
+  které se do řádku nevejdou (skupina zboží, DPH skupina, lokace),
+  jsou v rozbalovacím detailu řádku.
+- Buňka „Rezervace a krytí“ používá hotové
+  `ReservationCoverageService.BadgeFor`; `Variant` je od této úlohy
+  název CARDIS štítku (`stock` zelený, `transit` modrý, `worksheet`
+  žlutý, `none` červený, `mixed` šedý), ne bootstrapovská přípona.
+- **Typ a Číslo se na hotovém řádku needitují.** Změnit je znamená
+  přepočítat všechna doplněná pole a znovu ověřit sliby na řádku;
+  řádek se přetypuje smazáním a novým zadáním.
+- Výchozí hodnoty nového dokladu: `Document_Date` = dnešek a
+  `Salesperson_Code` podle přihlášeného uživatele se zapisují už při
+  založení (`CreateDocumentAsync`), ne až při prvním uložení.
+- Sloupec **Sleva %** (`Line_Discount_Percent`, migrace 033) je na
+  prodejním řádku nový – `Purchase_Line` ho měl, ale v CARDIS ho nic
+  nepoužívalo. Částka = množství × cena × (1 − sleva/100); prázdná
+  sleva nechá dosavadní řádky beze změny. Kopíruje se i do
+  zaúčtovaného řádku.
+
+## Levé menu: pruh ikon nebo plná šířka
+- `Views/Shared/Components/NavMenu/Default.cshtml` kreslí skupiny
+  jako `[data-nav-group]` s tlačítkem a vysouvacím seznamem. Ikonu
+  skupiny dává `NavMenuViewComponent.GroupIcon` (Sklad, Prodej,
+  Nákup, Vozidla, Kartotéky, Servis), skupina bez názvu s jedinou
+  položkou (Setup) se kreslí jako samostatný odkaz.
+- `.cardis-shell` nese `data-nav="full" | "rail"`. V režimu `rail` má
+  pruh 56 px, popisky se schovají a seznam skupiny se otevře jako
+  plovoucí panel (`:hover`, `:focus-within` nebo `aria-expanded`).
+  Volbu si pamatuje `localStorage` (`cardis.nav.width`). Pod 992 px
+  se pruh vypne a menu se chová jako dřív.
 
 ## Mazání (karty, doklady, řádky)
 - Cizí klíče v databázi nejsou, takže integritu při mazání hlídá 

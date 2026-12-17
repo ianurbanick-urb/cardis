@@ -1,4 +1,5 @@
-﻿using CARDIS.Authorization;
+﻿using System.Globalization;
+using CARDIS.Authorization;
 using CARDIS.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -205,8 +206,23 @@ namespace CARDIS.Controllers
                 Document_No = documentNo,
                 Status = "Draft",
                 Branch_ID = _currentUser.BranchCode,
+
+                // The day the document came into being. Filled here rather than left for the
+                // user: every document has one, it is almost always today, and a card that
+                // opens with the box empty makes the user type what the system already knows.
+                Document_Date = DateOnly.FromDateTime(DateTime.Today),
+
                 Location_Code = locationCode
             };
+
+            // Who is selling. AspNetUsers.Salesperson_Code is the link, the same one the
+            // defaults service reads when a customer is picked - so the document and the card
+            // agree about it from the moment it exists.
+            header.Salesperson_Code = await _context.Users
+                .AsNoTracking()
+                .Where(u => u.Id == _currentUser.UserId)
+                .Select(u => u.Salesperson_Code)
+                .FirstOrDefaultAsync();
 
             _context.SalesInvoiceHeaders.Add(header);
             await _context.SaveChangesAsync();
@@ -277,26 +293,7 @@ namespace CARDIS.Controllers
                 ViewBag.ConvertedToOrderNo = convertedOrder;
             }
 
-            vm.Lines = await _context.SalesInvoiceLines
-                .Where(l => l.Document_Type == documentType && l.Document_No == no)
-                .OrderBy(l => l.Line_No)
-                .Select(l => new SalesInvoiceLineRowViewModel
-                {
-                    Line_No = l.Line_No,
-                    Type = l.Type,
-                    No_ = l.No_,
-                    Location_Code = l.Location_Code,
-                    Description = l.Description,
-                    Unit_of_Measure = l.Unit_of_Measure,
-                    Quantity = l.Quantity,
-                    Unit_Price = l.Unit_Price,
-                    Product_Group_Code = l.Product_Group_Code,
-                    Line_Amount = l.Line_Amount,
-                    VAT_Percent = l.VAT_Percent,
-                    Amount_Including_VAT = l.Amount_Including_VAT,
-                    Reserved_Quantity = l.Reserved_Quantity
-                })
-                .ToListAsync();
+            vm.Lines = await LineRowsAsync(documentType, no);
 
             FillLineTypeChoices(vm, vm.Lines.Select(l => l.Type));
 
@@ -311,16 +308,7 @@ namespace CARDIS.Controllers
                 vm.CanCancelReservation =
                     _currentUser.HasPermission(Permissions.SalesOrderCancelReservation);
 
-                var coverage = await _coverage.ForOrderAsync(header.Document_No);
-
-                foreach (var line in vm.Lines)
-                {
-                    if (coverage.TryGetValue(line.Line_No, out var lineCoverage))
-                    {
-                        line.Coverage = lineCoverage;
-                        line.Coverage_Badge = _coverage.BadgeFor(lineCoverage);
-                    }
-                }
+                await ApplyCoverageAsync(header, vm.Lines);
             }
 
             if (TempData[ReservationSummaryKey] is string summaryJson)
@@ -331,10 +319,263 @@ namespace CARDIS.Controllers
 
             // Why Smazat cannot be pressed, straight from the guard that would refuse the
             // post anyway - so the button says it instead of the user finding out by trying.
-            ViewBag.DeleteRefusal = (await _deletionGuard.CheckDocumentAsync(
+            var deleteRefusal = (await _deletionGuard.CheckDocumentAsync(
                 DeletionModules.Sales, header.Document_Type, header.Document_No)).Message;
 
-            return View(vm);
+            ViewBag.DeleteRefusal = deleteRefusal;
+
+            // The sales order is the one document on the new skeleton. The others render the
+            // card they always have - the brief moves one document at a time, and the old
+            // view is untouched so nothing of theirs can be lost on the way.
+            if (header.Document_Type != "Order")
+            {
+                return View(vm);
+            }
+
+            await FillOrderCardAsync(vm, header, deleteRefusal);
+
+            return View("OrderCard", vm);
+        }
+
+        // ==================================================================
+        // The new document skeleton: title bar + header + lines
+        //
+        // Everything the shared pieces need is worked out here rather than in the view, so
+        // another document type can fill the same two view models and get the same card.
+        // ==================================================================
+
+        /// <summary>
+        /// Fills <see cref="SalesInvoiceHeaderCardViewModel.TitleBar"/> and
+        /// <see cref="SalesInvoiceHeaderCardViewModel.LinesPanel"/>, plus the spelled-out
+        /// values the header shows as plain text.
+        /// </summary>
+        private async Task FillOrderCardAsync(
+            SalesInvoiceHeaderCardViewModel vm, SalesInvoiceHeader header, string? deleteRefusal)
+        {
+            var editable = header.Status != "Converted";
+
+            vm.CustomerDisplayName = string.IsNullOrWhiteSpace(header.Customer_No)
+                ? null
+                : header.Sell_to_Customer_Name
+                  ?? await _context.Customers
+                      .AsNoTracking()
+                      .Where(c => c.CustomerNo == header.Customer_No)
+                      .Select(c => c.Name)
+                      .FirstOrDefaultAsync();
+
+            vm.BranchDisplay = string.IsNullOrWhiteSpace(header.Branch_ID)
+                ? null
+                : await _context.Branches
+                    .AsNoTracking()
+                    .Where(b => b.Code == header.Branch_ID)
+                    .Select(b => b.Description ?? b.Code)
+                    .FirstOrDefaultAsync() ?? header.Branch_ID;
+
+            vm.LocationDisplay = string.IsNullOrWhiteSpace(header.Location_Code)
+                ? null
+                : await _context.Locations
+                    .AsNoTracking()
+                    .Where(l => l.Code == header.Location_Code)
+                    .Select(l => l.Description)
+                    .FirstOrDefaultAsync() ?? header.Location_Code;
+
+            vm.SalespersonDisplay = await SalespersonDisplayAsync(header.Salesperson_Code);
+
+            vm.TitleBar = new DocumentTitleBarViewModel
+            {
+                Caption = "Prodejní objednávka",
+                DocumentNo = header.Document_No,
+                PartyName = vm.CustomerDisplayName,
+                PartyMissing = "zákazník nevybrán",
+                Status = OrderStatusChip(header, vm.Lines),
+                ShowSaveStatus = editable,
+                Actions = BuildOrderActions(header, editable, deleteRefusal)
+            };
+
+            vm.LinesPanel = BuildLinesPanel(vm, header, editable);
+        }
+
+        /// <summary>
+        /// Who is selling, in words. The document's own salesperson when it has one;
+        /// otherwise the signed-in user, which is what a document created now would be
+        /// stamped with - so the card never shows a blank where a name belongs.
+        /// </summary>
+        private async Task<string?> SalespersonDisplayAsync(string? code)
+        {
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                return _currentUser.IsSignedIn ? _currentUser.DisplayName : null;
+            }
+
+            var description = await _context.Salespersons
+                .AsNoTracking()
+                .Where(s => s.Code == code)
+                .Select(s => s.Description)
+                .FirstOrDefaultAsync();
+
+            return string.IsNullOrWhiteSpace(description) ? code : $"{description} ({code})";
+        }
+
+        /// <summary>
+        /// The state label beside the title, read from what the document already records -
+        /// no new column, and nothing that posting does not already decide.
+        /// </summary>
+        private static DocumentStatusChip OrderStatusChip(
+            SalesInvoiceHeader header, IReadOnlyList<SalesInvoiceLineRowViewModel> lines)
+        {
+            // Billing is the one state the order itself does not record - SalesOrderStatus
+            // stops at Shipped - so it is read from the lines, and only when everything that
+            // went out has been billed. Everything else is the stored status, translated.
+            var ordered = lines.Sum(l => l.Quantity ?? 0m);
+            var invoiced = lines.Sum(l => l.Quantity_Invoiced ?? 0m);
+
+            if (header.Status != SalesOrderStatus.Converted && invoiced > 0m)
+            {
+                return invoiced >= ordered && ordered > 0m
+                    ? new DocumentStatusChip("Fakturováno", "invoiced")
+                    : new DocumentStatusChip("Částečně fakturováno", "invoiced");
+            }
+
+            return header.Status switch
+            {
+                SalesOrderStatus.Converted => new DocumentStatusChip("Zkonvertováno", "closed"),
+                SalesOrderStatus.Shipped => new DocumentStatusChip("Vydáno", "shipped"),
+                SalesOrderStatus.PartiallyShipped => new DocumentStatusChip("Částečně vydáno", "shipped"),
+                _ => new DocumentStatusChip("Rozpracováno", "draft")
+            };
+        }
+
+        /// <summary>
+        /// The buttons that act on the document as a whole. A list rather than markup, so a
+        /// card gains a button by adding an entry here and the bar lays it out.
+        /// </summary>
+        private List<DocumentActionViewModel> BuildOrderActions(
+            SalesInvoiceHeader header, bool editable, string? deleteRefusal)
+        {
+            var actions = new List<DocumentActionViewModel>();
+
+            // Účtovat is not one irreversible step: it opens the dialog that chooses between
+            // shipping the goods, billing what already went out, or both. Drawn for anyone
+            // who may do either half - the dialog hides the half they may not.
+            if (editable && _currentUser.HasAnyPermission(
+                    Permissions.SalesShipmentPost, Permissions.SalesInvoicePost))
+            {
+                actions.Add(new DocumentActionViewModel
+                {
+                    Text = "Účtovat",
+                    Style = "btn-success",
+                    TestId = "post-document",
+                    Url = Url.Action("PostOrder", "SalesInvoiceHeaders", new { no = header.Document_No })
+                });
+            }
+
+            // Smazat sits apart from Účtovat: destructive, outlined, and last but for the way
+            // back. Drawn even when it cannot be used, with the guard's reason in its
+            // tooltip, so the user reads why instead of pressing to find out.
+            actions.Add(new DocumentActionViewModel
+            {
+                Text = "Smazat",
+                Style = "btn-outline-danger",
+                Controller = "SalesInvoiceHeaders",
+                Action = "Delete",
+                RequiredPermission = Permissions.Document("Sales", header.Document_Type, "Delete"),
+                DisabledReason = deleteRefusal,
+                SkipSave = true,
+                TestId = "delete-document",
+                Confirm = $"Smazat doklad {header.Document_No}? Doklad i všechny jeho řádky budou "
+                    + "nenávratně smazány a jeho číslo se znovu nepoužije.",
+                FormValues = new Dictionary<string, string?>
+                {
+                    ["documentType"] = header.Document_Type,
+                    ["no"] = header.Document_No
+                }
+            });
+
+            actions.Add(new DocumentActionViewModel
+            {
+                Text = "Zpět na seznam",
+                Style = "btn-secondary",
+                TestId = "back-to-list",
+                Url = Url.Action("Index", "SalesInvoiceHeaders", new { documentType = header.Document_Type })
+            });
+
+            return actions;
+        }
+
+        /// <summary>The lines panel: the rows, and where a change to one is posted.</summary>
+        private DocumentLinesViewModel BuildLinesPanel(
+            SalesInvoiceHeaderCardViewModel vm, SalesInvoiceHeader header, bool editable) =>
+            new()
+            {
+                DocumentType = header.Document_Type,
+                DocumentNo = header.Document_No,
+                Controller = "SalesInvoiceHeaders",
+                Editable = editable,
+
+                // Deleting a row is its own right, and the bin is drawn only for somebody who
+                // holds it - the server asks the guard again when one is pressed.
+                CanDelete = editable && _currentUser.HasPermission(
+                    Permissions.Document("Sales", header.Document_Type, "Delete")),
+
+                ShowSelection = vm.ShowReservationButton,
+                ShowCoverage = vm.ReservationsApply,
+                Rows = vm.Lines,
+                LineTypes = vm.LineTypes,
+                DefaultLineType = vm.DefaultLineType,
+                DefaultQuantity = vm.DefaultQuantity,
+                GeneralGroupCode = header.General_Group_Code,
+                LocationCode = header.Location_Code,
+                SalesPriceGroup = ViewBag.SalesPriceGroup as string,
+                Amount = header.Amount,
+                AmountIncludingVAT = header.Amount_Including_VAT
+            };
+
+        /// <summary>The rows of one document, as the card and the lines table show them.</summary>
+        private Task<List<SalesInvoiceLineRowViewModel>> LineRowsAsync(string documentType, string no) =>
+            _context.SalesInvoiceLines
+                .AsNoTracking()
+                .Where(l => l.Document_Type == documentType && l.Document_No == no)
+                .OrderBy(l => l.Line_No)
+                .Select(l => new SalesInvoiceLineRowViewModel
+                {
+                    Line_No = l.Line_No,
+                    Type = l.Type,
+                    No_ = l.No_,
+                    Location_Code = l.Location_Code,
+                    Description = l.Description,
+                    Unit_of_Measure = l.Unit_of_Measure,
+                    Quantity = l.Quantity,
+                    Unit_Price = l.Unit_Price,
+                    Product_Group_Code = l.Product_Group_Code,
+                    VAT_Prod_Posting_Group = l.VAT_Prod_Posting_Group,
+                    Line_Discount_Percent = l.Line_Discount_Percent,
+                    Line_Amount = l.Line_Amount,
+                    VAT_Percent = l.VAT_Percent,
+                    Amount_Including_VAT = l.Amount_Including_VAT,
+                    Reserved_Quantity = l.Reserved_Quantity,
+                    Quantity_Shipped = l.Quantity_Shipped,
+                    Quantity_Invoiced = l.Quantity_Invoiced
+                })
+                .ToListAsync();
+
+        /// <summary>
+        /// What is promising each row, for the cover label. A row the service says nothing
+        /// about cannot be reserved at all, and is left without a label - which the card
+        /// reads differently from a label saying "Bez krytí".
+        /// </summary>
+        private async Task ApplyCoverageAsync(
+            SalesInvoiceHeader header, List<SalesInvoiceLineRowViewModel> rows)
+        {
+            var coverage = await _coverage.ForOrderAsync(header.Document_No);
+
+            foreach (var line in rows)
+            {
+                if (coverage.TryGetValue(line.Line_No, out var lineCoverage))
+                {
+                    line.Coverage = lineCoverage;
+                    line.Coverage_Badge = _coverage.BadgeFor(lineCoverage);
+                }
+            }
         }
 
         /// <summary>
@@ -702,7 +943,10 @@ namespace CARDIS.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [HasDocumentPermission("Sales", "Edit")]
-        public async Task<IActionResult> AddLine(string documentType, string no, string? type, string? itemNo, string? description, string? locationCode, string? productGroupCode, decimal? quantity, decimal? unitPrice)
+        public async Task<IActionResult> AddLine(
+            string documentType, string no, string? type, string? itemNo, string? description,
+            string? locationCode, string? productGroupCode, decimal? quantity, decimal? unitPrice,
+            decimal? discountPercent = null, string? unitOfMeasure = null)
         {
             var header = await _context.SalesInvoiceHeaders
                 .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
@@ -715,7 +959,7 @@ namespace CARDIS.Controllers
             if (header.Status == "Converted")
             {
                 TempData["PostError"] = "Order byl již zkonvertován na Invoice a nelze dále upravovat.";
-                return RedirectToAction("Card", new { documentType, no });
+                return await LineOutcomeAsync(documentType, no);
             }
 
             // The card shows the default picked already, but the server is what decides it:
@@ -741,13 +985,13 @@ namespace CARDIS.Controllers
             if (lineNo.Error != null)
             {
                 TempData["PostError"] = lineNo.Error;
-                return RedirectToAction("Card", new { documentType, no });
+                return await LineOutcomeAsync(documentType, no);
             }
 
             if (!lineNo.IsKnown)
             {
                 TempData["PostError"] = $"'{itemNo}' není v číselníku {type} - vyberte hodnotu z nabídky.";
-                return RedirectToAction("Card", new { documentType, no });
+                return await LineOutcomeAsync(documentType, no);
             }
 
             var resolvedNo = lineNo.Code;
@@ -767,7 +1011,7 @@ namespace CARDIS.Controllers
             if (!isKnownLocation)
             {
                 TempData["PostError"] = $"'{locationCode}' není v číselníku Location - vyberte hodnotu z nabídky.";
-                return RedirectToAction("Card", new { documentType, no });
+                return await LineOutcomeAsync(documentType, no);
             }
 
             locationCode = resolvedLocationCode;
@@ -781,7 +1025,7 @@ namespace CARDIS.Controllers
             else if (!_currentUser.IsLocationAllowed(locationCode))
             {
                 TempData["PostError"] = $"Lokace {locationCode} není mezi vašimi lokacemi.";
-                return RedirectToAction("Card", new { documentType, no });
+                return await LineOutcomeAsync(documentType, no);
             }
 
             var (isKnownProductGroup, resolvedPostedProductGroupCode) = await this.ResolveAsync("ProductGroup", productGroupCode);
@@ -789,7 +1033,7 @@ namespace CARDIS.Controllers
             if (!isKnownProductGroup)
             {
                 TempData["PostError"] = $"'{productGroupCode}' není v číselníku Product Group - vyberte hodnotu z nabídky.";
-                return RedirectToAction("Card", new { documentType, no });
+                return await LineOutcomeAsync(documentType, no);
             }
 
             productGroupCode = resolvedPostedProductGroupCode;
@@ -818,7 +1062,7 @@ namespace CARDIS.Controllers
             {
                 TempData["PostError"] = defaults.Warning;
 
-                return RedirectToAction("Card", new { documentType, no });
+                return await LineOutcomeAsync(documentType, no);
             }
 
             if (defaults.Warning != null)
@@ -830,7 +1074,7 @@ namespace CARDIS.Controllers
             unitPrice ??= defaults.Price;
 
             var vatPercent = defaults.VAT_Percent ?? 0m;
-            var lineAmount = quantity.HasValue && unitPrice.HasValue ? quantity * unitPrice : null;
+            var lineAmount = LineAmountOf(quantity, unitPrice, discountPercent);
 
             _context.SalesInvoiceLines.Add(new SalesInvoiceLine
             {
@@ -844,9 +1088,12 @@ namespace CARDIS.Controllers
                 Description_2 = defaults.Description_2,
                 Product_Group_Code = string.IsNullOrWhiteSpace(productGroupCode) ? defaults.Product_Group_Code : productGroupCode,
                 VAT_Prod_Posting_Group = defaults.VAT_Prod_Posting_Group,
-                Unit_of_Measure = defaults.Unit_of_Measure,
+                Unit_of_Measure = string.IsNullOrWhiteSpace(unitOfMeasure)
+                    ? defaults.Unit_of_Measure
+                    : unitOfMeasure,
                 Quantity = quantity,
                 Unit_Price = unitPrice,
+                Line_Discount_Percent = discountPercent,
                 Line_Amount = lineAmount,
                 VAT_Percent = defaults.VAT_Percent,
                 Amount_Including_VAT = lineAmount.HasValue ? lineAmount * (1 + vatPercent / 100m) : null
@@ -855,7 +1102,327 @@ namespace CARDIS.Controllers
             await _context.SaveChangesAsync();
             await RecalculateHeaderTotalsAsync(documentType, no);
 
-            return RedirectToAction("Card", new { documentType, no });
+            return await LineOutcomeAsync(documentType, no);
+        }
+
+        /// <summary>
+        /// One row, changed in place. The card posts the whole row - every cell points at
+        /// the row's own form - so a value the server fixed on the way is not left behind by
+        /// a later edit to the cell beside it.
+        ///
+        /// Type and No. are not here: they are what the rest of the row was derived from,
+        /// and changing them would mean re-deriving every default and re-checking the
+        /// promises standing on the line. A row is retyped by deleting it and adding another.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [HasDocumentPermission("Sales", "Edit")]
+        public async Task<IActionResult> UpdateLine(
+            string documentType, string no, int lineNo,
+            string? description, string? unitOfMeasure, decimal? quantity, decimal? unitPrice,
+            decimal? discountPercent, string? locationCode, string? productGroupCode)
+        {
+            var header = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
+
+            if (header == null)
+            {
+                return NotFound();
+            }
+
+            if (header.Status == "Converted")
+            {
+                TempData["PostError"] = "Doklad byl zkonvertován a nelze ho dále upravovat.";
+
+                return await LineOutcomeAsync(documentType, no);
+            }
+
+            var line = await _context.SalesInvoiceLines
+                .FirstOrDefaultAsync(l => l.Document_Type == documentType
+                                          && l.Document_No == no
+                                          && l.Line_No == lineNo);
+
+            if (line == null)
+            {
+                TempData["PostError"] = $"Řádek {lineNo} už neexistuje.";
+
+                return await LineOutcomeAsync(documentType, no);
+            }
+
+            // What has gone out or been billed is history, and the card draws those cells as
+            // text - but a direct post does not go through the card.
+            if ((line.Quantity_Shipped ?? 0m) > 0m || (line.Quantity_Invoiced ?? 0m) > 0m)
+            {
+                TempData["PostError"] =
+                    $"Řádek {lineNo} už byl vydán nebo vyfakturován a nelze ho měnit.";
+
+                return await LineOutcomeAsync(documentType, no);
+            }
+
+            // Cutting a line below what somebody is counting on is the reservation service's
+            // decision, not this action's - the same question deleting a line asks.
+            if (quantity != line.Quantity)
+            {
+                var refusal = await _reservations.CheckLineChangeAsync(
+                    ReservationSourceType.SalesLine, no, lineNo, quantity);
+
+                if (refusal != null)
+                {
+                    // The service says what is wrong; the card says where to put it right,
+                    // the same way a refused line deletion does.
+                    TempData["PostError"] = $"Řádek {lineNo}: {refusal} Rezervace zrušíte "
+                        + "nad řádky přes Rezervovat -> Zrušit rezervaci, nebo v okně "
+                        + "Rezervace řádku (odkaz u rezervovaného množství).";
+                    TempData["ReservationRefusalLine"] = lineNo;
+
+                    return await LineOutcomeAsync(documentType, no);
+                }
+            }
+
+            // Both are type-ahead fields over a lookup table, so what arrives is whatever was
+            // typed: it has to be checked and spelled the way the table spells it.
+            var (isKnownLocation, resolvedLocation) = await this.ResolveAsync("Location", locationCode);
+
+            if (!isKnownLocation)
+            {
+                TempData["PostError"] = $"'{locationCode}' není v číselníku Location - vyberte hodnotu z nabídky.";
+
+                return await LineOutcomeAsync(documentType, no);
+            }
+
+            if (!string.IsNullOrWhiteSpace(resolvedLocation)
+                && !_currentUser.IsLocationAllowed(resolvedLocation))
+            {
+                TempData["PostError"] = $"Lokace {resolvedLocation} není mezi vašimi lokacemi.";
+
+                return await LineOutcomeAsync(documentType, no);
+            }
+
+            var (isKnownGroup, resolvedGroup) = await this.ResolveAsync("ProductGroup", productGroupCode);
+
+            if (!isKnownGroup)
+            {
+                TempData["PostError"] = $"'{productGroupCode}' není v číselníku Product Group - vyberte hodnotu z nabídky.";
+
+                return await LineOutcomeAsync(documentType, no);
+            }
+
+            if (discountPercent is < 0m or > 100m)
+            {
+                TempData["PostError"] = "Sleva musí být mezi 0 a 100 %.";
+
+                return await LineOutcomeAsync(documentType, no);
+            }
+
+            line.Description = string.IsNullOrWhiteSpace(description) ? null : description;
+            line.Unit_of_Measure = string.IsNullOrWhiteSpace(unitOfMeasure) ? null : unitOfMeasure;
+            line.Quantity = quantity;
+            line.Unit_Price = unitPrice;
+            line.Line_Discount_Percent = discountPercent;
+            line.Product_Group_Code = string.IsNullOrWhiteSpace(resolvedGroup) ? null : resolvedGroup;
+
+            // An empty location falls back to the document's own, the same rule a new line
+            // follows - a stock line with no location cannot be reserved or shipped.
+            line.Location_Code = string.IsNullOrWhiteSpace(resolvedLocation)
+                ? header.Location_Code
+                : resolvedLocation;
+
+            var vatPercent = line.VAT_Percent ?? 0m;
+
+            line.Line_Amount = LineAmountOf(quantity, unitPrice, discountPercent);
+            line.Amount_Including_VAT = line.Line_Amount.HasValue
+                ? line.Line_Amount * (1 + vatPercent / 100m)
+                : null;
+
+            await _context.SaveChangesAsync();
+            await RecalculateHeaderTotalsAsync(documentType, no);
+
+            if (!this.IsFetchRequest())
+            {
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            // Only what changed goes back: the row's amount, the document's totals, the
+            // cover, and the values the server spelled differently. Re-rendering the table
+            // would move the cursor out from under whoever is still typing in it.
+            await _context.Entry(header).ReloadAsync();
+
+            var row = (await LineRowsAsync(documentType, no))
+                .FirstOrDefault(r => r.Line_No == lineNo);
+
+            string? coverHtml = null;
+
+            if (row != null && documentType == "Order")
+            {
+                await ApplyCoverageAsync(header, new List<SalesInvoiceLineRowViewModel> { row });
+
+                coverHtml = await this.RenderPartialToStringAsync(
+                    "Documents/_DocumentLineCover",
+                    new DocumentLineCoverViewModel(row, "SalesInvoiceHeaders", no));
+            }
+
+            return Json(new
+            {
+                ok = true,
+                lineNo,
+                lineAmount = Money(line.Line_Amount),
+                amount = Money(header.Amount),
+                amountInclVat = Money(header.Amount_Including_VAT),
+                coverHtml,
+                warning = TakeMessage("LineWarning"),
+                fields = new Dictionary<string, string?>
+                {
+                    ["description"] = line.Description,
+                    ["unitOfMeasure"] = line.Unit_of_Measure,
+                    ["locationCode"] = line.Location_Code,
+                    ["productGroupCode"] = line.Product_Group_Code
+                }
+            });
+        }
+
+        // ------------------------------------------------------------------
+        // What a line action answers with
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Quantity times price, less the discount. The one place the figure is worked out,
+        /// so adding a row and changing one cannot come to different answers. An empty
+        /// discount is no discount, which is what every line written before it existed has.
+        /// </summary>
+        private static decimal? LineAmountOf(decimal? quantity, decimal? unitPrice, decimal? discountPercent)
+        {
+            if (!quantity.HasValue || !unitPrice.HasValue)
+            {
+                return null;
+            }
+
+            var gross = quantity.Value * unitPrice.Value;
+
+            return discountPercent is > 0m
+                ? gross * (1m - discountPercent.Value / 100m)
+                : gross;
+        }
+
+        private static string Money(decimal? value) =>
+            (value ?? 0m).ToString("0.00", CultureInfo.InvariantCulture);
+
+        /// <summary>Reads a one-off message and takes it off the next page's hands.</summary>
+        private string? TakeMessage(string key)
+        {
+            var value = TempData[key] as string;
+
+            TempData.Remove(key);
+
+            return value;
+        }
+
+        /// <summary>
+        /// How a line action answers. Without fetch it is the redirect it has always been, so
+        /// a form posted with no JavaScript behaves exactly as before. With fetch it is the
+        /// table re-rendered and the totals the header shows, so the page is not reloaded and
+        /// the sticky header stays where it is.
+        /// </summary>
+        private async Task<IActionResult> LineOutcomeAsync(string documentType, string no)
+        {
+            if (!this.IsFetchRequest())
+            {
+                return RedirectToAction("Card", new { documentType, no });
+            }
+
+            var error = TakeMessage("PostError");
+            var warning = TakeMessage("LineWarning");
+            var notice = TakeMessage("LineNotice");
+
+            // A refusal leaves the table exactly as the user left it. Re-rendering would
+            // throw away whatever is half-typed in the insert row, which is the one thing
+            // they would then have to type again.
+            if (error != null)
+            {
+                return Json(new { ok = false, error, warning, notice });
+            }
+
+            var panel = await LinesPanelAsync(documentType, no);
+
+            if (panel == null)
+            {
+                return Json(new { ok = false, error = "Doklad už neexistuje." });
+            }
+
+            return Json(new
+            {
+                ok = true,
+                html = await this.RenderPartialToStringAsync("Documents/_DocumentLines", panel),
+                actionsHtml = await ActionBarHtmlAsync(documentType, no),
+                amount = Money(panel.Amount),
+                amountInclVat = Money(panel.AmountIncludingVAT),
+                warning,
+                notice
+            });
+        }
+
+        /// <summary>
+        /// The action bar as it stands now, for a fetch that may have changed what the
+        /// document allows. Cancelling the last reservation is the case that matters:
+        /// Smazat becomes possible, and the button would otherwise stay dead until the
+        /// next page load.
+        /// </summary>
+        private async Task<string?> ActionBarHtmlAsync(string documentType, string no)
+        {
+            var header = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
+
+            if (header == null)
+            {
+                return null;
+            }
+
+            var refusal = (await _deletionGuard.CheckDocumentAsync(
+                DeletionModules.Sales, documentType, no)).Message;
+
+            var actions = BuildOrderActions(header, header.Status != "Converted", refusal);
+
+            return await this.RenderPartialToStringAsync("Documents/_DocumentActionList", actions);
+        }
+
+        /// <summary>
+        /// The lines panel on its own, for the fragment a fetch gets back. Built out of the
+        /// same pieces the card builds it from, so the table that comes back is the table the
+        /// card would have rendered.
+        /// </summary>
+        private async Task<DocumentLinesViewModel?> LinesPanelAsync(string documentType, string no)
+        {
+            var header = await _context.SalesInvoiceHeaders
+                .AsNoTracking()
+                .FirstOrDefaultAsync(h => h.Document_Type == documentType && h.Document_No == no);
+
+            if (header == null)
+            {
+                return null;
+            }
+
+            var vm = new SalesInvoiceHeaderCardViewModel
+            {
+                Document_Type = documentType,
+                Document_No = no,
+                Lines = await LineRowsAsync(documentType, no)
+            };
+
+            FillLineTypeChoices(vm, vm.Lines.Select(l => l.Type));
+
+            vm.ReservationsApply = documentType == "Order" && header.Status != "Converted";
+
+            if (vm.ReservationsApply)
+            {
+                vm.CanReserve = _currentUser.HasPermission(Permissions.SalesOrderReserve);
+                vm.CanCancelReservation =
+                    _currentUser.HasPermission(Permissions.SalesOrderCancelReservation);
+
+                await ApplyCoverageAsync(header, vm.Lines);
+            }
+
+            ViewBag.SalesPriceGroup = await SalesPriceGroupAsync(header);
+
+            return BuildLinesPanel(vm, header, header.Status != "Converted");
         }
 
         [HttpPost]
@@ -888,12 +1455,12 @@ namespace CARDIS.Controllers
                     return RedirectToAction("Index", new { documentType });
                 }
 
-                return RedirectToAction("Card", new { documentType, no });
+                return await LineOutcomeAsync(documentType, no);
             }
 
             await RecalculateHeaderTotalsAsync(documentType, no);
 
-            return RedirectToAction("Card", new { documentType, no });
+            return await LineOutcomeAsync(documentType, no);
         }
 
         /// <summary>
@@ -1663,13 +2230,24 @@ namespace CARDIS.Controllers
 
             if (!_currentUser.HasPermission(required))
             {
+                // The card hides the option, so this is either a direct post or a page that
+                // was left open while the right was taken away. A fetch is told in the same
+                // shape it expects, because the 403 page is HTML and would read as a crash.
+                if (this.IsFetchRequest())
+                {
+                    Response.StatusCode = StatusCodes.Status403Forbidden;
+
+                    return Json(new { ok = false, error = "K této akci nemáte oprávnění." });
+                }
+
                 return RedirectToAction("Denied", "Account");
             }
 
             if (!ReservationMode.All.Contains(mode) && !canceling)
             {
                 TempData["PostError"] = "Neznámý způsob rezervace.";
-                return RedirectToAction("Card", new { documentType = "Order", no });
+
+                return await LineOutcomeAsync("Order", no);
             }
 
             // PurchaseOnly is a mode the service has and this card does not offer: the brief
@@ -1678,7 +2256,8 @@ namespace CARDIS.Controllers
             if (mode == ReservationMode.PurchaseOnly)
             {
                 TempData["PostError"] = "Rezervace jen z nákupu se z karty neprovádí.";
-                return RedirectToAction("Card", new { documentType = "Order", no });
+
+                return await LineOutcomeAsync("Order", no);
             }
 
             var header = await _context.SalesInvoiceHeaders
@@ -1692,7 +2271,8 @@ namespace CARDIS.Controllers
             if (header.Status == "Converted")
             {
                 TempData["PostError"] = "Order byl již zkonvertován na Invoice a nelze dále upravovat.";
-                return RedirectToAction("Card", new { documentType = "Order", no });
+
+                return await LineOutcomeAsync("Order", no);
             }
 
             var lines = await _context.SalesInvoiceLines
@@ -1802,9 +2382,29 @@ namespace CARDIS.Controllers
                 });
             }
 
-            TempData[ReservationSummaryKey] = System.Text.Json.JsonSerializer.Serialize(summary);
+            // Without fetch the outcome waits in TempData for the card to be redirected to;
+            // with fetch the card is not reloading, so it travels back with the answer and
+            // lands above the rows it is about.
+            if (!this.IsFetchRequest())
+            {
+                TempData[ReservationSummaryKey] = System.Text.Json.JsonSerializer.Serialize(summary);
 
-            return RedirectToAction("Card", new { documentType = "Order", no });
+                return RedirectToAction("Card", new { documentType = "Order", no });
+            }
+
+            var panel = await LinesPanelAsync("Order", no);
+
+            return Json(new
+            {
+                ok = true,
+                html = panel == null
+                    ? null
+                    : await this.RenderPartialToStringAsync("Documents/_DocumentLines", panel),
+                actionsHtml = await ActionBarHtmlAsync("Order", no),
+                amount = Money(panel?.Amount),
+                amountInclVat = Money(panel?.AmountIncludingVAT),
+                summaryHtml = await this.RenderPartialToStringAsync("_ReservationSummary", summary)
+            });
         }
 
         /// <summary>

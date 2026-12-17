@@ -1,0 +1,17 @@
+@model List<CARDIS.ViewModels.DocumentActionViewModel>
+
+@*
+    The buttons of a document's action bar, on their own so the card can redraw them after
+    an action that never reloaded the page: cancelling the last reservation is what makes
+    Smazat possible, and a button left disabled would be lying about it.
+
+    The wrapper is display: contents (see .cardis-doc-action-list) so the bar's own spacing
+    still applies to the buttons inside it.
+*@
+
+<div class="cardis-doc-action-list" data-doc-action-list>
+    @foreach (var action in Model)
+    {
+        <partial name="_CardAction" model="action" />
+    }
+</div>

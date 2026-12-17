@@ -1,4 +1,11 @@
-@model IEnumerable<CARDIS.ViewModels.NavMenuGroupViewModel>
+﻿@model IEnumerable<CARDIS.ViewModels.NavMenuGroupViewModel>
+
+@*
+    The left menu, drawn once and read two ways. The shell carries data-nav="rail" or "full"
+    (wwwroot/js/document-card.js remembers which), and the stylesheet decides whether a
+    group's list sits under its heading or floats out beside its icon - so switching does not
+    re-render the menu and the items are in the page either way.
+*@
 
 @if (!Model.Any())
 {
@@ -7,25 +14,66 @@
     </div>
 }
 
-@foreach (var group in Model)
-{
-    <div class="cardis-menu-group">
-        @if (!string.IsNullOrWhiteSpace(group.GroupName))
+<div class="cardis-menu">
+    @foreach (var group in Model)
+    {
+        @if (group.IsSingleLink)
         {
-            <div class="cardis-menu-group-title">@group.GroupName</div>
+            @* Setup is a group of one; opening a panel to show a single item is a step
+               for nothing, so the rail draws it as the link it is. *@
+            var only = group.Items[0];
+
+            <div class="cardis-menu-group cardis-menu-group-single">
+                <ul class="cardis-menu-list">
+                    <li>
+                        <a class="cardis-menu-link @(only.IsActive ? "active" : "")"
+                           title="@only.Title"
+                           asp-controller="@only.Controller" asp-action="@only.Action"
+                           asp-all-route-data="@only.RouteValues">
+                            <i class="bi @only.Icon" aria-hidden="true"></i>
+                            <span class="cardis-menu-text">@only.Title</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
         }
-        <ul class="cardis-menu-list">
-            @foreach (var item in group.Items)
-            {
-                <li>
-                    <a class="cardis-menu-link @(item.IsActive ? "active" : "")"
-                       asp-controller="@item.Controller" asp-action="@item.Action"
-                       asp-all-route-data="@item.RouteValues">
-                        <i class="bi @item.Icon"></i>
-                        <span>@item.Title</span>
-                    </a>
-                </li>
-            }
-        </ul>
-    </div>
-}
+        else
+        {
+        <div class="cardis-menu-group" data-nav-group>
+            @* The heading in the full menu, and the button that opens the group in the
+               rail. One element, because a second would have to be kept in step with it. *@
+            <button type="button" class="cardis-menu-group-title" data-nav-group-toggle
+                    aria-expanded="false" title="@group.GroupName">
+                <i class="bi @group.Icon cardis-menu-group-icon" aria-hidden="true"></i>
+                <span class="cardis-menu-text">@group.GroupName</span>
+            </button>
+
+            <ul class="cardis-menu-list" data-nav-group-list>
+                <li class="cardis-menu-flyout-title">@group.GroupName</li>
+
+                @foreach (var item in group.Items)
+                {
+                    <li>
+                        <a class="cardis-menu-link @(item.IsActive ? "active" : "")"
+                           title="@item.Title"
+                           asp-controller="@item.Controller" asp-action="@item.Action"
+                           asp-all-route-data="@item.RouteValues">
+                            <i class="bi @item.Icon" aria-hidden="true"></i>
+                            <span class="cardis-menu-text">@item.Title</span>
+                        </a>
+                    </li>
+                }
+            </ul>
+        </div>
+        }
+    }
+</div>
+
+<div class="cardis-menu-foot">
+    <button type="button" class="cardis-menu-width" data-nav-toggle
+            aria-label="Rozbalit menu" data-test="nav-toggle">
+        <i class="bi bi-chevron-double-right cardis-nav-icon-expand" aria-hidden="true"></i>
+        <i class="bi bi-chevron-double-left cardis-nav-icon-collapse" aria-hidden="true"></i>
+        <span class="cardis-menu-text" data-nav-toggle-text>Sbalit menu</span>
+    </button>
+</div>

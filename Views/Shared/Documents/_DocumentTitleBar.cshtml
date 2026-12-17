@@ -1,0 +1,34 @@
+﻿@model CARDIS.ViewModels.DocumentTitleBarViewModel
+
+@*
+    The top of a document card: what it is, who it is for, what state it is in, and the
+    actions that work on the document as a whole. Shared by every document type - a purchase
+    order fills the same view model with its vendor.
+
+    Actions on the rows (add, reserve, delete picked) are deliberately not here: they belong
+    above the table they act on, so the two bars never have to be told apart by reading them.
+*@
+
+<div class="cardis-doc-titlebar" data-doc-titlebar>
+    <div class="cardis-doc-titlebar-main">
+        @* The pieces as well as the finished line: picking a partner changes the title
+           without the page reloading, and the script rebuilds it from these. *@
+        <h1 class="cardis-doc-title" data-test="document-title" data-doc-title
+            data-caption="@Model.Caption" data-document-no="@Model.DocumentNo"
+            data-party-missing="@Model.PartyMissing">@Model.Heading</h1>
+
+        @if (Model.Status is { } status)
+        {
+            <span class="cardis-chip cardis-chip-@status.Variant" data-test="document-status">@status.Text</span>
+        }
+    </div>
+
+    <div class="cardis-doc-actions">
+        @if (Model.ShowSaveStatus)
+        {
+            <span class="document-save-status" data-save-status role="status" aria-live="polite"></span>
+        }
+
+        <partial name="Documents/_DocumentActionList" model="Model.Actions" />
+    </div>
+</div>

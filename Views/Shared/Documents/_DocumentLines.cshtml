@@ -1,0 +1,413 @@
+﻿@model CARDIS.ViewModels.DocumentLinesViewModel
+@using System.Globalization
+
+@*
+    The rows of a document, and nothing else: this is the fragment the server re-renders and
+    hands back after a row is added, changed, deleted or reserved, so the page never reloads
+    and the sticky header stays where it is.
+
+    Everything a row needs in order to be saved travels in a form of its own, rendered above
+    the table and reached from the cells by their form="" attribute - a form cannot be nested
+    in a <tr>, and the cells must still post without JavaScript. With JavaScript,
+    wwwroot/js/document-card.js intercepts the same forms and posts them with fetch instead.
+*@
+
+@{
+    var culture = CultureInfo.InvariantCulture;
+
+    // Three fixed formats rather than one with a parameter: a format string inside a Razor
+    // attribute would need quotes inside quotes, which Razor reads as the end of the value.
+    string Num(decimal? value) => value?.ToString("0.##", culture) ?? "";
+    string Num2(decimal? value) => value?.ToString("0.00", culture) ?? "";
+    string Num4(decimal? value) => value?.ToString("0.####", culture) ?? "";
+}
+
+<div class="cardis-lines" data-lines
+     data-amount="@Num2(Model.Amount)"
+     data-amount-incl-vat="@Num2(Model.AmountIncludingVAT)"
+     data-selectable="@Model.SelectableCount">
+
+    @if (Model.Editable)
+    {
+        @* One shell per row. Empty on purpose: the fields live in the cells and point here. *@
+        @foreach (var line in Model.Rows.Where(l => l.Frozen_Reason == null))
+        {
+            <form asp-controller="@Model.Controller" asp-action="UpdateLine" method="post"
+                  id="line-form-@line.Line_No" class="d-none"
+                  data-requires-save="false" data-line-form="@line.Line_No">
+                <input type="hidden" name="documentType" value="@Model.DocumentType" />
+                <input type="hidden" name="no" value="@Model.DocumentNo" />
+                <input type="hidden" name="lineNo" value="@line.Line_No" />
+            </form>
+        }
+
+        @* The insert row's own shell. Its fields sit in the table's last row and reach it
+           by form="addLineForm"; the data- attributes below are what document-defaults.js
+           reads when an item is picked, so a new line is filled in the same way whether it
+           was typed here or posted straight to the action. *@
+        <form asp-controller="@Model.Controller" asp-action="AddLine" method="post"
+              id="addLineForm" class="d-none"
+              data-add-line data-requires-save="false"
+              data-general-group="@Model.GeneralGroupCode"
+              data-location="@Model.LocationCode"
+              data-price-target="Unit Price"
+              data-price-field="unitPrice"
+              data-sales-price-group="@Model.SalesPriceGroup">
+            <input type="hidden" name="documentType" value="@Model.DocumentType" />
+            <input type="hidden" name="no" value="@Model.DocumentNo" />
+        </form>
+    }
+
+    <div class="cardis-table-scroll">
+        <table class="cardis-table" data-test="lines-table">
+            <thead>
+                <tr>
+                    @if (Model.ShowSelection)
+                    {
+                        <th class="cardis-col-tick">
+                            <input type="checkbox" class="form-check-input" data-reserve-all
+                                   aria-label="Označit všechny řádky" data-test="reserve-all" />
+                        </th>
+                    }
+                    <th class="cardis-col-expand"><span class="visually-hidden">Detail</span></th>
+                    <th class="cardis-col-type">Typ</th>
+                    <th class="cardis-col-no">Číslo</th>
+                    <th class="cardis-col-desc">Popis</th>
+                    <th class="cardis-col-uom">MJ</th>
+                    <th class="cardis-num cardis-col-qty">Množství</th>
+                    <th class="cardis-num cardis-col-price">Cena</th>
+                    <th class="cardis-num cardis-col-disc">Sleva %</th>
+                    <th class="cardis-num cardis-col-amount">Částka</th>
+                    @if (Model.ShowCoverage)
+                    {
+                        <th class="cardis-col-cover">Rezervace a krytí</th>
+                    }
+                    <th class="cardis-col-bin"><span class="visually-hidden">Smazat</span></th>
+                </tr>
+            </thead>
+
+            <tbody>
+                @if (Model.Rows.Count == 0)
+                {
+                    <tr>
+                        <td colspan="@Model.ColumnCount" class="cardis-empty">
+                            Doklad zatím nemá žádné řádky.
+                        </td>
+                    </tr>
+                }
+
+                @foreach (var line in Model.Rows)
+                {
+                    var frozen = line.Frozen_Reason;
+                    var open = Model.Editable && frozen == null;
+                    var formId = $"line-form-{line.Line_No}";
+
+                    // Lines written before migration 010 have no stored incl.-VAT amount -
+                    // derive it from the line's VAT % for those.
+                    var inclVat = line.Amount_Including_VAT
+                        ?? (line.Line_Amount.HasValue
+                            ? line.Line_Amount * (1 + (line.VAT_Percent ?? 0m) / 100m)
+                            : null);
+
+                    <tr class="cardis-line" data-line-no="@line.Line_No" data-test="line-@line.Line_No">
+                        @if (Model.ShowSelection)
+                        {
+                            <td class="cardis-col-tick">
+                                @if (line.Reservable)
+                                {
+                                    <input type="checkbox" class="form-check-input" form="reserveForm"
+                                           name="lineNos" value="@line.Line_No" data-reserve-line
+                                           aria-label="Označit řádek @line.Line_No"
+                                           data-test="reserve-line-@line.Line_No" />
+                                }
+                            </td>
+                        }
+
+                        <td class="cardis-col-expand">
+                            <button type="button" class="cardis-expand" data-line-expand
+                                    aria-expanded="false" aria-label="Detail řádku @line.Line_No"
+                                    data-test="line-expand-@line.Line_No">
+                                <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                            </button>
+                        </td>
+
+                        @* Type and No. are what the rest of the row was derived from; changing
+                           them would mean re-deriving every default and re-checking the
+                           promises standing on the line, so a row is retyped by deleting it. *@
+                        <td class="cardis-col-type">@line.Type</td>
+                        <td class="cardis-col-no"><span class="cardis-mono">@line.No_</span></td>
+
+                        <td class="cardis-col-desc">
+                            @if (open)
+                            {
+                                <input class="cardis-cell-input" name="description" form="@formId"
+                                       value="@line.Description" aria-label="Popis řádku @line.Line_No"
+                                       data-line-field data-test="line-description-@line.Line_No" />
+                            }
+                            else
+                            {
+                                @line.Description
+                            }
+                        </td>
+
+                        <td class="cardis-col-uom">
+                            @if (open)
+                            {
+                                <input class="cardis-cell-input" name="unitOfMeasure" form="@formId"
+                                       value="@line.Unit_of_Measure" aria-label="MJ řádku @line.Line_No"
+                                       data-line-field data-test="line-uom-@line.Line_No" />
+                            }
+                            else
+                            {
+                                @line.Unit_of_Measure
+                            }
+                        </td>
+
+                        <td class="cardis-num cardis-col-qty">
+                            @if (open)
+                            {
+                                <input class="cardis-cell-input cardis-num" type="number" step="any"
+                                       name="quantity" form="@formId" value="@Num(line.Quantity)"
+                                       aria-label="Množství řádku @line.Line_No"
+                                       data-line-field data-test="line-quantity-@line.Line_No" />
+                            }
+                            else
+                            {
+                                @Num(line.Quantity)
+                            }
+                        </td>
+
+                        <td class="cardis-num cardis-col-price">
+                            @if (open)
+                            {
+                                <input class="cardis-cell-input cardis-num" type="number" step="any"
+                                       name="unitPrice" form="@formId" value="@Num4(line.Unit_Price)"
+                                       aria-label="Cena řádku @line.Line_No"
+                                       data-line-field data-test="line-price-@line.Line_No" />
+                            }
+                            else
+                            {
+                                @Num4(line.Unit_Price)
+                            }
+                        </td>
+
+                        <td class="cardis-num cardis-col-disc">
+                            @if (open)
+                            {
+                                <input class="cardis-cell-input cardis-num" type="number" step="any"
+                                       min="0" max="100" name="discountPercent" form="@formId"
+                                       value="@Num(line.Line_Discount_Percent)"
+                                       aria-label="Sleva % řádku @line.Line_No"
+                                       data-line-field data-test="line-discount-@line.Line_No" />
+                            }
+                            else
+                            {
+                                @Num(line.Line_Discount_Percent)
+                            }
+                        </td>
+
+                        <td class="cardis-num cardis-col-amount" data-test="line-amount-@line.Line_No">
+                            @Num2(line.Line_Amount)
+                        </td>
+
+                        @if (Model.ShowCoverage)
+                        {
+                            <td class="cardis-col-cover">
+                                <partial name="Documents/_DocumentLineCover"
+                                         model="new CARDIS.ViewModels.DocumentLineCoverViewModel(line, Model.Controller, Model.DocumentNo)" />
+                            </td>
+                        }
+
+                        <td class="cardis-col-bin">
+                            @if (Model.CanDelete)
+                            {
+                                @* A bin, asked about once: the dialog names the line, and the
+                                   server asks the deletion guard whether it may go at all. *@
+                                <form asp-controller="@Model.Controller" asp-action="DeleteLine" method="post"
+                                      data-requires-save="false" data-line-delete="@line.Line_No"
+                                      data-confirm="Smazat řádek @line.Line_No (@line.Type @line.No_)?">
+                                    <input type="hidden" name="documentType" value="@Model.DocumentType" />
+                                    <input type="hidden" name="no" value="@Model.DocumentNo" />
+                                    <input type="hidden" name="lineNo" value="@line.Line_No" />
+                                    <button type="submit" class="cardis-bin"
+                                            title="Smazat řádek" aria-label="Smazat řádek @line.Line_No"
+                                            data-test="delete-line-@line.Line_No">
+                                        <i class="bi bi-trash" aria-hidden="true"></i>
+                                    </button>
+                                </form>
+                            }
+                        </td>
+                    </tr>
+
+                    @* Everything the row carries that does not fit across it. Hidden until
+                       the arrow is pressed, never dropped. *@
+                    <tr class="cardis-line-detail" data-line-detail="@line.Line_No" data-line-no="@line.Line_No" hidden>
+                        <td colspan="@Model.ColumnCount">
+                            <div class="cardis-detail-grid">
+                                <div class="cardis-fact">
+                                    <span class="cardis-fact-label">Lokace</span>
+                                    @if (open)
+                                    {
+                                        <lookup name="locationCode" entity="Location" value="@line.Location_Code"
+                                                form="@formId" input-class="cardis-cell-input"
+                                                data-line-field />
+                                    }
+                                    else
+                                    {
+                                        <span class="cardis-fact-value">@(line.Location_Code ?? "—")</span>
+                                    }
+                                </div>
+
+                                <div class="cardis-fact">
+                                    <span class="cardis-fact-label">Skupina zboží</span>
+                                    @if (open)
+                                    {
+                                        <lookup name="productGroupCode" entity="ProductGroup" value="@line.Product_Group_Code"
+                                                form="@formId" input-class="cardis-cell-input"
+                                                data-line-field />
+                                    }
+                                    else
+                                    {
+                                        <span class="cardis-fact-value">@(line.Product_Group_Code ?? "—")</span>
+                                    }
+                                </div>
+
+                                <div class="cardis-fact">
+                                    <span class="cardis-fact-label">DPH skupina řádku</span>
+                                    <span class="cardis-fact-value">@(line.VAT_Prod_Posting_Group ?? "—")</span>
+                                </div>
+
+                                <div class="cardis-fact">
+                                    <span class="cardis-fact-label">DPH %</span>
+                                    <span class="cardis-fact-value">@Num(line.VAT_Percent)</span>
+                                </div>
+
+                                <div class="cardis-fact">
+                                    <span class="cardis-fact-label">Částka vč. DPH</span>
+                                    <span class="cardis-fact-value">@Num2(inclVat)</span>
+                                </div>
+
+                                <div class="cardis-fact">
+                                    <span class="cardis-fact-label">Vydáno / Fakturováno</span>
+                                    <span class="cardis-fact-value">@Num(line.Quantity_Shipped) / @Num(line.Quantity_Invoiced)</span>
+                                </div>
+
+                                @if (frozen != null)
+                                {
+                                    <div class="cardis-fact cardis-fact-wide">
+                                        <span class="cardis-fact-note" data-test="line-frozen-@line.Line_No">@frozen</span>
+                                    </div>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                }
+
+                @if (Model.Editable)
+                {
+                    <tr class="cardis-line-new" id="addLineRow" data-test="add-line-row">
+                        @if (Model.ShowSelection)
+                        {
+                            <td class="cardis-col-tick"></td>
+                        }
+                        <td class="cardis-col-expand">
+                            <i class="bi bi-plus-lg cardis-new-marker" aria-hidden="true"></i>
+                        </td>
+
+                        <td class="cardis-col-type">
+                            @* The type a new line starts as comes from the server (see
+                               CARDIS.Models.DocumentLineTypes), so a line added without
+                               JavaScript starts as the same one. *@
+                            <select id="lineType" name="type" form="addLineForm"
+                                    class="cardis-cell-input" aria-label="Typ nového řádku">
+                                @foreach (var lineType in Model.LineTypes)
+                                {
+                                    <option value="@lineType" selected="@(lineType == Model.DefaultLineType)">@lineType</option>
+                                }
+                            </select>
+                        </td>
+
+                        <td class="cardis-col-no">
+                            <input id="lineNoPlaceholder" class="cardis-cell-input"
+                                   placeholder="Číslo" aria-label="Číslo" disabled />
+
+                            <lookup name="itemNo" entity="Item" compact="true" form="addLineForm"
+                                    input-class="cardis-cell-input line-no-input"
+                                    data-type="Item" data-defaults="line" data-defaults-target="#addLineRow"
+                                    placeholder="Číslo zboží" hidden disabled />
+
+                            <lookup name="itemNo" entity="Vehicle" compact="true" form="addLineForm"
+                                    input-class="cardis-cell-input line-no-input"
+                                    data-type="Vehicle" data-defaults="line" data-defaults-target="#addLineRow"
+                                    placeholder="VIN" hidden disabled />
+
+                            <lookup name="itemNo" entity="Account" compact="true" form="addLineForm"
+                                    input-class="cardis-cell-input line-no-input"
+                                    data-type="Account" data-defaults="line" data-defaults-target="#addLineRow"
+                                    placeholder="Číslo účtu" hidden disabled />
+
+                            <lookup name="itemNo" entity="Labor" compact="true" form="addLineForm"
+                                    input-class="cardis-cell-input line-no-input"
+                                    data-type="Labor" data-defaults="line" data-defaults-target="#addLineRow"
+                                    placeholder="Číslo práce" hidden disabled />
+                        </td>
+
+                        <td class="cardis-col-desc">
+                            <input id="lineDescription" name="description" form="addLineForm"
+                                   class="cardis-cell-input" placeholder="Popis" aria-label="Popis" />
+                        </td>
+
+                        <td class="cardis-col-uom">
+                            <input name="unitOfMeasure" form="addLineForm" class="cardis-cell-input"
+                                   placeholder="MJ" aria-label="MJ" />
+                        </td>
+
+                        <td class="cardis-num cardis-col-qty">
+                            @* The 1 comes from the server (DocumentLineTypes.DefaultQuantityFor),
+                               which fills the same value in when the box arrives empty - so the
+                               card is showing what will happen, not deciding it. *@
+                            <input name="quantity" type="number" step="any" form="addLineForm"
+                                   class="cardis-cell-input cardis-num" aria-label="Množství"
+                                   value="@Num4(Model.DefaultQuantity)" placeholder="Množství" />
+                        </td>
+
+                        <td class="cardis-num cardis-col-price">
+                            <input name="unitPrice" type="number" step="any" form="addLineForm"
+                                   class="cardis-cell-input cardis-num" aria-label="Cena" placeholder="Cena" />
+                        </td>
+
+                        <td class="cardis-num cardis-col-disc">
+                            <input name="discountPercent" type="number" step="any" min="0" max="100"
+                                   form="addLineForm" class="cardis-cell-input cardis-num"
+                                   aria-label="Sleva %" placeholder="0" />
+                        </td>
+
+                        <td class="cardis-num cardis-col-amount"></td>
+
+                        @if (Model.ShowCoverage)
+                        {
+                            <td class="cardis-col-cover">
+                                <span class="text-warning small" data-defaults-warning hidden></span>
+                            </td>
+                        }
+
+                        <td class="cardis-col-bin">
+                            @* Associated with the form by name, so Enter anywhere in the row
+                               submits it even though the form itself is elsewhere. *@
+                            <button type="submit" form="addLineForm" class="cardis-bin cardis-bin-add"
+                                    title="Přidat řádek" aria-label="Přidat řádek"
+                                    data-test="add-line-submit">
+                                <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (Model.Editable && !Model.ShowCoverage)
+    {
+        <span class="text-warning small" data-defaults-warning hidden></span>
+    }
+</div>

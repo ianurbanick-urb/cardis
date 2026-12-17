@@ -9,7 +9,8 @@
     <div class="card-header d-flex justify-content-between align-items-center">
         <strong>@Model.ModeLabel</strong>
         <span class="text-muted small">
-            @Model.LinesConsidered @(Model.LinesConsidered == 1 ? "řádek" : "řádků") zpracováno
+            @Model.LinesConsidered @(Model.LinesConsidered == 1 ? "řádek"
+                : Model.LinesConsidered < 5 ? "řádky" : "řádků") zpracováno
         </span>
     </div>
 
@@ -123,9 +124,15 @@
     </div>
 </div>
 
-<script>
-    // The action redirected back to the card, which would otherwise open at the top of a
-    // long document. Bring the user back to what they were working on.
-    document.getElementById('reservationSummary')
-        .scrollIntoView({ block: 'start', behavior: 'instant' });
-</script>
+@if (Context.Request.Headers["X-Requested-With"] != "fetch")
+{
+    @* Only on the redirect path. A card that fetched this block never left the page, so
+       it has nothing to scroll back to - and a script injected as markup would not run
+       anyway, it would just show up as text in the summary. *@
+    <script>
+        // The action redirected back to the card, which would otherwise open at the top of a
+        // long document. Bring the user back to what they were working on.
+        document.getElementById('reservationSummary')
+            .scrollIntoView({ block: 'start', behavior: 'instant' });
+    </script>
+}

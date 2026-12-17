@@ -1,0 +1,811 @@
+/* ===================================================================
+   Kostra dokladové karty: hlavička + řádky
+   ===================================================================
+
+   Vizuální systém nové karty. Drží se zadaných hodnot (pozadí #f1f3f5,
+   bílé karty s okrajem #dee2e6 a zaoblením 8 px, základní písmo 14 px,
+   primární modrá #0a58ca), aby se nemusely opisovat na každém místě
+   zvlášť. Nasazeno zatím jen na prodejní objednávku; ostatní doklady
+   používají původní vzhled a soubor se jich nijak nedotkne.
+   =================================================================== */
+
+:root {
+    --cardis-page-bg: #f1f3f5;
+    --cardis-surface: #fff;
+    --cardis-border: #dee2e6;
+    --cardis-radius: 8px;
+    --cardis-label: #5c636a;
+    --cardis-text: #212529;
+    --cardis-primary: #0a58ca;
+    --cardis-post: #146c43;
+    --cardis-danger: #b02a37;
+    --cardis-field-h: 40px;
+    --cardis-cell-pad-y: 6px;
+    --cardis-cell-pad-x: 10px;
+    --cardis-rail-w: 56px;
+
+    /* Měřeno v document-card.js: horní panel a titulní lišta se v obsahu
+       nedají spočítat dopředu (titulek se při úzkém okně zalomí) a ukotvená
+       hlavička se musí zastavit přesně pod nimi. */
+    --cardis-topbar-h: 53px;
+    --cardis-titlebar-h: 52px;
+}
+
+/* --------------------------------------------------------------- rámec */
+
+body {
+    background-color: var(--cardis-page-bg);
+    font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* html { font-size: 16px } v site.css řídí rem na celé aplikaci; kostra
+   dokladu si proto velikost říká sama a nespoléhá na dědění. */
+.cardis-doc {
+    font-size: 14px;
+    color: var(--cardis-text);
+}
+
+.cardis-doc .btn,
+.cardis-doc .form-control,
+.cardis-doc .form-select {
+    font-size: 14px;
+}
+
+/* --------------------------------------------------------- titulní lišta */
+
+.cardis-doc-titlebar {
+    position: sticky;
+    top: var(--cardis-topbar-h);
+    z-index: 1020;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem .75rem;
+    padding: .625rem 0 .625rem;
+    margin-bottom: .75rem;
+    background-color: var(--cardis-page-bg);
+    border-bottom: 1px solid var(--cardis-border);
+}
+
+.cardis-doc-titlebar-main {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.cardis-doc-title {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cardis-doc-actions {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    flex-wrap: wrap;
+}
+
+/* Účtovat zeleně, Smazat červeným obrysem, Zpět šedým - zadané barvy, ne
+   bootstrapové odstíny, které jsou o tón jinde. */
+.cardis-doc .btn-success {
+    background-color: var(--cardis-post);
+    border-color: var(--cardis-post);
+    color: #fff;
+}
+
+.cardis-doc .btn-success:hover:not(:disabled) {
+    background-color: #115c39;
+    border-color: #115c39;
+}
+
+.cardis-doc .btn-outline-danger {
+    color: var(--cardis-danger);
+    border-color: var(--cardis-danger);
+}
+
+.cardis-doc .btn-outline-danger:hover:not(:disabled) {
+    background-color: var(--cardis-danger);
+    border-color: var(--cardis-danger);
+    color: #fff;
+}
+
+.cardis-doc .btn-outline-primary {
+    color: var(--cardis-primary);
+    border-color: var(--cardis-primary);
+}
+
+.cardis-doc .btn-outline-primary:hover:not(:disabled) {
+    background-color: var(--cardis-primary);
+    border-color: var(--cardis-primary);
+    color: #fff;
+}
+
+.cardis-doc a:not(.btn) {
+    color: var(--cardis-primary);
+}
+
+/* ------------------------------------------------------------ panely */
+
+.cardis-panel {
+    background-color: var(--cardis-surface);
+    border: 1px solid var(--cardis-border);
+    border-radius: var(--cardis-radius);
+    margin-bottom: .75rem;
+}
+
+/* Hlavička zůstává pod horním panelem i při posouvání, aby bylo při psaní
+   řádků pořád vidět, komu se prodává a za kolik. */
+.cardis-panel-sticky {
+    position: sticky;
+    top: calc(var(--cardis-topbar-h) + var(--cardis-titlebar-h));
+    z-index: 1010;
+}
+
+.cardis-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    padding: .5rem .875rem;
+    border-bottom: 1px solid var(--cardis-border);
+}
+
+.cardis-panel[data-panel-collapsed="1"] > .cardis-panel-head {
+    border-bottom: 0;
+}
+
+.cardis-panel-title {
+    margin: 0;
+    font-size: .8125rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--cardis-label);
+}
+
+.cardis-panel-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    border: 0;
+    background: none;
+    padding: .125rem .25rem;
+    font-size: .8125rem;
+    color: var(--cardis-primary);
+    border-radius: .25rem;
+}
+
+.cardis-panel-toggle:hover {
+    background-color: #e7f1ff;
+}
+
+.cardis-panel-body {
+    padding: .875rem;
+}
+
+/* Sbaleno: z hlavičky zůstane jeden řádek se souhrnem. */
+.cardis-panel [data-panel-summary] {
+    display: none;
+}
+
+.cardis-panel[data-panel-collapsed="1"] [data-panel-summary] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem 1.25rem;
+    align-items: baseline;
+}
+
+.cardis-panel[data-panel-collapsed="1"] [data-panel-content] {
+    display: none;
+}
+
+.cardis-panel[data-panel-collapsed="1"] > .cardis-panel-body {
+    padding: .5rem .875rem;
+}
+
+/* ------------------------------------------------------- pole hlavičky */
+
+.cardis-field-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: .75rem 1rem;
+}
+
+.cardis-fact,
+.cardis-field {
+    display: flex;
+    flex-direction: column;
+    gap: .125rem;
+    min-width: 0;
+}
+
+.cardis-fact-label,
+.cardis-field > label {
+    font-size: 12px;
+    color: var(--cardis-label);
+    line-height: 1.3;
+}
+
+.cardis-fact-value {
+    font-size: 14px;
+    line-height: var(--cardis-field-h);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Statický údaj v mřížce detailu řádku je hustší - nepotřebuje výšku pole. */
+.cardis-detail-grid .cardis-fact-value {
+    line-height: 1.5;
+}
+
+.cardis-fact-note {
+    font-size: 12px;
+    color: var(--cardis-danger);
+}
+
+.cardis-fact-wide {
+    grid-column: 1 / -1;
+}
+
+.cardis-field .form-control,
+.cardis-field .form-select,
+.cardis-field .lookup-input {
+    height: var(--cardis-field-h);
+    font-size: 14px;
+}
+
+.cardis-field .lookup-description {
+    height: var(--cardis-field-h);
+}
+
+.cardis-summary-item {
+    font-size: 14px;
+    white-space: nowrap;
+}
+
+.cardis-summary-item > span:first-child {
+    color: var(--cardis-label);
+    font-size: 12px;
+    margin-right: .25rem;
+}
+
+/* -------------------------------------------------------------- součty */
+
+.cardis-totals {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: .125rem;
+    padding-left: 1rem;
+    margin-left: auto;
+    text-align: right;
+}
+
+.cardis-total-label {
+    font-size: 12px;
+    color: var(--cardis-label);
+}
+
+.cardis-total-value {
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+.cardis-total-main .cardis-total-value {
+    font-size: 1.125rem;
+    font-weight: 700;
+}
+
+.cardis-header-layout {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+
+
+/* -------------------------------------------------------- lišta řádků */
+
+.cardis-line-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+    padding: 0 0 .625rem;
+}
+
+.cardis-line-toolbar .btn-sm {
+    font-size: 13px;
+}
+
+/* ------------------------------------------------------ tabulka řádků */
+
+/* Tabulka se posouvá ve svém kontejneru, ne celá stránka. Samotné overflow-x
+   na to v Chromu nestačí: široká tabulka protlačí stránku i přes ořez
+   nadřazených prvků. contain: paint kreslení opravdu uzavře do boxu. */
+.cardis-table-scroll {
+    overflow-x: auto;
+    contain: paint;
+}
+
+/* Pevné rozvržení: šířky sloupců se dodrží tak, jak jsou napsané. Automatické
+   rozvržení je bere jen jako přání a delší text (štítek krytí) ostatní stlačí,
+   takže se cena do buňky nevejde. Když se tabulka nevejde, posune se ve svém
+   kontejneru - min-width drží její nejmenší použitelnou šířku. */
+.cardis-table {
+    width: 100%;
+    min-width: 70rem;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+
+.cardis-table th {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--cardis-label);
+    text-align: left;
+    padding: var(--cardis-cell-pad-y) var(--cardis-cell-pad-x);
+    border-bottom: 1px solid var(--cardis-border);
+    white-space: nowrap;
+}
+
+.cardis-table td {
+    padding: var(--cardis-cell-pad-y) var(--cardis-cell-pad-x);
+    border-bottom: 1px solid #eceef0;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.cardis-table tbody tr.cardis-line {
+    height: 40px;
+}
+
+.cardis-table tbody tr.cardis-line:hover {
+    background-color: #f8f9fa;
+}
+
+.cardis-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.cardis-mono {
+    font-variant-numeric: tabular-nums;
+}
+
+.cardis-col-tick { width: 2rem; }
+.cardis-col-expand { width: 1.75rem; }
+.cardis-col-type { width: 5rem; }
+.cardis-col-no { width: 7.5rem; }
+.cardis-col-uom { width: 3.5rem; }
+.cardis-col-qty { width: 5rem; }
+.cardis-col-price { width: 6.5rem; }
+.cardis-col-disc { width: 4.5rem; }
+.cardis-col-amount { width: 7rem; }
+.cardis-col-cover { width: 13rem; }
+.cardis-col-bin { width: 2.25rem; }
+
+/* Popis je sloupec, který dává: ostatní mají pevnou šířku, tenhle zbytek.
+   Pod minimem se tabulka posune ve svém kontejneru, ne celá stránka. */
+.cardis-col-desc {
+    width: 12rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cardis-cell-input {
+    width: 100%;
+    min-width: 0;
+    height: 28px;
+    padding: 1px 6px;
+    font-size: 14px;
+    line-height: 1.3;
+    color: var(--cardis-text);
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+}
+
+.cardis-cell-input:hover:not(:disabled) {
+    border-color: var(--cardis-border);
+    background-color: #fff;
+}
+
+.cardis-cell-input:focus {
+    border-color: var(--cardis-primary);
+    background-color: #fff;
+    outline: 2px solid rgba(10, 88, 202, .25);
+    outline-offset: 0;
+}
+
+.cardis-cell-input.is-invalid {
+    border-color: var(--cardis-danger);
+    background-color: #fff5f5;
+}
+
+.cardis-cell-input.is-saved {
+    border-color: #a3cfbb;
+}
+
+select.cardis-cell-input {
+    appearance: auto;
+}
+
+/* Lookup uvnitř buňky: bez skupiny s lupou navíc, ta se do 28 px nevejde. */
+.cardis-table .lookup,
+.cardis-detail-grid .lookup {
+    width: 100%;
+}
+
+.cardis-table .lookup-group,
+.cardis-detail-grid .lookup-group {
+    flex-wrap: nowrap;
+}
+
+.cardis-table .lookup-input,
+.cardis-detail-grid .lookup-input {
+    height: 28px;
+    padding: 1px 6px;
+    font-size: 14px;
+}
+
+.cardis-expand,
+.cardis-bin {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--cardis-label);
+    font-size: 13px;
+}
+
+.cardis-expand:hover { background-color: #e9ecef; color: var(--cardis-text); }
+.cardis-bin:hover { background-color: #f8d7da; color: var(--cardis-danger); }
+.cardis-bin-add:hover { background-color: #d1e7dd; color: var(--cardis-post); }
+
+.cardis-expand[aria-expanded="true"] i {
+    transform: rotate(90deg);
+}
+
+.cardis-new-marker {
+    color: var(--cardis-post);
+    font-size: 13px;
+}
+
+.cardis-line-new td {
+    background-color: #fbfcfd;
+    border-bottom: 0;
+}
+
+.cardis-line-detail > td {
+    background-color: #f8f9fa;
+    padding: .625rem .875rem;
+    white-space: normal;
+}
+
+.cardis-detail-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: .5rem 1rem;
+}
+
+/* ------------------------------------------------------- štítky krytí */
+
+.cardis-cover {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .375rem;
+    flex-wrap: wrap;
+}
+
+.cardis-cover-note {
+    font-size: 12px;
+    color: var(--cardis-label);
+}
+
+.cardis-cover-note a {
+    color: var(--cardis-label);
+}
+
+.cardis-chip {
+    display: inline-block;
+    padding: .125rem .5rem;
+    border-radius: 1rem;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+/* Zadané dvojice pozadí/text: skladem zeleně, na cestě modře, v sešitu
+   žlutě, bez krytí červeně. */
+.cardis-chip-stock    { background-color: #d1e7dd; color: #0a3622; }
+.cardis-chip-transit  { background-color: #cfe2ff; color: #052c65; }
+.cardis-chip-worksheet{ background-color: #fff3cd; color: #664d03; }
+.cardis-chip-none     { background-color: #f8d7da; color: #58151c; }
+.cardis-chip-mixed    { background-color: #e9ecef; color: #41464b; }
+
+/* Stavy dokladu vedle titulku - stejná rodina, jiné významy. */
+.cardis-chip-draft    { background-color: #e9ecef; color: #41464b; }
+.cardis-chip-shipped  { background-color: #cfe2ff; color: #052c65; }
+.cardis-chip-invoiced { background-color: #d1e7dd; color: #0a3622; }
+.cardis-chip-closed   { background-color: #e2d9f3; color: #2f1c54; }
+
+/* ------------------------------------------------- hlášky u tabulky */
+
+.cardis-line-message {
+    margin: 0 0 .625rem;
+    padding: .5rem .75rem;
+    border-radius: 6px;
+    font-size: 14px;
+}
+
+.cardis-line-message-error {
+    background-color: #f8d7da;
+    color: #58151c;
+}
+
+.cardis-line-message-warning {
+    background-color: #fff3cd;
+    color: #664d03;
+}
+
+.cardis-line-message-info {
+    background-color: #cfe2ff;
+    color: #052c65;
+}
+
+/* Potvrzení akce nad řádky. window.confirm() by stránku zablokoval, tohle
+   se zeptá na místě a nechá vidět, kolika řádků se akce týká. */
+.cardis-confirm {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin-bottom: .625rem;
+    padding: .5rem .75rem;
+    border: 1px solid #ffe69c;
+    background-color: #fff9e6;
+    border-radius: 6px;
+    font-size: 14px;
+}
+
+.cardis-confirm-actions {
+    margin-left: auto;
+    display: flex;
+    gap: .375rem;
+}
+
+/* --------------------------------------------------------- přístupnost */
+
+.cardis-doc :focus-visible,
+.cardis-rail :focus-visible {
+    outline: 2px solid var(--cardis-primary);
+    outline-offset: 1px;
+}
+
+@media (max-width: 1100px) {
+    .cardis-panel-sticky {
+        position: static;
+    }
+}
+
+/* ===================================================================
+   Levé menu jako pruh ikon
+   ===================================================================
+
+   Jedno vykreslení, dvě čtení: .cardis-shell nese data-nav="rail" nebo
+   "full" a rozhoduje, jestli seznam skupiny stojí pod nadpisem, nebo
+   vyjíždí vedle ikony. Volba se pamatuje v localStorage; bez JavaScriptu
+   zůstane plná šířka, tedy dnešní stav.
+   =================================================================== */
+
+.cardis-menu-group-title {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    width: 100%;
+    border: 0;
+    background: none;
+    text-align: left;
+    text-transform: uppercase;
+    font-size: .72rem;
+    letter-spacing: .08em;
+    color: #6c757d;
+    padding: .25rem .75rem;
+    border-radius: .375rem;
+}
+
+.cardis-menu-group-icon {
+    display: none;
+}
+
+.cardis-menu-flyout-title {
+    display: none;
+}
+
+.cardis-menu-foot {
+    margin-top: 1.25rem;
+    padding-top: .5rem;
+    border-top: 1px solid var(--cardis-border);
+}
+
+.cardis-menu-width {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    width: 100%;
+    border: 0;
+    background: none;
+    padding: .35rem .75rem;
+    border-radius: .375rem;
+    font-size: .875rem;
+    color: #495057;
+}
+
+.cardis-menu-width:hover {
+    background-color: #e9ecef;
+    color: var(--cardis-primary);
+}
+
+.cardis-nav-icon-expand { display: none; }
+.cardis-nav-icon-collapse { display: inline; }
+
+/* --------------------------------------------------------- pruh ikon */
+
+.cardis-shell[data-nav="rail"] .cardis-sidebar {
+    flex: 0 0 var(--cardis-rail-w);
+    width: var(--cardis-rail-w);
+    padding: .75rem .25rem 1.5rem;
+    overflow: visible;
+}
+
+.cardis-shell[data-nav="rail"] .cardis-menu-text {
+    display: none;
+}
+
+.cardis-shell[data-nav="rail"] .cardis-nav-icon-expand { display: inline; }
+.cardis-shell[data-nav="rail"] .cardis-nav-icon-collapse { display: none; }
+
+.cardis-shell[data-nav="rail"] .cardis-menu-group {
+    position: relative;
+    margin-top: .25rem;
+}
+
+.cardis-shell[data-nav="rail"] .cardis-menu-group-icon {
+    display: inline;
+    font-size: 1.05rem;
+}
+
+.cardis-shell[data-nav="rail"] .cardis-menu-group-title,
+.cardis-shell[data-nav="rail"] .cardis-menu-width,
+.cardis-shell[data-nav="rail"] .cardis-menu-link {
+    justify-content: center;
+    padding: .5rem 0;
+    gap: 0;
+}
+
+.cardis-shell[data-nav="rail"] .cardis-menu-group-title[aria-expanded="true"] {
+    background-color: #e7f1ff;
+    color: var(--cardis-primary);
+}
+
+/* Vysunutý panel skupiny. Otevře ho najetí i klávesové zaměření, takže
+   se k položkám dá dostat i bez myši. */
+.cardis-shell[data-nav="rail"] [data-nav-group-list] {
+    display: none;
+    position: absolute;
+    top: 0;
+    left: calc(var(--cardis-rail-w) - .25rem);
+    z-index: 1040;
+    min-width: 13rem;
+    padding: .375rem;
+    background-color: var(--cardis-surface);
+    border: 1px solid var(--cardis-border);
+    border-radius: var(--cardis-radius);
+    box-shadow: 0 .5rem 1rem rgba(0, 0, 0, .15);
+}
+
+.cardis-shell[data-nav="rail"] [data-nav-group]:hover > [data-nav-group-list],
+.cardis-shell[data-nav="rail"] [data-nav-group]:focus-within > [data-nav-group-list],
+.cardis-shell[data-nav="rail"] [data-nav-group-toggle][aria-expanded="true"] + [data-nav-group-list] {
+    display: block;
+}
+
+.cardis-shell[data-nav="rail"] [data-nav-group-list] .cardis-menu-text {
+    display: inline;
+}
+
+.cardis-shell[data-nav="rail"] [data-nav-group-list] .cardis-menu-link {
+    justify-content: flex-start;
+    padding: .35rem .6rem;
+    gap: .5rem;
+}
+
+.cardis-shell[data-nav="rail"] [data-nav-group-list] .cardis-menu-flyout-title {
+    display: block;
+    padding: .15rem .6rem .35rem;
+    font-size: .72rem;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: #6c757d;
+}
+
+/* Na úzkém okně se menu chová jako dosud: rozbalovací pruh nad obsahem. */
+@media (max-width: 991.98px) {
+    .cardis-shell[data-nav="rail"] .cardis-sidebar {
+        flex: 1 1 auto;
+        width: 100%;
+    }
+
+    .cardis-shell[data-nav="rail"] .cardis-menu-text {
+        display: inline;
+    }
+
+    .cardis-shell[data-nav="rail"] [data-nav-group-list] {
+        display: block;
+        position: static;
+        border: 0;
+        box-shadow: none;
+        padding: 0;
+    }
+}
+
+/* Hlavička ve dvou pásech: co je dané, a co se dá měnit. */
+.cardis-header-fields {
+    flex: 1 1 520px;
+    min-width: 0;
+}
+
+.cardis-facts-band {
+    padding-bottom: .625rem;
+    margin-bottom: .625rem;
+    border-bottom: 1px solid #eceef0;
+}
+
+/* Formulář hlavičky mimo rozvržení: ukotvený panel se drží jen uvnitř svého
+   rodiče, a formulář vysoký jako dva panely by ho pustil hned, jak začnou
+   řádky. Takto je rodičem celá karta a hlavička zůstane nahoře. */
+.cardis-doc-header-form {
+    display: contents;
+}
+
+/* Kód musí být vidět celý i v úzkém okně: popis vedle něj se smí zkrátit,
+   ale pole s kódem ne - jinak zbyde z "C00012" jediné písmeno. */
+.cardis-field .lookup-group {
+    flex-wrap: nowrap;
+}
+
+.cardis-field .lookup-group .lookup-input {
+    flex: 0 0 auto;
+    width: 6.5rem;
+}
+
+.cardis-field .lookup-group .lookup-description {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Obal tlačítek lišty: je tu jen proto, aby je šlo po akci překreslit naráz,
+   a z rozvržení se drží stranou. */
+.cardis-doc-action-list {
+    display: contents;
+}

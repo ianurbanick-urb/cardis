@@ -63,6 +63,7 @@ namespace CARDIS.ViewComponents
                 .Select(group => new NavMenuGroupViewModel
                 {
                     GroupName = group.Key,
+                    Icon = GroupIcon(group.Key, group.OrderBy(item => item.Sort_Order).First().Icon),
                     Items = group
                         .OrderBy(item => item.Sort_Order)
                         .Select(item =>
@@ -93,6 +94,22 @@ namespace CARDIS.ViewComponents
 
             return View(groups);
         }
+
+        /// <summary>
+        /// What the rail draws for a whole group. Menu_Item carries an icon per item only, so
+        /// the group's own mark is read from its name; anything unmapped keeps the first
+        /// item's icon, which is at least about the right part of the application.
+        /// </summary>
+        private static string GroupIcon(string groupName, string? firstItemIcon) => groupName switch
+        {
+            "Sklad" => "bi-boxes",
+            "Prodej" => "bi-cart3",
+            "Nákup" => "bi-bag",
+            "Vozidla" => "bi-car-front",
+            "Kartotéky" => "bi-folder2-open",
+            "Servis" => "bi-tools",
+            _ => string.IsNullOrWhiteSpace(firstItemIcon) ? "bi-circle" : firstItemIcon!
+        };
 
         /// <summary>"documentType=Order&amp;foo=bar" as route data.</summary>
         private static Dictionary<string, string> ParseRouteValues(string? routeValues)

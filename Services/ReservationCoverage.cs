@@ -32,8 +32,9 @@ namespace CARDIS.Services
 
     /// <summary>
     /// The label a line carries, worked out on the server so the card only renders it.
-    /// <see cref="Variant"/> is the Bootstrap suffix, matching the pill badges on the
-    /// home page.
+    /// <see cref="Variant"/> names a CARDIS chip (cardis-chip-* in document-card.css):
+    /// stock is green, transit blue, worksheet yellow, none red, and mixed cover grey -
+    /// which is not one of the four, and must not borrow one of their colours.
     /// </summary>
     public sealed record CoverageBadge(string Text, string Variant, string? Tooltip);
 
@@ -146,7 +147,7 @@ namespace CARDIS.Services
 
             if (coverage.Covered <= 0m)
             {
-                return new CoverageBadge("Bez krytí", "secondary", null);
+                return new CoverageBadge("Bez krytí", "none", null);
             }
 
             var breakdown = Breakdown(coverage);
@@ -157,20 +158,20 @@ namespace CARDIS.Services
             // would hide the half that is not what it says.
             if (coverage.Kinds > 1 || coverage.Uncovered > 0m)
             {
-                return new CoverageBadge("Částečně", "warning", breakdown);
+                return new CoverageBadge("Částečně", "mixed", breakdown);
             }
 
             if (coverage.FromStock > 0m)
             {
-                return new CoverageBadge("Kryto ze skladu", "success", breakdown);
+                return new CoverageBadge("Kryto ze skladu", "stock", breakdown);
             }
 
             if (coverage.FromPurchase > 0m)
             {
-                return new CoverageBadge($"Čeká na dodávku {NameOrders(coverage.PurchaseOrders)}", "info", breakdown);
+                return new CoverageBadge($"Čeká na dodávku {NameOrders(coverage.PurchaseOrders)}", "transit", breakdown);
             }
 
-            return new CoverageBadge("V sešitu", "primary", breakdown);
+            return new CoverageBadge("V sešitu", "worksheet", breakdown);
         }
 
         /// <summary>

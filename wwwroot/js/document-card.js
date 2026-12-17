@@ -1,0 +1,820 @@
+﻿// The document card's frame: the menu rail, the collapsing panels, and the lines.
+//
+// Three jobs, one file, because they share the same two habits: remember a choice in
+// localStorage inside try/catch (private mode and a full quota both throw, and a menu that
+// cannot be remembered must still open), and never let a failure here stop the page - every
+// piece below degrades to what the server rendered.
+//
+// The lines are posted with fetch and the server answers with the table re-rendered
+// (_DocumentLines), so adding a row does not reload the page, the sticky header stays put
+// and the scroll position never jumps. The same forms post normally without JavaScript:
+// they carry real action attributes and the server redirects as it always did.
+(function () {
+    'use strict';
+
+    var NAV_KEY = 'cardis.nav.width';
+    var PANEL_KEY = 'cardis.panel.';
+    var SCROLL_KEY = 'cardis.scroll.';
+
+    // ---------------------------------------------------------------- storage
+
+    function remember(key, value) {
+        try {
+            window.localStorage.setItem(key, value);
+        } catch (e) {
+            // Nothing to do: the choice applies to this page and is simply not kept.
+        }
+    }
+
+    function recall(key) {
+        try {
+            return window.localStorage.getItem(key);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // ---------------------------------------------------------------- the menu
+
+    function initNav() {
+        var shell = document.querySelector('.cardis-shell');
+
+        if (!shell) {
+            return;
+        }
+
+        // Rendered full, so a page without this script shows the menu it always did.
+        var mode = recall(NAV_KEY) === 'rail' ? 'rail' : 'full';
+
+        function apply(next) {
+            mode = next;
+            shell.dataset.nav = next;
+
+            var toggle = document.querySelector('[data-nav-toggle]');
+
+            if (toggle) {
+                var railed = next === 'rail';
+
+                toggle.setAttribute('aria-label', railed ? 'Rozbalit menu' : 'Sbalit menu');
+
+                var text = toggle.querySelector('[data-nav-toggle-text]');
+
+                if (text) {
+                    text.textContent = railed ? 'Rozbalit menu' : 'Sbalit menu';
+                }
+            }
+        }
+
+        apply(mode);
+
+        document.addEventListener('click', function (event) {
+            var toggle = event.target.closest('[data-nav-toggle]');
+
+            if (toggle) {
+                apply(mode === 'rail' ? 'full' : 'rail');
+                remember(NAV_KEY, mode);
+                return;
+            }
+
+            // Hovering opens a group in the rail; pressing its icon is the way in for a
+            // keyboard or a touch screen, which have no hover to offer.
+            var groupToggle = event.target.closest('[data-nav-group-toggle]');
+
+            if (groupToggle) {
+                var open = groupToggle.getAttribute('aria-expanded') === 'true';
+
+                document.querySelectorAll('[data-nav-group-toggle]').forEach(function (other) {
+                    other.setAttribute('aria-expanded', 'false');
+                });
+
+                groupToggle.setAttribute('aria-expanded', open ? 'false' : 'true');
+                return;
+            }
+
+            document.querySelectorAll('[data-nav-group-toggle][aria-expanded="true"]')
+                .forEach(function (other) { other.setAttribute('aria-expanded', 'false'); });
+        });
+
+        document.addEventListener('keydown', function (event) {
+            if (event.key !== 'Escape') {
+                return;
+            }
+
+            document.querySelectorAll('[data-nav-group-toggle][aria-expanded="true"]')
+                .forEach(function (other) { other.setAttribute('aria-expanded', 'false'); });
+        });
+    }
+
+    // -------------------------------------------------------------- the panels
+
+    function initPanels() {
+        document.querySelectorAll('[data-panel-key]').forEach(function (panel) {
+            var key = PANEL_KEY + panel.dataset.panelKey;
+            var toggle = panel.querySelector('[data-panel-toggle]');
+
+            function apply(collapsed) {
+                panel.dataset.panelCollapsed = collapsed ? '1' : '0';
+
+                if (!toggle) {
+                    return;
+                }
+
+                toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+
+                var icon = toggle.querySelector('i');
+                var text = toggle.querySelector('[data-panel-toggle-text]');
+
+                if (icon) {
+                    icon.className = collapsed ? 'bi bi-chevron-down' : 'bi bi-chevron-up';
+                }
+
+                if (text) {
+                    text.textContent = collapsed ? 'Rozbalit' : 'Sbalit';
+                }
+            }
+
+            // What was remembered wins; a panel nobody has touched yet opens or closes as
+            // the card asked for.
+            var saved = recall(key);
+
+            apply(saved === null
+                ? panel.dataset.panelDefaultCollapsed === '1'
+                : saved === '1');
+
+            if (toggle) {
+                toggle.addEventListener('click', function () {
+                    var collapsed = panel.dataset.panelCollapsed !== '1';
+
+                    apply(collapsed);
+                    remember(key, collapsed ? '1' : '0');
+                });
+            }
+        });
+    }
+
+    // ------------------------------------------------- scroll across a reload
+
+    // Posting the document itself (Účtovat, Convert) really does reload the page. The
+    // position is put back afterwards so the user is not returned to the top of a long
+    // document they were working at the bottom of.
+    function initScroll() {
+        var key = SCROLL_KEY + window.location.pathname + window.location.search;
+
+        try {
+            var saved = window.sessionStorage.getItem(key);
+
+            if (saved) {
+                window.sessionStorage.removeItem(key);
+                window.requestAnimationFrame(function () {
+                    window.scrollTo(0, parseInt(saved, 10) || 0);
+                });
+            }
+        } catch (e) {
+            // No restore; the page simply opens at the top.
+        }
+
+        function remember() {
+            try {
+                window.sessionStorage.setItem(key, String(window.scrollY));
+            } catch (e) {
+                // Then it is not remembered. Nothing else depends on it.
+            }
+        }
+
+        // Both ways out of the page: posting a form, and following a link such as Účtovat,
+        // which is where a card most often leaves and comes back.
+        window.addEventListener('submit', remember, true);
+        window.addEventListener('pagehide', remember);
+    }
+
+    // -------------------------------------------------------------- the lines
+
+    function initLines() {
+        var host = document.querySelector('[data-lines-host]');
+
+        if (!host) {
+            return;
+        }
+
+        var messages = document.querySelector('[data-lines-messages]');
+        var confirmBox = document.querySelector('[data-lines-confirm]');
+
+        function say(kind, text) {
+            if (!messages) {
+                return;
+            }
+
+            messages.innerHTML = '';
+
+            if (!text) {
+                return;
+            }
+
+            var box = document.createElement('div');
+
+            box.className = 'cardis-line-message cardis-line-message-' + kind;
+            box.textContent = text;
+            box.setAttribute('data-test', 'line-message');
+            messages.appendChild(box);
+        }
+
+        // Asked on the page rather than with window.confirm: a modal dialog blocks the
+        // browser outright, and the question is more useful next to the rows it is about.
+        function ask(question, onYes) {
+            if (!confirmBox) {
+                onYes();
+                return;
+            }
+
+            confirmBox.innerHTML = '';
+            confirmBox.hidden = false;
+
+            var text = document.createElement('span');
+
+            text.textContent = question;
+
+            var actions = document.createElement('span');
+
+            actions.className = 'cardis-confirm-actions';
+
+            var yes = document.createElement('button');
+
+            yes.type = 'button';
+            yes.className = 'btn btn-sm btn-success';
+            yes.textContent = 'Potvrdit';
+            yes.setAttribute('data-test', 'confirm-yes');
+
+            var no = document.createElement('button');
+
+            no.type = 'button';
+            no.className = 'btn btn-sm btn-outline-secondary';
+            no.textContent = 'Zrušit';
+            no.setAttribute('data-test', 'confirm-no');
+
+            function close() {
+                confirmBox.hidden = true;
+                confirmBox.innerHTML = '';
+            }
+
+            yes.addEventListener('click', function () { close(); onYes(); });
+            no.addEventListener('click', close);
+
+            actions.appendChild(yes);
+            actions.appendChild(no);
+            confirmBox.appendChild(text);
+            confirmBox.appendChild(actions);
+            yes.focus();
+        }
+
+        function totals(amount, inclVat) {
+            document.querySelectorAll('[data-total="amount"]').forEach(function (element) {
+                element.textContent = amount === null || amount === undefined ? '' : amount;
+            });
+
+            document.querySelectorAll('[data-total="amountInclVat"]').forEach(function (element) {
+                element.textContent = inclVat === null || inclVat === undefined ? '' : inclVat;
+            });
+        }
+
+        // The table that came back from the server replaces the one on the page, and the
+        // two scripts that wire fields up are asked to look at it - a lookup or a defaults
+        // hook in fresh markup has nobody listening until they do.
+        // The action bar can change with the rows: cancelling the last reservation is what
+        // makes Smazat possible again. The server sends it back redrawn, so the card never
+        // has to work out for itself what is allowed now.
+        function swapActions(html) {
+            var list = document.querySelector('[data-doc-action-list]');
+
+            if (list && typeof html === 'string') {
+                list.innerHTML = html;
+            }
+        }
+
+        function swap(html) {
+            host.innerHTML = html;
+
+            if (window.CardisLookup && window.CardisLookup.init) {
+                window.CardisLookup.init(host);
+            }
+
+            if (window.CardisDocumentDefaults && window.CardisDocumentDefaults.init) {
+                window.CardisDocumentDefaults.init(host);
+            }
+
+            retitle();
+            typeChanged();
+        }
+
+        function flushHeader() {
+            // AddLine reads the stored header - its general group decides the VAT rate - so
+            // whatever is still pending above has to be in the database first.
+            if (window.cardisDocumentAutosave && window.cardisDocumentAutosave.isActive) {
+                return window.cardisDocumentAutosave.flush();
+            }
+
+            return Promise.resolve(true);
+        }
+
+        function post(form, extra) {
+            var body = new FormData(form);
+
+            if (extra) {
+                Object.keys(extra).forEach(function (key) { body.append(key, extra[key]); });
+            }
+
+            return fetch(form.action, {
+                method: 'POST',
+                body: body,
+                headers: { 'X-Requested-With': 'fetch' },
+                credentials: 'same-origin'
+            }).then(function (response) {
+                return response.json()
+                    .catch(function () {
+                        return { ok: false, error: 'Akci se nepodařilo provést.' };
+                    })
+                    .then(function (data) {
+                        // A refusal the server answers with HTML - the 403 page, a session
+                        // that timed out - is not a JSON answer, and reporting it as "the
+                        // action failed" would hide which of the two happened.
+                        if (!response.ok && !data.error) {
+                            data.error = response.status === 403
+                                ? 'K této akci nemáte oprávnění.'
+                                : 'Akci se nepodařilo provést.';
+                        }
+
+                        return data;
+                    });
+            });
+        }
+
+        function report(data) {
+            if (data.error) {
+                say('error', data.error);
+            } else if (data.warning) {
+                say('warning', data.warning);
+            } else if (data.notice) {
+                say('info', data.notice);
+            } else {
+                say('info', null);
+            }
+        }
+
+        // One flag per form, so a second press - or a double click - does nothing until the
+        // first answer is in. The server is idempotent on its own, this only keeps the user
+        // from being told the same thing twice.
+        function busy(form, value) {
+            if (value) {
+                form.dataset.busy = '1';
+            } else {
+                delete form.dataset.busy;
+            }
+
+            form.querySelectorAll('button[type="submit"]').forEach(function (button) {
+                button.disabled = value;
+            });
+
+            document.querySelectorAll('button[form="' + form.id + '"]').forEach(function (button) {
+                button.disabled = value;
+            });
+        }
+
+        function run(form, extra, onDone) {
+            if (form.dataset.busy === '1') {
+                return;
+            }
+
+            busy(form, true);
+
+            flushHeader().then(function (saved) {
+                if (!saved) {
+                    busy(form, false);
+                    say('error', 'Hlavička se neuložila, řádek se proto neposlal.');
+                    return;
+                }
+
+                return post(form, extra).then(function (data) {
+                    busy(form, false);
+                    report(data);
+
+                    if (data.ok && typeof data.html === 'string') {
+                        swap(data.html);
+                    }
+
+                    if (data.ok) {
+                        swapActions(data.actionsHtml);
+                    }
+
+                    // Reserving answers with its own account of what it did, per line. It
+                    // goes above the rows it is about, where the card puts it after a full
+                    // reload too.
+                    var summaryHost = document.querySelector('[data-lines-summary]');
+
+                    if (summaryHost) {
+                        summaryHost.innerHTML = typeof data.summaryHtml === 'string'
+                            ? data.summaryHtml
+                            : '';
+                    }
+
+                    totals(data.amount, data.amountInclVat);
+
+                    if (onDone) {
+                        onDone(data);
+                    }
+                });
+            }).catch(function () {
+                busy(form, false);
+                say('error', 'Akci se nepodařilo provést.');
+            });
+        }
+
+        // ---- adding a row
+
+        function focusNewNo() {
+            var input = host.querySelector('#addLineRow .line-no-input:not([disabled])')
+                || host.querySelector('#addLineRow input:not([disabled])');
+
+            if (input) {
+                input.focus();
+            }
+        }
+
+        // ---- the insert row's No. field follows the chosen type
+
+        function typeChanged() {
+            var select = host.querySelector('#lineType');
+            var placeholder = host.querySelector('#lineNoPlaceholder');
+
+            if (!select) {
+                return;
+            }
+
+            var any = false;
+
+            host.querySelectorAll('.line-no-input').forEach(function (input) {
+                // Each No. field sits inside a lookup wrapper, so showing and hiding has to
+                // move the whole thing - magnifier and all - not just the input.
+                var box = input.closest('.lookup') || input;
+                var matches = input.dataset.type === select.value;
+
+                box.hidden = !matches;
+                input.hidden = !matches;
+                input.disabled = !matches;
+
+                if (matches) {
+                    any = true;
+                }
+            });
+
+            if (placeholder) {
+                placeholder.hidden = any;
+            }
+        }
+
+        // ---- ticks and the labels that count them
+
+        function ticked() {
+            return Array.prototype.filter.call(
+                host.querySelectorAll('[data-reserve-line]'),
+                function (box) { return box.checked; }).length;
+        }
+
+        function countLines(n) {
+            if (n === 1) {
+                return '1 řádek';
+            }
+
+            return n < 5 ? n + ' řádky' : n + ' řádků';
+        }
+
+        function countPicked(n) {
+            if (n === 1) {
+                return '1 označený';
+            }
+
+            return n < 5 ? n + ' označené' : n + ' označených';
+        }
+
+        function retitle() {
+            var count = ticked();
+            var boxes = host.querySelectorAll('[data-reserve-line]');
+            var lines = host.querySelector('[data-lines]');
+            var all = lines ? parseInt(lines.dataset.selectable, 10) || 0 : 0;
+
+            // No ticks means every line, and a button has to say which before it is pressed:
+            // "Rezervovat" alone does not tell you how much it is about to do.
+            document.querySelectorAll('[data-scope-label]').forEach(function (button) {
+                var verb = button.dataset.scopeLabel;
+
+                button.textContent = count > 0
+                    ? verb + ' (' + countPicked(count) + ')'
+                    : verb + ' (všechny: ' + all + ')';
+            });
+
+            var master = host.querySelector('[data-reserve-all]');
+
+            if (master) {
+                master.checked = count > 0 && count === boxes.length;
+                master.indeterminate = count > 0 && count < boxes.length;
+            }
+        }
+
+        // ---- one place for every click and change inside the table
+
+        host.addEventListener('change', function (event) {
+            var target = event.target;
+
+            if (target.matches('#lineType')) {
+                typeChanged();
+                return;
+            }
+
+            if (target.matches('[data-reserve-line], [data-reserve-all]')) {
+                if (target.matches('[data-reserve-all]')) {
+                    host.querySelectorAll('[data-reserve-line]').forEach(function (box) {
+                        box.checked = target.checked;
+                    });
+                }
+
+                retitle();
+                return;
+            }
+
+            // A changed cell saves itself. The answer carries the figures the server owns -
+            // the line's amount, the document's totals, the cover - so the row is brought
+            // up to date without re-rendering the table under the user's cursor.
+            //
+            // The cell may be in the row or in the detail row below it, and both carry the
+            // line number; the figures are always put back on the row itself.
+            var owner = target.closest('[data-line-no]');
+
+            if (!owner || !target.name) {
+                return;
+            }
+
+            var row = rowOf(owner.dataset.lineNo);
+            var form = document.getElementById('line-form-' + owner.dataset.lineNo);
+
+            if (row && form) {
+                saveRow(form, row, target);
+            }
+        });
+
+        function rowOf(lineNo) {
+            return host.querySelector('tr.cardis-line[data-line-no="' + lineNo + '"]');
+        }
+
+        function saveRow(form, row, field) {
+            if (form.dataset.busy === '1') {
+                return;
+            }
+
+            busy(form, true);
+
+            // Each cell points at the row's form, so FormData(form) already collects them
+            // all: the row posts as a whole and a value somebody fixed on the way does not
+            // get left behind.
+            post(form, null).then(function (data) {
+                busy(form, false);
+                report(data);
+
+                var cell = field && field.classList && field.tagName !== 'TR' ? field : null;
+
+                if (!data.ok) {
+                    if (cell) {
+                        cell.classList.add('is-invalid');
+                    }
+
+                    return;
+                }
+
+                if (cell) {
+                    cell.classList.remove('is-invalid');
+                    cell.classList.add('is-saved');
+                    window.setTimeout(function () { cell.classList.remove('is-saved'); }, 1200);
+                }
+
+                var amountCell = row.querySelector('[data-test^="line-amount-"]');
+
+                if (amountCell && data.lineAmount !== undefined) {
+                    amountCell.textContent = data.lineAmount === null ? '' : data.lineAmount;
+                }
+
+                if (data.coverHtml !== undefined) {
+                    var coverCell = row.querySelector('.cardis-col-cover');
+
+                    if (coverCell) {
+                        coverCell.innerHTML = data.coverHtml;
+                    }
+                }
+
+                // What the server normalised - a location code typed in the wrong case, a
+                // quantity it rounded - goes back into the cells, except the one still being
+                // typed in, so the cursor is left alone.
+                if (data.fields) {
+                    Object.keys(data.fields).forEach(function (name) {
+                        var input = row.querySelector('[name="' + name + '"]');
+
+                        if (input && input !== document.activeElement) {
+                            input.value = data.fields[name] === null ? '' : data.fields[name];
+                        }
+                    });
+                }
+
+                totals(data.amount, data.amountInclVat);
+            }).catch(function () {
+                busy(form, false);
+                say('error', 'Řádek se nepodařilo uložit.');
+            });
+        }
+
+        host.addEventListener('click', function (event) {
+            var expander = event.target.closest('[data-line-expand]');
+
+            if (!expander) {
+                return;
+            }
+
+            var row = expander.closest('[data-line-no]');
+            var detail = host.querySelector('[data-line-detail="' + row.dataset.lineNo + '"]');
+            var open = expander.getAttribute('aria-expanded') === 'true';
+
+            expander.setAttribute('aria-expanded', open ? 'false' : 'true');
+
+            if (detail) {
+                detail.hidden = open;
+            }
+        });
+
+        // Enter anywhere in the insert row adds the line; the browser would submit the form
+        // on its own, and this is the same submit, caught below like every other.
+        host.addEventListener('keydown', function (event) {
+            if (event.key !== 'Enter') {
+                return;
+            }
+
+            var inNew = event.target.closest('#addLineRow');
+
+            if (!inNew) {
+                return;
+            }
+
+            // A lookup's open suggestion list answers Enter itself - picking a row is not
+            // adding a line - so the keystroke is left to it. The list is always in the
+            // page; what matters is whether it is showing.
+            var group = event.target.closest('[data-lookup]');
+            var suggestions = group ? group.querySelector('.lookup-suggestions') : null;
+
+            if (suggestions && !suggestions.hidden) {
+                return;
+            }
+
+            event.preventDefault();
+
+            var addForm = document.getElementById('addLineForm');
+
+            if (addForm) {
+                addForm.requestSubmit
+                    ? addForm.requestSubmit()
+                    : addForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+            }
+        });
+
+        // ---- every form of the lines panel, caught in one place
+        //
+        // On the capture phase, so this runs before the delegated data-confirm listener in
+        // site.js: that one asks with window.confirm unless the event is already cancelled,
+        // and the panel asks its own question on the page instead.
+
+        document.addEventListener('submit', function (event) {
+            var form = event.target;
+
+            if (!form || !form.dataset) {
+                return;
+            }
+
+            var isAdd = form.dataset.addLine !== undefined;
+            var isUpdate = form.dataset.lineForm !== undefined;
+            var isDelete = form.dataset.lineDelete !== undefined;
+            var isReserve = form.dataset.reserveForm !== undefined;
+
+            if (!isAdd && !isUpdate && !isDelete && !isReserve) {
+                return;
+            }
+
+            event.preventDefault();
+
+            if (isAdd) {
+                run(form, null, function (data) {
+                    if (data.ok) {
+                        focusNewNo();
+                    }
+                });
+
+                return;
+            }
+
+            if (isUpdate) {
+                var updated = rowOf(form.dataset.lineForm);
+
+                if (updated) {
+                    saveRow(form, updated, updated);
+                }
+
+                return;
+            }
+
+            if (isDelete) {
+                ask(form.dataset.confirm || 'Smazat řádek?', function () {
+                    run(form, null, null);
+                });
+
+                return;
+            }
+
+            // Reserving: the option the user picked is the submitter, and its value has to
+            // travel with the request - a plain FormData(form) would not carry it, because
+            // the buttons live in the menu, not in the form.
+            var option = event.submitter;
+            var mode = option ? option.value : '';
+            var label = option ? (option.dataset.optionLabel || option.value) : 'Rezervovat';
+            var scope = ticked() || (host.querySelector('[data-lines]')
+                ? parseInt(host.querySelector('[data-lines]').dataset.selectable, 10) || 0
+                : 0);
+
+            // The ticked rows ride along on their own: a checkbox carrying form="reserveForm"
+            // is part of that form wherever it sits in the page, so FormData collects them
+            // out of the table without anything being copied across by hand.
+            ask(label + ': ' + countLines(scope) + '. Pokračovat?', function () {
+                run(form, { mode: mode }, null);
+            });
+        }, true);
+
+        retitle();
+        typeChanged();
+    }
+
+    // The title carries the partner's name, and the lookup writes that name into a field
+    // further down the card - so the title has to follow it, or picking a customer would
+    // leave "zákazník nevybrán" standing above their own order until the next page load.
+    function initTitle() {
+        var title = document.querySelector('[data-doc-title]');
+        var name = document.querySelector('[data-doc-party-name]');
+
+        if (!title || !name) {
+            return;
+        }
+
+        function retitleDoc() {
+            var party = (name.value || '').trim() || title.dataset.partyMissing;
+
+            title.textContent = title.dataset.caption + ' ' + title.dataset.documentNo
+                + ' – ' + party;
+        }
+
+        // lookup.js announces the description it writes with both events, so filling the
+        // customer in reaches the title the same way typing a name there would.
+        name.addEventListener('change', retitleDoc);
+        name.addEventListener('input', retitleDoc);
+    }
+
+    // Where the sticky pieces have to stop. The top bar and the title bar are both in the
+    // page's own frame and both can change height - the title wraps in a narrow window - so
+    // they are measured rather than guessed, and the stylesheet reads the result.
+    function initSticky() {
+        var titlebar = document.querySelector('[data-doc-titlebar]');
+
+        if (!titlebar) {
+            return;
+        }
+
+        var topbar = document.querySelector('.cardis-topbar');
+
+        function measure() {
+            var root = document.documentElement;
+
+            if (topbar) {
+                root.style.setProperty('--cardis-topbar-h', topbar.offsetHeight + 'px');
+            }
+
+            root.style.setProperty('--cardis-titlebar-h', titlebar.offsetHeight + 'px');
+        }
+
+        measure();
+        window.addEventListener('resize', measure);
+    }
+
+    function start() {
+        initNav();
+        initSticky();
+        initPanels();
+        initScroll();
+        initLines();
+        initTitle();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', start);
+    } else {
+        start();
+    }
+})();

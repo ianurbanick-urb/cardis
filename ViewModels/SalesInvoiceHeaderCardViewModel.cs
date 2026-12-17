@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Linq;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 
 namespace CARDIS.ViewModels
 {
@@ -94,5 +95,32 @@ namespace CARDIS.ViewModels
 
         /// <summary>How many lines a reserve or cancel would consider, for the button label.</summary>
         public int ReservableLineCount => Lines.Count(l => l.Reservable);
+
+        // ------------------------------------------------------------------
+        // The new card's skeleton (Views/SalesInvoiceHeaders/OrderCard.cshtml). Built on the
+        // server so another document type can build the same two objects and get the same
+        // card; ValidateNever because nothing posts them back and a bound-but-absent graph
+        // would otherwise be validated as though the card had sent it.
+        // ------------------------------------------------------------------
+
+        [ValidateNever]
+        public DocumentTitleBarViewModel? TitleBar { get; set; }
+
+        [ValidateNever]
+        public DocumentLinesViewModel? LinesPanel { get; set; }
+
+        /// <summary>The customer's name as the title shows it; null means none is picked.</summary>
+        public string? CustomerDisplayName { get; set; }
+
+        /// <summary>Branch and location spelled out - the card shows them, never edits them.</summary>
+        public string? BranchDisplay { get; set; }
+        public string? LocationDisplay { get; set; }
+
+        /// <summary>
+        /// Who is selling. The document's own salesperson when it has one, otherwise the
+        /// signed-in user - which is also what the document was stamped with when it was
+        /// created, so the two agree.
+        /// </summary>
+        public string? SalespersonDisplay { get; set; }
     }
 }

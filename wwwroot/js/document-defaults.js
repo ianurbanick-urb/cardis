@@ -164,7 +164,10 @@
     // ---- a line -----------------------------------------------------------
 
     function wireLine(input) {
-        var form = input.closest('form');
+        // input.form first: a field in a table row reaches its form by form="" rather than
+        // by being inside it, and a <form> cannot be nested in a <tr>. For a field that is
+        // inside its form the two answers are the same.
+        var form = input.form || input.closest('form');
 
         if (!form) {
             return;

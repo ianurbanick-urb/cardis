@@ -11,6 +11,13 @@
         public decimal? Quantity { get; set; }
         public decimal? Unit_Price { get; set; }
         public string? Product_Group_Code { get; set; }
+
+        /// <summary>The VAT group the line was priced under - shown in the row's detail.</summary>
+        public string? VAT_Prod_Posting_Group { get; set; }
+
+        /// <summary>Percent off; empty means none and the amount is quantity times price.</summary>
+        public decimal? Line_Discount_Percent { get; set; }
+
         public decimal? Line_Amount { get; set; }
         public decimal? VAT_Percent { get; set; }
         public decimal? Amount_Including_VAT { get; set; }
@@ -30,5 +37,19 @@
 
         /// <summary>Whether a reserve or cancel action would consider this line.</summary>
         public bool Reservable => Coverage != null;
+
+        /// <summary>What has already gone out and been billed - a row that has may not be cut.</summary>
+        public decimal? Quantity_Shipped { get; set; }
+        public decimal? Quantity_Invoiced { get; set; }
+
+        /// <summary>
+        /// Why this row's figures are fixed, or null when they may still be changed. A row
+        /// that has shipped or been billed is history; the card says so in the row rather
+        /// than letting the user type into a box the server would refuse.
+        /// </summary>
+        public string? Frozen_Reason =>
+            (Quantity_Shipped ?? 0m) > 0m ? $"Vydáno {Quantity_Shipped:0.##} - řádek už nelze měnit."
+            : (Quantity_Invoiced ?? 0m) > 0m ? $"Vyfakturováno {Quantity_Invoiced:0.##} - řádek už nelze měnit."
+            : null;
     }
 }

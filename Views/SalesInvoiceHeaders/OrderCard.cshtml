@@ -1,0 +1,412 @@
+﻿@model CARDIS.ViewModels.SalesInvoiceHeaderCardViewModel
+@using System.Globalization
+
+@*
+    The sales order card, built out of the shared pieces: the title bar and the lines table
+    are partials any document can render, the white panels are the <document-panel> tag
+    helper, and the behaviour - collapsing, ticking, saving a row without a reload - is
+    wwwroot/js/document-card.js driven by data attributes.
+
+    Only the sales order uses this for now. The other sales documents (quote, invoice, credit
+    memo) still render Views/SalesInvoiceHeaders/Card.cshtml, untouched; the controller picks
+    between the two by document type.
+*@
+
+@{
+    ViewData["Title"] = $"Prodejní objednávka {Model.Document_No}";
+
+    var culture = CultureInfo.InvariantCulture;
+    var isEditable = Model.Status != "Converted";
+
+    string Money(decimal? value) => value?.ToString("0.00", culture) ?? "0.00";
+}
+
+<div class="cardis-doc" data-test="order-card">
+
+    @if (Model.TitleBar is { } titleBar)
+    {
+        <partial name="Documents/_DocumentTitleBar" model="titleBar" />
+    }
+
+    @if (TempData["PostError"] is string postError)
+    {
+        <div class="alert alert-danger" data-test="post-error">
+            @postError
+
+            @* A refusal about a reservation says what is wrong but not where to go, and the
+               card does not otherwise advertise the window. Offer it here. *@
+            @if (TempData["ReservationRefusalLine"] is int refusedLine)
+            {
+                <div class="mt-2">
+                    Rezervaci zrušíte v okně
+                    <a asp-action="LineReservations"
+                       asp-route-no="@Model.Document_No"
+                       asp-route-lineNo="@refusedLine"
+                       data-test="refusal-link">Rezervace řádku @refusedLine</a>,
+                    kam se dostanete i odkazem ve sloupci Rezervace a krytí.
+                </div>
+            }
+        </div>
+    }
+
+    @if (TempData["PostSuccess"] is string postSuccess)
+    {
+        <div class="alert alert-success" data-test="post-success">@postSuccess</div>
+    }
+
+    @if (ViewBag.ReservationSummary is CARDIS.ViewModels.ReservationActionSummary summary)
+    {
+        <partial name="_ReservationSummary" model="summary" />
+    }
+
+    @*
+        No Save button: every change to a header field is posted to SaveHeader by
+        wwwroot/js/document-autosave.js and the status shows up in the title bar. The action
+        still points at the full Card post, so the card keeps working if the script does not
+        run. A document that can no longer be edited gets no autosave URL, so nothing starts.
+    *@
+    @* display: contents (see .cardis-doc-header-form) - the form has to wrap both header
+       panels, but an element only sticks inside its own parent's box, and a form that is
+       only as tall as the two panels would let the sticky one scroll away the moment the
+       rows began. Taking the form out of the layout makes the card itself the parent. *@
+    <form asp-controller="SalesInvoiceHeaders" asp-action="Card" method="post"
+          class="cardis-doc-header-form"
+          document-header="SaveHeader" editable="@isEditable">
+
+        <input type="hidden" asp-for="OriginalDocumentType" />
+        <input type="hidden" asp-for="OriginalNo" />
+        <input type="hidden" asp-for="Document_Type" />
+
+        <document-panel title="Hlavička" collapsible="true" sticky="true"
+                        storage-key="sales-order-header" test-id="header-panel">
+
+            <div data-panel-summary data-test="header-summary">
+                <span class="cardis-summary-item">
+                    <span>Zákazník</span>@(Model.CustomerDisplayName ?? Model.Customer_No ?? "—")
+                </span>
+                <span class="cardis-summary-item">
+                    <span>Datum dokladu</span>@(Model.Document_Date?.ToString("dd.MM.yyyy") ?? "—")
+                </span>
+                <span class="cardis-summary-item">
+                    <span>Částka vč. DPH</span><strong data-total="amountInclVat">@Money(Model.Amount_Including_VAT)</strong>
+                </span>
+            </div>
+
+            <div data-panel-content>
+                <div class="cardis-header-layout">
+                    <div class="cardis-header-fields">
+                        @* Two bands on purpose: what the document already decided, and what
+                           can still be changed. Mixed into one grid they read as eight boxes
+                           of which four happen not to be editable. *@
+                        <div class="cardis-field-grid cardis-facts-band">
+                        @* Decided when the document was created - the number it carries came
+                           from them - so the card only shows them. *@
+                        <div class="cardis-fact">
+                            <span class="cardis-fact-label">Pobočka</span>
+                            <span class="cardis-fact-value" data-test="fact-branch">@(Model.BranchDisplay ?? "—")</span>
+                        </div>
+
+                        <div class="cardis-fact">
+                            <span class="cardis-fact-label">Lokace</span>
+                            <span class="cardis-fact-value" data-test="fact-location">@(Model.LocationDisplay ?? "—")</span>
+                        </div>
+
+                        <div class="cardis-fact">
+                            <span class="cardis-fact-label">Prodejce</span>
+                            <span class="cardis-fact-value" data-test="fact-salesperson">@(Model.SalespersonDisplay ?? "—")</span>
+                        </div>
+
+                        <div class="cardis-fact">
+                            <span class="cardis-fact-label">Datum dokladu</span>
+                            <span class="cardis-fact-value" data-test="fact-document-date">@(Model.Document_Date?.ToString("dd.MM.yyyy") ?? "—")</span>
+                        </div>
+
+                        </div>
+
+                        <div class="cardis-field-grid">
+                        @* The code is the field; the name is in the title above, which is
+                           where the user is already looking. *@
+                        <div class="cardis-field">
+                            <label class="form-label" for="Customer_No">Zákazník</label>
+                            <lookup asp-for="Customer_No" entity="Customer"
+                                    description-target="#Sell_to_Customer_Name"
+                                    data-defaults="customer" data-test="customer-no" />
+                            <span asp-validation-for="Customer_No" class="text-danger small"></span>
+                        </div>
+
+                        <div class="cardis-field">
+                            <label class="form-label" for="Payment_Terms_Code">Platební podmínky</label>
+                            <lookup asp-for="Payment_Terms_Code" entity="PaymentTerm" />
+                            <span asp-validation-for="Payment_Terms_Code" class="text-danger small"></span>
+                        </div>
+
+                        <div class="cardis-field">
+                            <label class="form-label" for="Payment_Method_Code">Způsob úhrady</label>
+                            <lookup asp-for="Payment_Method_Code" entity="PaymentMethod" />
+                            <span asp-validation-for="Payment_Method_Code" class="text-danger small"></span>
+                        </div>
+
+                        <div class="cardis-field">
+                            <label class="form-label" for="Currency_Code">Měna</label>
+                            <input asp-for="Currency_Code" class="form-control" />
+                            <span asp-validation-for="Currency_Code" class="text-danger small"></span>
+                        </div>
+                        </div>
+                    </div>
+
+                    <div class="cardis-totals" data-test="header-totals">
+                        <div>
+                            <div class="cardis-total-label">Částka</div>
+                            <div class="cardis-total-value" data-total="amount" data-test="total-amount">@Money(Model.Amount)</div>
+                        </div>
+                        <div class="cardis-total-main">
+                            <div class="cardis-total-label">Částka vč. DPH</div>
+                            <div class="cardis-total-value" data-total="amountInclVat" data-test="total-amount-incl-vat">@Money(Model.Amount_Including_VAT)</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </document-panel>
+
+        @* Everything else the header carries. Collapsed to a single line of the three
+           posting groups, because that is what is read at a glance; nothing is dropped. *@
+        <document-panel title="Účtování a další údaje" collapsible="true" collapsed="true"
+                        storage-key="sales-order-posting" test-id="posting-panel">
+
+            <div data-panel-summary data-test="posting-summary">
+                <span class="cardis-summary-item">
+                    <span>Hlavní účetní skupina</span>@(Model.General_Group_Code ?? "—")
+                </span>
+                <span class="cardis-summary-item">
+                    <span>DPH skupina</span>@(Model.VAT_Group_Code ?? "—")
+                </span>
+                <span class="cardis-summary-item">
+                    <span>Zákaznická účetní skupina</span>@(Model.Customer_Posting_Group ?? "—")
+                </span>
+            </div>
+
+            <div data-panel-content>
+                <div class="cardis-field-grid">
+                    <div class="cardis-field">
+                        <label class="form-label" for="Document_No">Číslo</label>
+                        <input asp-for="Document_No" class="form-control" readonly />
+                    </div>
+
+                    <div class="cardis-field">
+                        <label class="form-label" for="Status">Stav</label>
+                        <input asp-for="Status" class="form-control" readonly="@(Model.Status == "Converted")" />
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(Model.Quote_No))
+                    {
+                        <div class="cardis-field">
+                            <label class="form-label" for="Quote_No">Číslo nabídky</label>
+                            <input asp-for="Quote_No" class="form-control" readonly />
+                        </div>
+                    }
+
+                    <div class="cardis-field">
+                        <label class="form-label" for="Sell_to_Customer_Name">Název zákazníka</label>
+                        <input asp-for="Sell_to_Customer_Name" class="form-control" data-doc-party-name />
+                    </div>
+
+                    <div class="cardis-field">
+                        <label class="form-label" for="Posting_Date">Datum účtování</label>
+                        <input asp-for="Posting_Date" type="date" class="form-control" />
+                    </div>
+
+                    <div class="cardis-field">
+                        <label class="form-label" for="Document_Date">Datum dokladu</label>
+                        <input asp-for="Document_Date" type="date" class="form-control" data-test="document-date" />
+                    </div>
+
+                    <div class="cardis-field">
+                        <label class="form-label" for="Due_Date">Datum splatnosti</label>
+                        <input asp-for="Due_Date" type="date" class="form-control" />
+                    </div>
+
+                    <div class="cardis-field">
+                        <label class="form-label" for="Promised_Delivery_Date">Přislíbené dodání</label>
+                        <input asp-for="Promised_Delivery_Date" type="date" class="form-control" />
+                        <span class="cardis-fact-label">Termín, proti kterému je doklad po termínu</span>
+                    </div>
+
+                    <div class="cardis-field">
+                        <label class="form-label" for="General_Group_Code">Hlavní účetní skupina</label>
+                        <lookup asp-for="General_Group_Code" entity="GeneralGroup" />
+                        <span asp-validation-for="General_Group_Code" class="text-danger small"></span>
+                    </div>
+
+                    <div class="cardis-field">
+                        <label class="form-label" for="VAT_Group_Code">DPH skupina</label>
+                        <lookup asp-for="VAT_Group_Code" entity="VatGroup" />
+                        <span asp-validation-for="VAT_Group_Code" class="text-danger small"></span>
+                    </div>
+
+                    <div class="cardis-field">
+                        <label class="form-label" for="Customer_Posting_Group">Zákaznická účetní skupina</label>
+                        <lookup asp-for="Customer_Posting_Group" entity="CustomerPostingGroup" />
+                        <span asp-validation-for="Customer_Posting_Group" class="text-danger small"></span>
+                    </div>
+
+                    <div class="cardis-field">
+                        <label class="form-label" for="Salesperson_Code">Prodejce</label>
+                        <lookup asp-for="Salesperson_Code" entity="Salesperson" data-test="salesperson-code" />
+                        <span asp-validation-for="Salesperson_Code" class="text-danger small"></span>
+                    </div>
+
+                    <div class="cardis-field">
+                        <label class="form-label" for="Purch_Order_Type">Typ objednávky</label>
+                        <lookup asp-for="Purch_Order_Type" entity="PurchOrderType" />
+                        <span asp-validation-for="Purch_Order_Type" class="text-danger small"></span>
+                    </div>
+                </div>
+            </div>
+        </document-panel>
+    </form>
+
+    @if (Model.Status == "Converted")
+    {
+        <div class="alert alert-info">
+            Tato objednávka byla zkonvertována na fakturu
+            @if (ViewBag.ConvertedToInvoiceNo is string convertedNo)
+            {
+                <a asp-controller="SalesInvoiceHeaders" asp-action="Card" asp-route-documentType="Invoice" asp-route-no="@convertedNo">@convertedNo</a>
+            }
+            a nelze ji dále upravovat.
+        </div>
+    }
+
+    @if (Model.ShowReservationButton)
+    {
+        @* Outside the table: the checkboxes in the rows point at it by id, so the selection
+           posts without nesting a form inside every row.
+
+           data-requires-save="false" keeps document-autosave.js from intercepting this one -
+           document-card.js does, and asks its own question on the page. *@
+        <form asp-controller="SalesInvoiceHeaders" asp-action="Reserve" method="post"
+              id="reserveForm" data-requires-save="false" data-reserve-form
+              data-test="reserve-form">
+            <input type="hidden" name="no" value="@Model.Document_No" />
+        </form>
+    }
+
+    @if (Model.LinesPanel is { } lines)
+    {
+        <document-panel title="Řádky" test-id="lines-panel">
+            <div class="cardis-line-toolbar">
+                @if (lines.Editable)
+                {
+                    <button type="submit" form="addLineForm" class="btn btn-sm btn-outline-primary"
+                            data-test="add-line">
+                        <i class="bi bi-plus-lg" aria-hidden="true"></i> Přidat řádek
+                    </button>
+                }
+
+                @foreach (var action in lines.Toolbar)
+                {
+                    <partial name="_CardAction" model="action" />
+                }
+
+                @if (Model.ShowReservationButton)
+                {
+                    @* The ticked lines live only in the browser and ride along with the
+                       action; a column in the database would make a passing selection
+                       into data. *@
+                    <div class="dropdown">
+                        <button class="btn btn-sm btn-outline-primary dropdown-toggle" type="button"
+                                data-bs-toggle="dropdown" data-scope-label="Rezervovat"
+                                data-test="reserve-button">
+                            Rezervovat
+                        </button>
+
+                        <ul class="dropdown-menu">
+                            @if (Model.CanReserve)
+                            {
+                                <li>
+                                    <button type="submit" class="dropdown-item" form="reserveForm"
+                                            name="mode" value="Auto" data-option-label="Automaticky"
+                                            data-test="reserve-auto">
+                                        Automaticky
+                                        <small class="d-block text-muted">
+                                            sklad, potom nákupní objednávky, potom sešit požadavků
+                                        </small>
+                                    </button>
+                                </li>
+                                <li>
+                                    <button type="submit" class="dropdown-item" form="reserveForm"
+                                            name="mode" value="StockOnly" data-option-label="Jen sklad"
+                                            data-test="reserve-stock">
+                                        Jen sklad
+                                    </button>
+                                </li>
+                                <li>
+                                    <button type="submit" class="dropdown-item" form="reserveForm"
+                                            name="mode" value="WorksheetOnly" data-option-label="Jen sešit"
+                                            data-test="reserve-worksheet">
+                                        Jen sešit
+                                        <small class="d-block text-muted">
+                                            skladový sešit lokace, typ objednávky ZAKAZ
+                                        </small>
+                                    </button>
+                                </li>
+                                <li>
+                                    <button type="submit" class="dropdown-item" form="reserveForm"
+                                            name="mode" value="WorksheetUrgentOnly"
+                                            data-option-label="Jen sešit - rychlý"
+                                            data-test="reserve-worksheet-urgent">
+                                        Jen sešit - rychlý
+                                        <small class="d-block text-muted">
+                                            rychlý sešit lokace, typ objednávky URGENT
+                                        </small>
+                                    </button>
+                                </li>
+                            }
+
+                            @if (Model.CanReserve && Model.CanCancelReservation)
+                            {
+                                <li><hr class="dropdown-divider" /></li>
+                            }
+
+                            @if (Model.CanCancelReservation)
+                            {
+                                <li>
+                                    <button type="submit" class="dropdown-item text-danger" form="reserveForm"
+                                            name="mode" value="Cancel" data-option-label="Zrušit rezervaci"
+                                            data-test="reserve-cancel">
+                                        Zrušit rezervaci
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
+            </div>
+
+            @* Validation, refusals and notices about a row land here, next to the rows -
+               the page is not reloading, so there is nowhere above for them to appear. *@
+            <div data-lines-confirm class="cardis-confirm" hidden></div>
+            <div data-lines-summary></div>
+            <div data-lines-messages>
+                @if (TempData["LineWarning"] is string lineWarning)
+                {
+                    <div class="cardis-line-message cardis-line-message-warning" data-test="line-message">@lineWarning</div>
+                }
+                else if (TempData["LineNotice"] is string lineNotice)
+                {
+                    <div class="cardis-line-message cardis-line-message-info" data-test="line-message">@lineNotice</div>
+                }
+            </div>
+
+            <div data-lines-host>
+                <partial name="Documents/_DocumentLines" model="lines" />
+            </div>
+
+            <p class="cardis-fact-label mt-2 mb-0">
+                Číslo, lokaci i skupinu zboží napovídá číselník během psaní. Popis, MJ, DPH
+                a cenu doplní karta zboží, pokud je necháte prázdné. Enter v posledním řádku
+                řádek přidá a kurzor se vrátí na číslo.
+            </p>
+        </document-panel>
+    }
+</div>

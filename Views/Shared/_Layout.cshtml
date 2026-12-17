@@ -33,6 +33,7 @@
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/lib/bootstrap-icons/font/bootstrap-icons.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/document-card.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/CARDIS.styles.css" asp-append-version="true" />
 </head>
 <body>
@@ -89,7 +90,9 @@
         </div>
     </header>
 
-    <div class="cardis-shell">
+    @* data-nav is the menu's width, which wwwroot/js/document-card.js sets from what was
+       remembered. Rendered full, so a page without the script keeps the menu it had. *@
+    <div class="cardis-shell" data-nav="full">
         <nav id="cardisSidebar" class="cardis-sidebar collapse d-lg-block">
             @await Component.InvokeAsync("NavMenu")
         </nav>
@@ -145,6 +148,7 @@
     <script src="~/js/document-autosave.js" asp-append-version="true"></script>
     <script src="~/js/document-defaults.js" asp-append-version="true"></script>
     <script src="~/js/ares-lookup.js" asp-append-version="true"></script>
+    <script src="~/js/document-card.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

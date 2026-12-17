@@ -451,6 +451,7 @@ namespace CARDIS.Services
                         Description = line.Description,
                         Quantity = line.Quantity,
                         Unit_Price = line.Unit_Price,
+                        Line_Discount_Percent = line.Line_Discount_Percent,
                         Product_Group_Code = line.Product_Group_Code,
                         VAT_Prod_Posting_Group = line.VAT_Prod_Posting_Group,
                         Line_Amount = line.Line_Amount,

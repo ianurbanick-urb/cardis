@@ -1,0 +1,56 @@
+﻿@model CARDIS.ViewModels.DocumentLineCoverViewModel
+@using System.Globalization
+
+@*
+    What is promising one row: the label, and beside it the figures in small grey - reserved,
+    what nothing covers yet, and the purchase orders involved.
+
+    Its own partial because two callers render it: the lines table, and UpdateLine, which
+    answers a changed quantity with this one cell rather than the whole table - re-rendering
+    the table would move the cursor out from under the user mid-edit.
+*@
+
+@{
+    var line = Model.Line;
+    var culture = CultureInfo.InvariantCulture;
+
+    string Num(decimal? value) => value?.ToString("0.##", culture) ?? "";
+}
+
+@if (line.Coverage_Badge is { } badge)
+{
+    <span class="cardis-cover">
+        <span class="cardis-chip cardis-chip-@badge.Variant"
+              title="@badge.Tooltip"
+              data-test="coverage-@line.Line_No">@badge.Text</span>
+
+        <span class="cardis-cover-note">
+            @if (line.Reserved_Quantity > 0m)
+            {
+                @* The figure is the way in: what is promising this line, and how earlier
+                   promises ended. *@
+                <a asp-controller="@Model.Controller" asp-action="LineReservations"
+                   asp-route-no="@Model.DocumentNo"
+                   asp-route-lineNo="@line.Line_No"
+                   data-test="line-reservations-@line.Line_No">rez. @Num(line.Reserved_Quantity)</a>
+            }
+            else
+            {
+                <span>rez. 0</span>
+            }
+
+            @if (line.Coverage is { } cover)
+            {
+                @if (cover.Uncovered > 0m)
+                {
+                    <span> · nekryto @Num(cover.Uncovered)</span>
+                }
+
+                @if (cover.PurchaseOrders.Count > 0)
+                {
+                    <span> · @string.Join(", ", cover.PurchaseOrders)</span>
+                }
+            }
+        </span>
+    </span>
+}
