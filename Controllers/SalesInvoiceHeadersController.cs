@@ -381,6 +381,22 @@ namespace CARDIS.Controllers
 
             vm.SalespersonDisplay = await SalespersonDisplayAsync(header.Salesperson_Code);
 
+            // IČ and DIČ belong to the customer, not to the document, so they are read from
+            // the customer's own record every time the card is drawn. When the customer is
+            // swapped on the open page, document-defaults.js refreshes them from the same
+            // values the defaults endpoint already answers with.
+            if (!string.IsNullOrWhiteSpace(header.Customer_No))
+            {
+                var registration = await _context.Customers
+                    .AsNoTracking()
+                    .Where(c => c.CustomerNo == header.Customer_No)
+                    .Select(c => new { c.RegistrationNo, c.VATRegistrationNo })
+                    .FirstOrDefaultAsync();
+
+                vm.CustomerRegistrationNo = registration?.RegistrationNo;
+                vm.CustomerVatRegistrationNo = registration?.VATRegistrationNo;
+            }
+
             vm.TitleBar = new DocumentTitleBarViewModel
             {
                 Caption = "Prodejní objednávka",
@@ -527,7 +543,8 @@ namespace CARDIS.Controllers
                 LocationCode = header.Location_Code,
                 SalesPriceGroup = ViewBag.SalesPriceGroup as string,
                 Amount = header.Amount,
-                AmountIncludingVAT = header.Amount_Including_VAT
+                AmountIncludingVAT = header.Amount_Including_VAT,
+                CurrencyCode = header.Currency_Code
             };
 
         /// <summary>The rows of one document, as the card and the lines table show them.</summary>
@@ -1265,9 +1282,9 @@ namespace CARDIS.Controllers
             {
                 ok = true,
                 lineNo,
-                lineAmount = Money(line.Line_Amount),
-                amount = Money(header.Amount),
-                amountInclVat = Money(header.Amount_Including_VAT),
+                lineAmount = DocumentMoney.Amount(line.Line_Amount),
+                amount = DocumentMoney.WithCurrency(header.Amount, header.Currency_Code),
+                amountInclVat = DocumentMoney.WithCurrency(header.Amount_Including_VAT, header.Currency_Code),
                 coverHtml,
                 warning = TakeMessage("LineWarning"),
                 fields = new Dictionary<string, string?>
@@ -1302,9 +1319,6 @@ namespace CARDIS.Controllers
                 ? gross * (1m - discountPercent.Value / 100m)
                 : gross;
         }
-
-        private static string Money(decimal? value) =>
-            (value ?? 0m).ToString("0.00", CultureInfo.InvariantCulture);
 
         /// <summary>Reads a one-off message and takes it off the next page's hands.</summary>
         private string? TakeMessage(string key)
@@ -1353,8 +1367,8 @@ namespace CARDIS.Controllers
                 ok = true,
                 html = await this.RenderPartialToStringAsync("Documents/_DocumentLines", panel),
                 actionsHtml = await ActionBarHtmlAsync(documentType, no),
-                amount = Money(panel.Amount),
-                amountInclVat = Money(panel.AmountIncludingVAT),
+                amount = DocumentMoney.WithCurrency(panel.Amount, panel.CurrencyCode),
+                amountInclVat = DocumentMoney.WithCurrency(panel.AmountIncludingVAT, panel.CurrencyCode),
                 warning,
                 notice
             });
@@ -2401,8 +2415,8 @@ namespace CARDIS.Controllers
                     ? null
                     : await this.RenderPartialToStringAsync("Documents/_DocumentLines", panel),
                 actionsHtml = await ActionBarHtmlAsync("Order", no),
-                amount = Money(panel?.Amount),
-                amountInclVat = Money(panel?.AmountIncludingVAT),
+                amount = DocumentMoney.WithCurrency(panel?.Amount, panel?.CurrencyCode),
+                amountInclVat = DocumentMoney.WithCurrency(panel?.AmountIncludingVAT, panel?.CurrencyCode),
                 summaryHtml = await this.RenderPartialToStringAsync("_ReservationSummary", summary)
             });
         }

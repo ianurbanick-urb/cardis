@@ -18,13 +18,23 @@
         .Where(branch => branch.Code == CurrentUser.BranchCode)
         .Select(branch => branch.Description ?? branch.Code)
         .FirstOrDefault() ?? CurrentUser.BranchCode;
+    // A document card that wants the application frame - menu, title, header and the
+    // column headings standing still while only the rows scroll - says so with
+    // ViewData["DocumentFrame"]. Any card can ask; the frame itself is in
+    // document-card.css and knows nothing about which document it is wrapping.
+    var framed = ViewData["DocumentFrame"] as bool? == true;
+
     var locationTitle = locationCodes.Count > 1
         ? "Lokace: " + string.Join(", ", locationCodes)
         : "Pobočka a lokace";
 }
 
 <!DOCTYPE html>
-<html lang="cs">
+@* The class goes on both: the rules below hang off the body, but only the root element
+   decides whether the window itself may scroll - with it on the body alone the page still
+   gave way by the height of whatever stood outside the body's own box, and the title bar
+   slid under the top bar. *@
+<html lang="cs" class="@(framed ? "cardis-framed" : null)">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -36,7 +46,7 @@
     <link rel="stylesheet" href="~/css/document-card.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/CARDIS.styles.css" asp-append-version="true" />
 </head>
-<body>
+<body class="@(framed ? "cardis-framed" : null)">
     <header class="cardis-topbar">
         <div class="cardis-topbar-inner">
             <a class="cardis-brand" asp-controller="Home" asp-action="Index">CARDIS</a>

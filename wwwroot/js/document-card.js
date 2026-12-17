@@ -160,13 +160,29 @@
     function initScroll() {
         var key = SCROLL_KEY + window.location.pathname + window.location.search;
 
+        // Two scrollers, and which one the user was in depends on the window: in the
+        // application frame the page itself does not scroll at all and the rows do, so both
+        // are remembered and both are put back.
+        function rows() {
+            return document.querySelector('.cardis-table-scroll');
+        }
+
         try {
             var saved = window.sessionStorage.getItem(key);
 
             if (saved) {
                 window.sessionStorage.removeItem(key);
+
+                var parts = saved.split(',');
+
                 window.requestAnimationFrame(function () {
-                    window.scrollTo(0, parseInt(saved, 10) || 0);
+                    window.scrollTo(0, parseInt(parts[0], 10) || 0);
+
+                    var box = rows();
+
+                    if (box) {
+                        box.scrollTop = parseInt(parts[1], 10) || 0;
+                    }
                 });
             }
         } catch (e) {
@@ -175,7 +191,10 @@
 
         function remember() {
             try {
-                window.sessionStorage.setItem(key, String(window.scrollY));
+                var box = rows();
+
+                window.sessionStorage.setItem(
+                    key, window.scrollY + ',' + (box ? box.scrollTop : 0));
             } catch (e) {
                 // Then it is not remembered. Nothing else depends on it.
             }
@@ -291,7 +310,18 @@
         }
 
         function swap(html) {
+            // The table is replaced whole, and with it the box that was scrolled - so
+            // deleting row 20 would otherwise jump the user back to row 1.
+            var was = host.querySelector('.cardis-table-scroll');
+            var at = was ? was.scrollTop : 0;
+
             host.innerHTML = html;
+
+            var now = host.querySelector('.cardis-table-scroll');
+
+            if (now) {
+                now.scrollTop = at;
+            }
 
             if (window.CardisLookup && window.CardisLookup.init) {
                 window.CardisLookup.init(host);
@@ -435,6 +465,15 @@
 
             if (input) {
                 input.focus();
+            }
+
+            // The row just added is at the bottom of a table that scrolls inside itself, so
+            // without this the typist would be filling in a row they cannot see. Harmless
+            // where the table does not scroll: there is nothing to move.
+            var box = host.querySelector('.cardis-table-scroll');
+
+            if (box) {
+                box.scrollTop = box.scrollHeight;
             }
         }
 

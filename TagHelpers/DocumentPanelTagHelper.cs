@@ -53,6 +53,15 @@ namespace CARDIS.TagHelpers
         [HtmlAttributeName("collapsed")]
         public bool Collapsed { get; set; }
 
+        /// <summary>
+        /// Marks the panel that takes whatever height is left over, and scrolls inside
+        /// itself rather than lengthening the page. One panel per card - the lines - and
+        /// only in a framed card (see cardis-framed in document-card.css); elsewhere it
+        /// changes nothing.
+        /// </summary>
+        [HtmlAttributeName("grow")]
+        public bool Grow { get; set; }
+
         [HtmlAttributeName("test-id")]
         public string? TestId { get; set; }
 
@@ -68,6 +77,11 @@ namespace CARDIS.TagHelpers
             if (Sticky)
             {
                 classes += " cardis-panel-sticky";
+            }
+
+            if (Grow)
+            {
+                classes += " cardis-panel-grow";
             }
 
             output.Attributes.SetAttribute("class", classes);

@@ -15,6 +15,9 @@
 //   data-defaults="vendor"              on the Buy_from_Vendor_No lookup input
 //   data-defaults="line"                on a line's No. input
 //   data-defaults-target="<selector>"   where line values are written (default: the form)
+//   data-party-fact="<key>"             a read-only value belonging to the partner, not to
+//                                       the document (IČ, DIČ): text, not a field, and
+//                                       rewritten here when the partner changes
 (function () {
     'use strict';
 
@@ -26,6 +29,25 @@
         'Customer_Posting_Group', 'Vendor_Posting_Group',
         'Payment_Terms_Code', 'Payment_Method_Code', 'Currency_Code', 'Salesperson_Code'
     ];
+
+    // What belongs to the partner rather than to the document: shown on the card, kept
+    // nowhere on it. Searched across the page, not inside the form, because these are not
+    // fields and need not sit in one.
+    function partyFacts(defaults) {
+        document.querySelectorAll('[data-party-fact]').forEach(function (element) {
+            var key = element.dataset.partyFact;
+
+            if (key in defaults) {
+                var value = defaults[key];
+
+                // An em dash, like the server writes when there is nothing - a blank box
+                // would read as "still loading" rather than "this customer has none".
+                element.textContent = value === null || value === undefined || value === ''
+                    ? '\u2014'
+                    : value;
+            }
+        });
+    }
 
     function fieldIn(scope, name) {
         return scope.querySelector('[name="' + name + '"]');
@@ -135,6 +157,8 @@
                         setValue(fieldIn(form, name), defaults[name]);
                     }
                 });
+
+                partyFacts(defaults);
 
                 dueDateFrom(form, defaults.Due_Date_Days);
 

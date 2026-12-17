@@ -26,6 +26,14 @@ namespace CARDIS.Services
         public string? Salesperson_Code { get; set; }
 
         /// <summary>
+        /// IČ and DIČ. Not written onto the document - it has no column for either - but
+        /// handed to the card, which shows them beside the customer as a reminder of who
+        /// was picked. Read-only there: they belong to the customer's own record.
+        /// </summary>
+        public string? Registration_No { get; set; }
+        public string? VAT_Registration_No { get; set; }
+
+        /// <summary>
         /// The customer's price band. Not written onto the header - the document has no
         /// column for it - but handed to the card so the line pricing can quote it.
         /// </summary>
@@ -193,6 +201,8 @@ namespace CARDIS.Services
                 Salesperson_Code = string.IsNullOrWhiteSpace(customer.SalespersonCode)
                     ? await CurrentUserSalespersonAsync()
                     : customer.SalespersonCode,
+                Registration_No = customer.RegistrationNo,
+                VAT_Registration_No = customer.VATRegistrationNo,
                 Item_Sales_Price_Group = customer.ItemSalesPriceGroup,
                 Due_Date_Days = await PaymentTermDaysAsync(customer.PaymentTermsCode)
             };

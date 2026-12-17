@@ -891,6 +891,66 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   nepoužívalo. Částka = množství × cena × (1 − sleva/100); prázdná
   sleva nechá dosavadní řádky beze změny. Kopíruje se i do
   zaúčtovaného řádku.
+- **Aplikační rám: posouvají se jen řádky.** Doklad se nechová jako
+  dlouhá stránka. Karta si o rám řekne `ViewData["DocumentFrame"] =
+  true`, `_Layout.cshtml` podle toho dá třídu `cardis-framed` na
+  `<html>` **i** `<body>` (na kořeni rozhoduje, jestli smí rolovat
+  okno – se třídou jen na `body` stránka pořád povolila pár desítek
+  pixelů a titulek sjel pod horní panel) a zbytek je CSS:
+  * menu je vysoké na celé okno a posouvá se samo (`overflow-y: auto`);
+    v režimu `rail` má `overflow: visible`, jinak by ořízlo vysouvací
+    panel skupiny,
+  * pravý sloupec `.cardis-content` je svislý flex a zároveň záchranný
+    scroll; titulek a hlavička v něm zůstávají ukotvené
+    (`position: sticky`, odsazení se počítají od vršku sloupce),
+  * panel s atributem `grow="true"` (jen jeden na kartu – Řádky) si
+    vezme zbytek výšky, `min-height: 17rem`. Lišta akcí a záhlaví
+    sloupců stojí mimo scroll kontejner, `thead` je `sticky top`
+    a vkládací řádek `sticky bottom`, takže oba zůstanou vidět
+    i u 30+ řádků.
+  * Když se ukotvené části nevejdou (nízké okno, rozbalený panel),
+    tělo řádků si drží minimum a začne se posouvat pravý sloupec –
+    sbalení hlavičky je to, co místo vrátí.
+  * **Pod 1100 px šířky nebo 700 px výšky se rám vypne** a stránka se
+    posouvá postaru.
+- Rámeček ukotveného `thead` je `box-shadow: inset`, ne `border`:
+  u `border-collapse: collapse` se okraj ukotvené buňky nevykreslí.
+- **Hlavička je dva řádky, ne mřížka** (`.cardis-field-row`): první
+  nese fakta (Číslo dokladu, Pobočka, Lokace, Prodejce, Datum
+  dokladu, u objednávky z nabídky i odkaz na ni), druhý to, co jde
+  měnit (Zákazník, IČ, DIČ, Platební podmínky, Způsob úhrady, Měna).
+  Šířky dávají třídy `.cardis-w-*` podle obsahu (měna 90 px);
+  píšou se jako `flex-basis`, a základní pravidlo proto nastavuje
+  `flex-grow`/`flex-shrink` zvlášť – zkratka `flex` by `flex-basis`
+  přebila a pole by se smrskla na šířku textu.
+- **Nic se na kartě neopakuje dvakrát.** Jméno zákazníka je jen
+  v titulku (pole `Sell_to_Customer_Name` zůstalo jako `hidden` –
+  lookup do něj píše, titulek ho čte, uložení ho posílá), stav jen
+  jako štítek u titulku, číslo dokladu jen v hlavičce. Číslo se
+  i tak posílá skrytým polem: je `[Required]` a bez něj `SaveHeader`
+  odmítne uložit cokoli.
+- Panel „Účtování a další údaje“ startuje **sbalený** a po rozbalení
+  nese jen Datum účtování, Datum splatnosti, Přislíbené dodání
+  a tři účetní skupiny. Prodejce a Datum dokladu jsou v hlavičce jako
+  text, takže je dnes nelze na kartě změnit; `Purch_Order_Type`
+  zůstává v modelu s výchozí hodnotou, jen se na prodejní objednávce
+  nekreslí.
+- **IČ a DIČ patří zákazníkovi, ne dokladu** (`Customer.RegistrationNo`,
+  `Customer.VATRegistrationNo` – `Customer` je výjimka z podtržítkové
+  konvence). Karta je jen zobrazuje; při změně zákazníka je přepíše
+  `document-defaults.js` podle `data-party-fact="<klíč>"` z odpovědi
+  `/Defaults/Customer`. Stejný mechanismus použije kterákoli další
+  karta.
+- **Částky česky.** `ViewModels/DocumentMoney.cs` je jediné místo,
+  kde se číslo píše: `Amount` („33 024,00“), `WithCurrency`
+  („33 024,00 Kč“ – CZK i prázdná měna znamenají Kč, jiný kód se
+  vypíše, číselník měn CARDIS nemá), `Quantity`, `Price`. Server
+  posílá hotový řetězec i v odpovědi na `fetch`, aby překreslený
+  součet vypadal stejně jako ten vykreslený se stránkou.
+  **Neplatí pro `<input type="number">`:** ten přijímá jen invariantní
+  tvar, takže editovatelné buňky Množství, Cena a Sleva drží
+  `0.##` / `0.####` (prohlížeč je sám zobrazí s desetinnou čárkou,
+  jen bez mezer v tisících).
 
 ## Levé menu: pruh ikon nebo plná šířka
 - `Views/Shared/Components/NavMenu/Default.cshtml` kreslí skupiny
@@ -903,6 +963,9 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   plovoucí panel (`:hover`, `:focus-within` nebo `aria-expanded`).
   Volbu si pamatuje `localStorage` (`cardis.nav.width`). Pod 992 px
   se pruh vypne a menu se chová jako dřív.
+- V aplikačním rámu má menu vlastní svislé posouvání a nikdy se
+  neposouvá s obsahem; v režimu pruhu zůstává `overflow: visible`,
+  aby vysouvací panel skupiny nebyl oříznutý.
 
 ## Mazání (karty, doklady, řádky)
 - Cizí klíče v databázi nejsou, takže integritu při mazání hlídá 

@@ -108,6 +108,13 @@
         public decimal? Amount { get; set; }
         public decimal? AmountIncludingVAT { get; set; }
 
+        /// <summary>
+        /// What the document is priced in. Carried with the rows because the totals are
+        /// spelled out where they are sent back from, and "33 024,00" without a currency
+        /// is a number, not an amount.
+        /// </summary>
+        public string? CurrencyCode { get; set; }
+
         /// <summary>How many rows a toolbar action would consider when nothing is ticked.</summary>
         public int SelectableCount => Rows.Count(r => r.Reservable);
 

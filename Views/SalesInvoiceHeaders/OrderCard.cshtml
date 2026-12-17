@@ -1,5 +1,5 @@
 ﻿@model CARDIS.ViewModels.SalesInvoiceHeaderCardViewModel
-@using System.Globalization
+@using CARDIS.ViewModels
 
 @*
     The sales order card, built out of the shared pieces: the title bar and the lines table
@@ -15,10 +15,16 @@
 @{
     ViewData["Title"] = $"Prodejní objednávka {Model.Document_No}";
 
-    var culture = CultureInfo.InvariantCulture;
+    // The application frame (see _Layout and cardis-framed in document-card.css): the menu,
+    // the title bar, the header and the table's own headings stand still, and the rows
+    // scroll inside the lines panel.
+    ViewData["DocumentFrame"] = true;
+
     var isEditable = Model.Status != "Converted";
 
-    string Money(decimal? value) => value?.ToString("0.00", culture) ?? "0.00";
+    // "33 024,00 Kč" - spelled by the same helper the server answers a fetch with, so a
+    // total redrawn after a line changed matches the one rendered with the page.
+    string Money(decimal? value) => DocumentMoney.WithCurrency(value, Model.Currency_Code);
 }
 
 <div class="cardis-doc" data-test="order-card">
@@ -77,6 +83,11 @@
         <input type="hidden" asp-for="OriginalNo" />
         <input type="hidden" asp-for="Document_Type" />
 
+        @* The number is shown as text in the header now, not as a box, but it still has to
+           travel with the save: it is what the post identifies the document by, and a save
+           that leaves it out is refused before it reaches the database. *@
+        <input type="hidden" asp-for="Document_No" />
+
         <document-panel title="Hlavička" collapsible="true" sticky="true"
                         storage-key="sales-order-header" test-id="header-panel">
 
@@ -96,57 +107,94 @@
                 <div class="cardis-header-layout">
                     <div class="cardis-header-fields">
                         @* Two bands on purpose: what the document already decided, and what
-                           can still be changed. Mixed into one grid they read as eight boxes
-                           of which four happen not to be editable. *@
-                        <div class="cardis-field-grid cardis-facts-band">
-                        @* Decided when the document was created - the number it carries came
-                           from them - so the card only shows them. *@
-                        <div class="cardis-fact">
+                           can still be changed. Mixed into one grid they read as boxes of
+                           which some happen not to be editable. *@
+                        <div class="cardis-field-row cardis-facts-band">
+                        @* Decided when the document was created, so the card only shows them.
+                           The number lives here and nowhere else - it is the first thing
+                           looked for, and a second copy in a panel is one to keep in step. *@
+                        <div class="cardis-fact cardis-w-no">
+                            <span class="cardis-fact-label">Číslo dokladu</span>
+                            <span class="cardis-fact-value cardis-mono" data-test="fact-document-no">@Model.Document_No</span>
+                        </div>
+
+                        <div class="cardis-fact cardis-w-branch">
                             <span class="cardis-fact-label">Pobočka</span>
                             <span class="cardis-fact-value" data-test="fact-branch">@(Model.BranchDisplay ?? "—")</span>
                         </div>
 
-                        <div class="cardis-fact">
+                        <div class="cardis-fact cardis-w-location">
                             <span class="cardis-fact-label">Lokace</span>
                             <span class="cardis-fact-value" data-test="fact-location">@(Model.LocationDisplay ?? "—")</span>
                         </div>
 
-                        <div class="cardis-fact">
+                        <div class="cardis-fact cardis-w-salesperson">
                             <span class="cardis-fact-label">Prodejce</span>
                             <span class="cardis-fact-value" data-test="fact-salesperson">@(Model.SalespersonDisplay ?? "—")</span>
                         </div>
 
-                        <div class="cardis-fact">
+                        <div class="cardis-fact cardis-w-date">
                             <span class="cardis-fact-label">Datum dokladu</span>
                             <span class="cardis-fact-value" data-test="fact-document-date">@(Model.Document_Date?.ToString("dd.MM.yyyy") ?? "—")</span>
                         </div>
 
+                        @* Where the order came from. Only on an order made out of a quote,
+                           and a fact about the document like the rest of this row - the
+                           panel below keeps none of these. *@
+                        @if (!string.IsNullOrEmpty(Model.Quote_No))
+                        {
+                            <div class="cardis-fact cardis-w-no">
+                                <span class="cardis-fact-label">Z nabídky</span>
+                                <span class="cardis-fact-value">
+                                    <a asp-action="Card" asp-route-documentType="Quote" asp-route-no="@Model.Quote_No"
+                                       class="cardis-mono" data-test="fact-quote-no">@Model.Quote_No</a>
+                                </span>
+                            </div>
+                        }
                         </div>
 
-                        <div class="cardis-field-grid">
+                        <div class="cardis-field-row">
                         @* The code is the field; the name is in the title above, which is
-                           where the user is already looking. *@
-                        <div class="cardis-field">
+                           where the user is already looking. compact drops the lookup's own
+                           description box for the same reason - the name would then stand
+                           in three places on one card. *@
+                        <div class="cardis-field cardis-w-customer">
                             <label class="form-label" for="Customer_No">Zákazník</label>
-                            <lookup asp-for="Customer_No" entity="Customer"
+                            <lookup asp-for="Customer_No" entity="Customer" compact="true"
                                     description-target="#Sell_to_Customer_Name"
                                     data-defaults="customer" data-test="customer-no" />
                             <span asp-validation-for="Customer_No" class="text-danger small"></span>
                         </div>
 
-                        <div class="cardis-field">
+                        @* The customer's own, not the document's: shown so whoever is on the
+                           card can tell one Novák from another, read-only because changing
+                           them belongs on the customer's card. document-defaults.js rewrites
+                           both the moment a different customer is picked. *@
+                        <div class="cardis-fact cardis-w-reg">
+                            <span class="cardis-fact-label">IČ</span>
+                            <span class="cardis-fact-value cardis-mono" data-party-fact="Registration_No"
+                                  data-test="fact-registration-no">@(Model.CustomerRegistrationNo ?? "—")</span>
+                        </div>
+
+                        <div class="cardis-fact cardis-w-vat">
+                            <span class="cardis-fact-label">DIČ</span>
+                            <span class="cardis-fact-value cardis-mono" data-party-fact="VAT_Registration_No"
+                                  data-test="fact-vat-registration-no">@(Model.CustomerVatRegistrationNo ?? "—")</span>
+                        </div>
+
+                        <div class="cardis-field cardis-w-terms">
                             <label class="form-label" for="Payment_Terms_Code">Platební podmínky</label>
-                            <lookup asp-for="Payment_Terms_Code" entity="PaymentTerm" />
+                            <lookup asp-for="Payment_Terms_Code" entity="PaymentTerm" compact="true" />
                             <span asp-validation-for="Payment_Terms_Code" class="text-danger small"></span>
                         </div>
 
-                        <div class="cardis-field">
+                        <div class="cardis-field cardis-w-terms">
                             <label class="form-label" for="Payment_Method_Code">Způsob úhrady</label>
-                            <lookup asp-for="Payment_Method_Code" entity="PaymentMethod" />
+                            <lookup asp-for="Payment_Method_Code" entity="PaymentMethod" compact="true" />
                             <span asp-validation-for="Payment_Method_Code" class="text-danger small"></span>
                         </div>
 
-                        <div class="cardis-field">
+                        <div class="cardis-field cardis-w-currency">
                             <label class="form-label" for="Currency_Code">Měna</label>
                             <input asp-for="Currency_Code" class="form-control" />
                             <span asp-validation-for="Currency_Code" class="text-danger small"></span>
@@ -168,8 +216,13 @@
             </div>
         </document-panel>
 
+        @* The customer's name is not shown as a field - the title carries it - but the card
+           still holds it: the lookup writes the picked name here, the title reads it back,
+           and the save posts it so the document keeps the name it was sold under. *@
+        <input type="hidden" asp-for="Sell_to_Customer_Name" data-doc-party-name />
+
         @* Everything else the header carries. Collapsed to a single line of the three
-           posting groups, because that is what is read at a glance; nothing is dropped. *@
+           posting groups, because that is what is read at a glance. *@
         <document-panel title="Účtování a další údaje" collapsible="true" collapsed="true"
                         storage-key="sales-order-posting" test-id="posting-panel">
 
@@ -188,36 +241,8 @@
             <div data-panel-content>
                 <div class="cardis-field-grid">
                     <div class="cardis-field">
-                        <label class="form-label" for="Document_No">Číslo</label>
-                        <input asp-for="Document_No" class="form-control" readonly />
-                    </div>
-
-                    <div class="cardis-field">
-                        <label class="form-label" for="Status">Stav</label>
-                        <input asp-for="Status" class="form-control" readonly="@(Model.Status == "Converted")" />
-                    </div>
-
-                    @if (!string.IsNullOrEmpty(Model.Quote_No))
-                    {
-                        <div class="cardis-field">
-                            <label class="form-label" for="Quote_No">Číslo nabídky</label>
-                            <input asp-for="Quote_No" class="form-control" readonly />
-                        </div>
-                    }
-
-                    <div class="cardis-field">
-                        <label class="form-label" for="Sell_to_Customer_Name">Název zákazníka</label>
-                        <input asp-for="Sell_to_Customer_Name" class="form-control" data-doc-party-name />
-                    </div>
-
-                    <div class="cardis-field">
                         <label class="form-label" for="Posting_Date">Datum účtování</label>
                         <input asp-for="Posting_Date" type="date" class="form-control" />
-                    </div>
-
-                    <div class="cardis-field">
-                        <label class="form-label" for="Document_Date">Datum dokladu</label>
-                        <input asp-for="Document_Date" type="date" class="form-control" data-test="document-date" />
                     </div>
 
                     <div class="cardis-field">
@@ -247,18 +272,6 @@
                         <label class="form-label" for="Customer_Posting_Group">Zákaznická účetní skupina</label>
                         <lookup asp-for="Customer_Posting_Group" entity="CustomerPostingGroup" />
                         <span asp-validation-for="Customer_Posting_Group" class="text-danger small"></span>
-                    </div>
-
-                    <div class="cardis-field">
-                        <label class="form-label" for="Salesperson_Code">Prodejce</label>
-                        <lookup asp-for="Salesperson_Code" entity="Salesperson" data-test="salesperson-code" />
-                        <span asp-validation-for="Salesperson_Code" class="text-danger small"></span>
-                    </div>
-
-                    <div class="cardis-field">
-                        <label class="form-label" for="Purch_Order_Type">Typ objednávky</label>
-                        <lookup asp-for="Purch_Order_Type" entity="PurchOrderType" />
-                        <span asp-validation-for="Purch_Order_Type" class="text-danger small"></span>
                     </div>
                 </div>
             </div>
@@ -293,7 +306,7 @@
 
     @if (Model.LinesPanel is { } lines)
     {
-        <document-panel title="Řádky" test-id="lines-panel">
+        <document-panel title="Řádky" grow="true" test-id="lines-panel">
             <div class="cardis-line-toolbar">
                 @if (lines.Editable)
                 {

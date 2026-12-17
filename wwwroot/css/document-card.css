@@ -386,7 +386,7 @@ body {
 .cardis-col-tick { width: 2rem; }
 .cardis-col-expand { width: 1.75rem; }
 .cardis-col-type { width: 5rem; }
-.cardis-col-no { width: 7.5rem; }
+.cardis-col-no { width: 9.75rem; }
 .cardis-col-uom { width: 3.5rem; }
 .cardis-col-qty { width: 5rem; }
 .cardis-col-price { width: 6.5rem; }
@@ -394,6 +394,17 @@ body {
 .cardis-col-amount { width: 7rem; }
 .cardis-col-cover { width: 13rem; }
 .cardis-col-bin { width: 2.25rem; }
+
+/* Vstup v buňce Číslo musí uvézt celý placeholder ("Číslo dílu"); lupa vedle
+   má jen tolik, kolik potřebuje ikona. */
+.cardis-table .cardis-col-no .lookup-group {
+    flex-wrap: nowrap;
+}
+
+.cardis-table .cardis-col-no .lookup-input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
 
 /* Popis je sloupec, který dává: ostatní mají pevnou šířku, tenhle zbytek.
    Pod minimem se tabulka posune ve svém kontejneru, ne celá stránka. */
@@ -808,4 +819,197 @@ select.cardis-cell-input {
    a z rozvržení se drží stranou. */
 .cardis-doc-action-list {
     display: contents;
+}
+
+/* ===================================================================
+   Řádek polí v hlavičce
+   ===================================================================
+
+   Hlavička má dva řádky, ne mřížku: první říká, co o dokladu platí,
+   druhý to, co jde změnit. Každé pole je široké podle toho, co nese -
+   měna 90 px, kód zákazníka tolik, aby se nikdy neosekl - místo toho,
+   aby si čtvrtinu řádku vzala i dvouznaková hodnota.
+   =================================================================== */
+
+.cardis-field-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: .75rem 1rem;
+}
+
+.cardis-field-row > .cardis-field,
+.cardis-field-row > .cardis-fact {
+    /* Jednotlivé vlastnosti, ne zkratka flex: ta by nastavila i flex-basis a
+       přebila šířky .cardis-w-* níž, které mají nižší specificitu - pole by se
+       pak smrskla na šířku textu ("—" u prázdného IČ). */
+    flex-grow: 0;
+    flex-shrink: 0;
+    min-width: 0;
+}
+
+.cardis-w-no { flex-basis: 7.5rem; }
+.cardis-w-branch { flex-basis: 8rem; }
+.cardis-w-location { flex-basis: 9.5rem; }
+.cardis-w-salesperson { flex-basis: 11rem; }
+.cardis-w-date { flex-basis: 7rem; }
+.cardis-w-customer { flex-basis: 11.5rem; }
+.cardis-w-reg { flex-basis: 6.5rem; }
+.cardis-w-vat { flex-basis: 8rem; }
+.cardis-w-terms { flex-basis: 9.5rem; }
+.cardis-w-currency { flex-basis: 90px; }
+
+/* Bez popisného boxu (compact) má vstup celou šířku pole, jen lupa vedle.
+   nowrap, aby se kód a lupa nelámaly pod sebe - to byl dřív ten osekaný
+   kód zákazníka. */
+.cardis-field-row .lookup-group {
+    flex-wrap: nowrap;
+}
+
+.cardis-field-row .lookup-group .lookup-input {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+}
+
+/* Hodnota pod popiskem v řádku polí se nesmí lámat; delší jméno se ořízne
+   třemi tečkami a celé je vidět v titulku nebo na kartě partnera. */
+.cardis-field-row .cardis-fact-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ===================================================================
+   Aplikační rám: posouvají se jen řádky
+   ===================================================================
+
+   Doklad se nechová jako dlouhá stránka, ale jako okno aplikace: menu,
+   horní panel, titulek, hlavička a záhlaví tabulky stojí, posouvá se
+   tělo řádků ve vlastním kontejneru. Zapíná to <body class="cardis-framed">,
+   které nastaví layout podle ViewData["DocumentFrame"] - takže stejnou
+   kostru dostane každý další doklad, který si o ni řekne.
+
+   Pod 1100 px šířky nebo 700 px výšky se rám vypne: v malém okně by na
+   řádky nezbylo místo a stránka se posouvá postaru.
+   =================================================================== */
+
+@media (min-width: 1101px) and (min-height: 701px) {
+    html.cardis-framed,
+    body.cardis-framed {
+        height: 100%;
+        overflow: hidden;
+    }
+
+    body.cardis-framed .cardis-shell {
+        height: calc(100vh - var(--cardis-topbar-h));
+        min-height: 0;
+        align-items: stretch;
+    }
+
+    /* Menu na celou výšku okna a s vlastním posouváním, takže se nikdy
+       neposouvá s obsahem. V pruhu ikon zůstává viditelné: vyjíždějící
+       seznam skupiny je position: absolute a overflow by ho uřízl -
+       sedm ikon se do okna vejde i při 700 px. */
+    body.cardis-framed .cardis-sidebar {
+        height: 100%;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    body.cardis-framed .cardis-shell[data-nav="rail"] .cardis-sidebar {
+        overflow: visible;
+    }
+
+    /* Obsah je svislý sloupec a zároveň záchranný scroll: když jsou
+       ukotvené části vyšší než okno, posune se, a ukotvení drží titulek
+       a hlavičku nahoře, dokud to jde. */
+    body.cardis-framed .cardis-content {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow-y: auto;
+        padding-bottom: .75rem;
+    }
+
+    body.cardis-framed .cardis-doc {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        flex: 1 1 auto;
+    }
+
+    /* Ukotvení se teď měří od vršku obsahu, ne od okna: scrollport je
+       .cardis-content, horní panel je nad ním a do odsazení nepatří. */
+    body.cardis-framed .cardis-doc-titlebar {
+        top: 0;
+    }
+
+    body.cardis-framed .cardis-panel-sticky {
+        top: var(--cardis-titlebar-h);
+    }
+
+    /* Karta Řádky si vezme zbytek výšky; min-height je ta "minimální výška
+       těla řádků" ze zadání - pod ni se karta nesmrskne a radši se posune
+       stránka. */
+    body.cardis-framed .cardis-panel-grow {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+
+        /* Nadpis, lišta, záhlaví sloupců a vkládací řádek zaberou asi 10 rem;
+           tohle je ta minimální výška těla řádků ze zadání - pod ni se karta
+           nesmrskne a místo toho se začne posouvat pravý sloupec, ve kterém
+           titulek a hlavička zůstávají ukotvené. */
+        min-height: 17rem;
+    }
+
+    body.cardis-framed .cardis-panel-grow > .cardis-panel-body,
+    body.cardis-framed .cardis-panel-grow [data-lines-host],
+    body.cardis-framed .cardis-panel-grow .cardis-lines {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        flex: 1 1 auto;
+    }
+
+    /* Lišta akcí a hlášky nad tabulkou stojí: jsou mimo scroll kontejner. */
+    body.cardis-framed .cardis-line-toolbar,
+    body.cardis-framed .cardis-panel-grow [data-lines-confirm],
+    body.cardis-framed .cardis-panel-grow [data-lines-summary],
+    body.cardis-framed .cardis-panel-grow [data-lines-messages] {
+        flex: 0 0 auto;
+    }
+
+    body.cardis-framed .cardis-table-scroll {
+        flex: 1 1 auto;
+        min-height: 6rem;
+        overflow-y: auto;
+    }
+
+    /* Nápověda pod tabulkou by v rámu ukrajovala z řádků. */
+    body.cardis-framed .cardis-panel-grow > .cardis-panel-body > p {
+        display: none;
+    }
+}
+
+/* Záhlaví sloupců zůstává nad řádky, i když se tělo tabulky posouvá.
+   Platí v rámu i mimo něj - mimo rám se tabulka svisle neposouvá, takže
+   ukotvení nic nedělá. Rámeček přes box-shadow: u collapse se okraj
+   ukotvené buňky nevykreslí. */
+.cardis-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background-color: var(--cardis-surface);
+    border-bottom: 0;
+    box-shadow: inset 0 -1px 0 var(--cardis-border);
+}
+
+/* Vkládací řádek je vždycky dole na očích, ať je řádků kolik chce. */
+.cardis-table tbody tr.cardis-line-new > td {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    box-shadow: inset 0 1px 0 var(--cardis-border);
 }

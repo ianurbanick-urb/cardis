@@ -112,6 +112,14 @@ namespace CARDIS.ViewModels
         /// <summary>The customer's name as the title shows it; null means none is picked.</summary>
         public string? CustomerDisplayName { get; set; }
 
+        /// <summary>
+        /// IČ and DIČ, copied from the customer for the card to show beside their number.
+        /// Read-only: they are the customer's, and the document keeps no column for them -
+        /// which is also why they are refreshed in the browser when the customer changes.
+        /// </summary>
+        public string? CustomerRegistrationNo { get; set; }
+        public string? CustomerVatRegistrationNo { get; set; }
+
         /// <summary>Branch and location spelled out - the card shows them, never edits them.</summary>
         public string? BranchDisplay { get; set; }
         public string? LocationDisplay { get; set; }

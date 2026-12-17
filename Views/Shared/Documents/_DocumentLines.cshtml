@@ -1,5 +1,6 @@
 ﻿@model CARDIS.ViewModels.DocumentLinesViewModel
 @using System.Globalization
+@using CARDIS.ViewModels
 
 @*
     The rows of a document, and nothing else: this is the fragment the server re-renders and
@@ -15,17 +16,22 @@
 @{
     var culture = CultureInfo.InvariantCulture;
 
-    // Three fixed formats rather than one with a parameter: a format string inside a Razor
+    // Two kinds of number on one row. Num* is what goes into the value of an
+    // <input type="number">, which accepts the invariant form and nothing else - a grouped,
+    // comma-decimal string in one is simply dropped by the browser. Show* is what a cell
+    // the user only reads says, spelled the Czech way.
+    //
+    // Fixed formats rather than one with a parameter: a format string inside a Razor
     // attribute would need quotes inside quotes, which Razor reads as the end of the value.
     string Num(decimal? value) => value?.ToString("0.##", culture) ?? "";
-    string Num2(decimal? value) => value?.ToString("0.00", culture) ?? "";
     string Num4(decimal? value) => value?.ToString("0.####", culture) ?? "";
+
+    string ShowQuantity(decimal? value) => DocumentMoney.Quantity(value);
+    string ShowPrice(decimal? value) => DocumentMoney.Price(value);
+    string ShowAmount(decimal? value) => DocumentMoney.Amount(value);
 }
 
-<div class="cardis-lines" data-lines
-     data-amount="@Num2(Model.Amount)"
-     data-amount-incl-vat="@Num2(Model.AmountIncludingVAT)"
-     data-selectable="@Model.SelectableCount">
+<div class="cardis-lines" data-lines data-selectable="@Model.SelectableCount">
 
     @if (Model.Editable)
     {
@@ -173,7 +179,7 @@
                             }
                             else
                             {
-                                @Num(line.Quantity)
+                                @ShowQuantity(line.Quantity)
                             }
                         </td>
 
@@ -187,7 +193,7 @@
                             }
                             else
                             {
-                                @Num4(line.Unit_Price)
+                                @ShowPrice(line.Unit_Price)
                             }
                         </td>
 
@@ -202,12 +208,12 @@
                             }
                             else
                             {
-                                @Num(line.Line_Discount_Percent)
+                                @ShowQuantity(line.Line_Discount_Percent)
                             }
                         </td>
 
                         <td class="cardis-num cardis-col-amount" data-test="line-amount-@line.Line_No">
-                            @Num2(line.Line_Amount)
+                            @ShowAmount(line.Line_Amount)
                         </td>
 
                         @if (Model.ShowCoverage)
@@ -279,17 +285,17 @@
 
                                 <div class="cardis-fact">
                                     <span class="cardis-fact-label">DPH %</span>
-                                    <span class="cardis-fact-value">@Num(line.VAT_Percent)</span>
+                                    <span class="cardis-fact-value">@ShowQuantity(line.VAT_Percent)</span>
                                 </div>
 
                                 <div class="cardis-fact">
                                     <span class="cardis-fact-label">Částka vč. DPH</span>
-                                    <span class="cardis-fact-value">@Num2(inclVat)</span>
+                                    <span class="cardis-fact-value">@ShowAmount(inclVat)</span>
                                 </div>
 
                                 <div class="cardis-fact">
                                     <span class="cardis-fact-label">Vydáno / Fakturováno</span>
-                                    <span class="cardis-fact-value">@Num(line.Quantity_Shipped) / @Num(line.Quantity_Invoiced)</span>
+                                    <span class="cardis-fact-value">@ShowQuantity(line.Quantity_Shipped) / @ShowQuantity(line.Quantity_Invoiced)</span>
                                 </div>
 
                                 @if (frozen != null)
@@ -334,7 +340,7 @@
                             <lookup name="itemNo" entity="Item" compact="true" form="addLineForm"
                                     input-class="cardis-cell-input line-no-input"
                                     data-type="Item" data-defaults="line" data-defaults-target="#addLineRow"
-                                    placeholder="Číslo zboží" hidden disabled />
+                                    placeholder="Číslo dílu" hidden disabled />
 
                             <lookup name="itemNo" entity="Vehicle" compact="true" form="addLineForm"
                                     input-class="cardis-cell-input line-no-input"
