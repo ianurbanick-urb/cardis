@@ -650,15 +650,20 @@ namespace CARDIS.Controllers
                 return RedirectToAction("Card", new { documentType = existing.Document_Type, no = existing.Document_No });
             }
 
-            var refusal = await CustomerChangeRefusalAsync(existing, vm);
+            var verdict = await CustomerChangeVerdictAsync(existing, vm);
 
-            if (refusal != null)
+            if (verdict.Refusal != null)
             {
-                ModelState.AddModelError(nameof(vm.Customer_No), refusal);
+                ModelState.AddModelError(nameof(vm.Customer_No), verdict.Refusal);
 
                 FillLineTypeChoices(vm, await LineTypesOfAsync(existing));
 
                 return View(vm);
+            }
+
+            if (verdict.Warning != null)
+            {
+                TempData["HeaderWarning"] = verdict.Warning;
             }
 
             await ApplyHeaderEditsAsync(existing, vm);
@@ -716,12 +721,6 @@ namespace CARDIS.Controllers
         }
 
         /// <summary>
-        /// Whether the customer on this document may still be changed. Once the document
-        /// has lines, they were priced and taxed under the customer's groups, so swapping
-        /// the customer underneath them would leave the lines saying something the header
-        /// no longer agrees with.
-        /// </summary>
-        /// <summary>
         /// The price band the document is priced in: the customer's, because the header
         /// does not carry one of its own.
         /// </summary>
@@ -738,33 +737,90 @@ namespace CARDIS.Controllers
                 .FirstOrDefaultAsync();
         }
 
-        private async Task<string?> CustomerChangeRefusalAsync(
+        /// <summary>
+        /// What a change of customer on this document costs. Lines alone are not a reason to
+        /// refuse: they were priced under the old customer's price group and discounts, which
+        /// is something to tell the user, not something to stop them doing - a counter sale
+        /// typed under the wrong customer is an ordinary mistake and a whole new document is
+        /// a heavy way to fix it.
+        ///
+        /// What cannot be moved is a line that has already been posted. A shipment or an
+        /// invoice was made out to the customer on the header, and the stock and the ledger
+        /// entries carry that name; swapping it afterwards would leave the document claiming
+        /// one customer and the posted documents another.
+        /// </summary>
+        private readonly record struct CustomerChangeVerdict(string? Refusal, string? Warning)
+        {
+            public static readonly CustomerChangeVerdict Allowed = new(null, null);
+
+            public static CustomerChangeVerdict No(string reason) => new(reason, null);
+
+            public static CustomerChangeVerdict Yes(string caveat) => new(null, caveat);
+        }
+
+        private async Task<CustomerChangeVerdict> CustomerChangeVerdictAsync(
             SalesInvoiceHeader existing, SalesInvoiceHeaderCardViewModel vm)
         {
             // A post that says nothing about the customer is not changing the customer - the
             // field simply did not travel with it, and the stored one stays.
             if (!PostedHeaderFields().Has(nameof(vm.Customer_No)))
             {
-                return null;
+                return CustomerChangeVerdict.Allowed;
             }
 
             if (string.Equals(existing.Customer_No, vm.Customer_No, StringComparison.OrdinalIgnoreCase))
             {
-                return null;
+                return CustomerChangeVerdict.Allowed;
             }
 
             if (!string.IsNullOrWhiteSpace(vm.Customer_No)
                 && await _defaults.ForCustomerAsync(vm.Customer_No) == null)
             {
-                return $"Zákazník '{vm.Customer_No}' neexistuje nebo je blokovaný.";
+                return CustomerChangeVerdict.No($"Zákazník '{vm.Customer_No}' neexistuje nebo je blokovaný.");
             }
 
-            var hasLines = await _context.SalesInvoiceLines
-                .AnyAsync(l => l.Document_Type == existing.Document_Type && l.Document_No == existing.Document_No);
+            var lines = await _context.SalesInvoiceLines
+                .Where(l => l.Document_Type == existing.Document_Type && l.Document_No == existing.Document_No)
+                .Select(l => new
+                {
+                    l.Line_No,
+                    Shipped = l.Quantity_Shipped ?? 0m,
+                    Invoiced = l.Quantity_Invoiced ?? 0m
+                })
+                .OrderBy(l => l.Line_No)
+                .ToListAsync();
 
-            return hasLines
-                ? "Doklad už má řádky - zákazníka nelze změnit. Smažte řádky, nebo založte nový doklad."
-                : null;
+            if (lines.Count == 0)
+            {
+                return CustomerChangeVerdict.Allowed;
+            }
+
+            var posted = lines.Where(l => l.Shipped != 0m || l.Invoiced != 0m).ToList();
+
+            if (posted.Count > 0)
+            {
+                var first = posted[0];
+                var what = first.Shipped != 0m && first.Invoiced != 0m
+                    ? $"vydáno {DocumentMoney.Quantity(first.Shipped)}, fakturováno {DocumentMoney.Quantity(first.Invoiced)}"
+                    : first.Shipped != 0m
+                        ? $"vydáno {DocumentMoney.Quantity(first.Shipped)}"
+                        : $"fakturováno {DocumentMoney.Quantity(first.Invoiced)}";
+
+                var more = posted.Count > 1 ? $" a dalších {posted.Count - 1}" : "";
+
+                return CustomerChangeVerdict.No(
+                    $"Zákazníka nelze změnit: řádek {first.Line_No} ({what}){more} už je zaúčtovaný. "
+                    + "Výdejky a faktury jsou vystavené na původního zákazníka. "
+                    + "Dokud se z dokladu nic nevydá ani nevyfakturuje, změnit ho jde.");
+            }
+
+            var many = lines.Count == 1
+                ? "řádek si ponechal"
+                : lines.Count < 5 ? "řádky si ponechaly" : "řádků si ponechalo";
+
+            return CustomerChangeVerdict.Yes(
+                $"Zákazník byl změněn, ale {lines.Count} {many} ceny a slevy původního "
+                + "zákazníka - nový může mít jinou cenovou skupinu. Zkontrolujte ceny na řádcích.");
         }
 
         /// <summary>
@@ -798,11 +854,11 @@ namespace CARDIS.Controllers
                 return HeaderInvalid();
             }
 
-            var refusal = await CustomerChangeRefusalAsync(existing, vm);
+            var verdict = await CustomerChangeVerdictAsync(existing, vm);
 
-            if (refusal != null)
+            if (verdict.Refusal != null)
             {
-                return HeaderRefused(refusal, nameof(vm.Customer_No));
+                return HeaderRefused(verdict.Refusal, nameof(vm.Customer_No));
             }
 
             await ApplyHeaderEditsAsync(existing, vm);
@@ -829,7 +885,7 @@ namespace CARDIS.Controllers
                 ["Due_Date"] = existing.Due_Date?.ToString("yyyy-MM-dd"),
                 ["Location_Code"] = existing.Location_Code,
                 ["Status"] = existing.Status
-            });
+            }, verdict.Warning);
         }
 
         [HttpPost]

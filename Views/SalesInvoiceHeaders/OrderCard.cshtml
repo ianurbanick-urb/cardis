@@ -60,6 +60,15 @@
         <div class="alert alert-success" data-test="post-success">@postSuccess</div>
     }
 
+    @* A change that went through but has a consequence - a customer swapped under priced
+       lines. The autosave path puts its own warning here too (document-autosave.js). *@
+    <div data-header-warnings>
+        @if (TempData["HeaderWarning"] is string headerWarning)
+        {
+            <div class="alert alert-warning" data-test="header-warning">@headerWarning</div>
+        }
+    </div>
+
     @if (ViewBag.ReservationSummary is CARDIS.ViewModels.ReservationActionSummary summary)
     {
         <partial name="_ReservationSummary" model="summary" />

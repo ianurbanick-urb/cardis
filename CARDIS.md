@@ -1085,6 +1085,34 @@ u prodeje adresy, fakturačního zákazníka a prodejce, u nákupu
 - `ResolveVatPercentAsync` dá procento DPH z `VAT_Posting_Setup`
   pro dvojici skupin – řádek si ho ukládá, nepočítá se ve view.
 
+### Záměna partnera na rozepsaném dokladu
+`CustomerChangeVerdictAsync` (prodej) vrací buď odmítnutí, nebo
+varování, nebo nic. Pravidlo: **řádky samy o sobě záměnu nebrání.**
+Byly oceněné cenovou skupinou a slevami původního partnera, což je
+důvod uživatele upozornit, ne mu to zakázat – prodej napsaný pod
+špatným zákazníkem je běžný překlep a zakládat kvůli němu nový
+doklad je drahé.
+- **Odmítnuto** je to, co už je zaúčtované: řádek s nenulovým
+  `Quantity_Shipped` nebo `Quantity_Invoiced`. Výdejka a faktura jsou
+  vystavené na partnera z hlavičky a nesou ho i skladové a účetní
+  zápisy. Hláška jmenuje první takový řádek a kolik je vydáno nebo
+  fakturováno, u více řádků přidá „a dalších N“.
+- **S varováním** projde doklad, který má řádky, ale nic z nich
+  zaúčtovaného: ceny na řádcích se nepřepočítají, hlavička si vezme
+  hodnoty nového partnera celé (`overwrite: true`).
+- Varování není chyba: `HeaderSaved(fields, warning)` ho posílá
+  vedle `saved: true`, `document-autosave.js` ho vykreslí jako
+  `alert alert-warning` do `[data-header-warnings]` (karta ho má nad
+  hlavičkou) a malý stav v liště dál hlásí „Uloženo“. Bez JavaScriptu
+  jde stejný text přes `TempData["HeaderWarning"]`, takže přímý POST
+  na akci `Card` dopadne stejně.
+- `applyServerFields` při zápisu hodnoty, kterou server změnil,
+  pošle `input` i `change`. Titulek dokladu poslouchá na
+  `[data-doc-party-name]`, takže bez těch událostí by po záměně
+  zákazníka zůstal nad dokladem viset jeho předchůdce. Během zápisu
+  je nastavené `applying`, aby si autosave vlastní události nespletl
+  s psaním a neukládal podruhé.
+
 ## Výchozí hodnoty nového řádku
 - Typ nového (prázdného) řádku určuje server, karta ho jen ukáže – 
   řádek přidaný bez JavaScriptu (přímý POST, import) tak vyjde 

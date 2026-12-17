@@ -35,6 +35,11 @@
     var dirty = false;
     var lastSaveOk = true;
 
+    // Set while the server's own answer is being written back into the form. The events
+    // that writing dispatches are for the rest of the card, not for us: without this they
+    // would look like the user typing and schedule a save of what we were just told.
+    var applying = false;
+
     function setStatus(text, state) {
         if (!statusElement) {
             return;
@@ -89,6 +94,8 @@
             return;
         }
 
+        applying = true;
+
         Object.keys(fields).forEach(function (field) {
             var input = form.querySelector('[name="' + field + '"]');
 
@@ -96,8 +103,60 @@
                 return;
             }
 
-            input.value = fields[field] === null ? '' : fields[field];
+            var value = fields[field] === null ? '' : fields[field];
+
+            if (input.value === value) {
+                return;
+            }
+
+            input.value = value;
+
+            // Other parts of the card listen to these fields - the title follows the
+            // partner's name, for one. Setting .value fires nothing on its own, so a name
+            // the server resolved would sit in a hidden field with the title still naming
+            // the customer before it, until the page was loaded again.
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
         });
+
+        applying = false;
+    }
+
+    // A change that saved but has a consequence the header does not show - a customer
+    // swapped under lines that keep the old one's prices. The little status span says
+    // "Uloženo" and is gone on the next keystroke, which is not where this belongs: it goes
+    // into the card's alert area and stays until the user has read it. One at a time - the
+    // newest warning replaces the one before it, because it describes the same field.
+    function showWarning(text) {
+        var host = document.querySelector('[data-header-warnings]')
+            || document.querySelector('.cardis-doc')
+            || document.querySelector('main');
+
+        if (!host) {
+            return;
+        }
+
+        var existing = host.querySelector('[data-test="header-warning"]');
+
+        if (existing) {
+            existing.remove();
+        }
+
+        if (!text) {
+            return;
+        }
+
+        var alert = document.createElement('div');
+        alert.className = 'alert alert-warning';
+        alert.setAttribute('data-test', 'header-warning');
+        alert.setAttribute('role', 'status');
+        alert.textContent = text;
+
+        if (host.matches('[data-header-warnings]')) {
+            host.appendChild(alert);
+        } else {
+            host.insertBefore(alert, host.firstChild);
+        }
     }
 
     function save() {
@@ -121,6 +180,11 @@
             if (result.ok && result.data && result.data.saved) {
                 applyServerFields(result.data.fields);
                 setStatus('Uloženo', 'is-saved');
+
+                if (result.data.warning) {
+                    showWarning(result.data.warning);
+                }
+
                 lastSaveOk = true;
                 return true;
             }
@@ -146,7 +210,7 @@
     }
 
     function schedule() {
-        if (!form) {
+        if (!form || applying) {
             return;
         }
 

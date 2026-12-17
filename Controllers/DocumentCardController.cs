@@ -26,9 +26,14 @@ namespace CARDIS.Controllers
         protected PostedFields PostedHeaderFields() =>
             new PostedFields(Request.HasFormContentType ? Request.Form.Keys : null);
 
-        /// <summary>The header was stored; the fields the server owns go back to the card.</summary>
-        protected IActionResult HeaderSaved(Dictionary<string, string?> fields) =>
-            Json(new { saved = true, fields });
+        /// <summary>
+        /// The header was stored; the fields the server owns go back to the card.
+        /// A warning is for a change that went through but has a consequence the user cannot
+        /// see from the header alone - swapping the customer under priced lines, say. It is
+        /// not an error: the save happened, and the card says so as well as showing this.
+        /// </summary>
+        protected IActionResult HeaderSaved(Dictionary<string, string?> fields, string? warning = null) =>
+            Json(new { saved = true, fields, warning });
 
         /// <summary>A value the card refuses, reported next to the field that carried it.</summary>
         protected IActionResult HeaderInvalid()

@@ -153,6 +153,13 @@
 
 @* A line whose VAT rate had no setup row is still added - it just says so, because an
    empty rate on a line nobody noticed is worse than a line that explains itself. *@
+<div data-header-warnings>
+    @if (TempData["HeaderWarning"] is string headerWarning)
+    {
+        <div class="alert alert-warning" data-test="header-warning">@headerWarning</div>
+    }
+</div>
+
 @if (TempData["LineWarning"] is string lineWarning)
 {
     <div class="alert alert-warning">@lineWarning</div>
