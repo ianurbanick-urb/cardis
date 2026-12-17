@@ -919,10 +919,17 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   nese fakta (Číslo dokladu, Pobočka, Lokace, Prodejce, Datum
   dokladu, u objednávky z nabídky i odkaz na ni), druhý to, co jde
   měnit (Zákazník, IČ, DIČ, Platební podmínky, Způsob úhrady, Měna).
+  První pás se čte jako věta: popisek a hodnota vedle sebe oddělené
+  dvojtečkou („Číslo dokladu: SO00031   Pobočka: Praha“), každá
+  položka široká podle svého textu – prázdné kolonky nad hodnotami
+  braly výšku a nic neříkaly. Druhý pás má popisek nad polem, aby
+  seděl s editovatelnými poli vedle sebe.
   Šířky dávají třídy `.cardis-w-*` podle obsahu (měna 90 px);
   píšou se jako `flex-basis`, a základní pravidlo proto nastavuje
   `flex-grow`/`flex-shrink` zvlášť – zkratka `flex` by `flex-basis`
-  přebila a pole by se smrskla na šířku textu.
+  přebila a pole by se smrskla na šířku textu. Výška pole je
+  `--cardis-field-h: 32px`: 40 px byl klikací box, ne čtecí, a
+  v hlavičce ubíral řádkům skoro 50 px.
 - **Nic se na kartě neopakuje dvakrát.** Jméno zákazníka je jen
   v titulku (pole `Sell_to_Customer_Name` zůstalo jako `hidden` –
   lookup do něj píše, titulek ho čte, uložení ho posílá), stav jen

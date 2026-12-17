@@ -19,7 +19,7 @@
     --cardis-primary: #0a58ca;
     --cardis-post: #146c43;
     --cardis-danger: #b02a37;
-    --cardis-field-h: 40px;
+    --cardis-field-h: 32px;
     --cardis-cell-pad-y: 6px;
     --cardis-cell-pad-x: 10px;
     --cardis-rail-w: 56px;
@@ -784,9 +784,31 @@ select.cardis-cell-input {
 }
 
 .cardis-facts-band {
-    padding-bottom: .625rem;
-    margin-bottom: .625rem;
+    padding-bottom: .5rem;
+    margin-bottom: .5rem;
     border-bottom: 1px solid #eceef0;
+}
+
+/* Fakta o dokladu se čtou jako věta, ne jako prázdné kolonky: popisek
+   a hodnota vedle sebe oddělené dvojtečkou, celý pás na jednom řádku
+   a každá položka široká přesně podle toho, co nese. */
+.cardis-facts-band {
+    gap: .25rem 1.5rem;
+}
+
+.cardis-facts-band > .cardis-fact {
+    flex-direction: row;
+    align-items: baseline;
+    gap: .375rem;
+    flex-basis: auto;
+}
+
+.cardis-facts-band .cardis-fact-label::after {
+    content: ":";
+}
+
+.cardis-facts-band .cardis-fact-value {
+    line-height: 1.4;
 }
 
 /* Formulář hlavičky mimo rozvržení: ukotvený panel se drží jen uvnitř svého
@@ -848,11 +870,6 @@ select.cardis-cell-input {
     min-width: 0;
 }
 
-.cardis-w-no { flex-basis: 7.5rem; }
-.cardis-w-branch { flex-basis: 8rem; }
-.cardis-w-location { flex-basis: 9.5rem; }
-.cardis-w-salesperson { flex-basis: 11rem; }
-.cardis-w-date { flex-basis: 7rem; }
 .cardis-w-customer { flex-basis: 11.5rem; }
 .cardis-w-reg { flex-basis: 6.5rem; }
 .cardis-w-vat { flex-basis: 8rem; }
