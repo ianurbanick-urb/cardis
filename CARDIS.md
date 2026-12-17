@@ -164,6 +164,68 @@ implicitní `[Required]`, což prázdnou novou kartu odmítlo – a protože
 neměla kde vyjít a karta se jen tiše vrátila. Proto mají obě karty
 `asp-validation-summary="ModelOnly"`.
 
+## Načtení z ARES (karta zákazníka a dodavatele)
+Tlačítko **Load from ARES** u pole IČO vyplní kartu z registru
+ekonomických subjektů. Server: `Services/AresService.cs` +
+`Controllers/AresController.cs`, adresa je **REST API v3**,
+`https://ares.gov.cz/ekonomicke-subjekty-v-be/rest/ekonomicke-subjekty/{ico}`.
+Klient: `wwwroot/js/ares-lookup.js`, jeden soubor pro obě karty.
+
+- **IČO se normalizuje** (`AresService.NormalizeIco`): jen číslice,
+  doplnění nul zleva na osm. IČO má osm míst a lidé ho píšou s mezerami,
+  s „CZ“ vepředu nebo bez nul, které krátké IČO má – „6947“ je 00006947
+  a registr odpovídá jen dlouhému tvaru. Devět číslic se odmítne: to už
+  není krátké IČO, to je jiné číslo.
+- **Šest konců, ne jeden** (`AresOutcome`): `Found`, `NotFound`,
+  `InvalidIco`, `Timeout`, `Unavailable`, `BadResponse`. Služba kvůli
+  nim nevyhazuje výjimky – každý je pro uživatele něco jiného a výjimka
+  je slepí do jednoho. Controller je mapuje na stav a hlášku, skutečnou
+  příčinu (včetně `kod`/`popis` z ARES) posílá do `ILogger`, a kolem
+  všeho má `catch (Exception)`, který vrací JSON. **Nic z téhle akce
+  nesmí skončit na chybové stránce**: karta čte odpověď jako JSON,
+  takže HTML je pro ni chyba parsování a uživateli se ohlásí jako
+  „nepodařilo se načíst“ o registru, který za nic nemohl.
+- **HttpClient má `Timeout` 10 s** a hlavičku `User-Agent: CARDIS/1.0`
+  (`Program.cs`). Výchozích 100 s je víc, než kolik uživatel u tlačítka
+  vydrží; ARES odpovídá do půl sekundy.
+
+### Zápis do polí karty
+Pole karty mají tři tvary a `wwwroot/js/ares-lookup.js` je musí rozlišit:
+lookup s našeptávačem (`<input>` v `[data-lookup-entity]`), lookup
+v režimu `Select` (který tag helper vyrenderuje jako `<select>`
+v `.lookup`, takže `closest('[data-lookup-entity]')` sedí i na něm)
+a obyčejný `<input>`. **Tohle byla ta chyba**, kvůli které tlačítko
+hlásilo „Data se nepodařilo načíst.“: starší kód měl `selectByValue`,
+který sahal na `el.options`, a `CountryCode` se mezitím stal lookupem,
+tedy `<input>` – `el.options` není iterovatelné, zápis spadl na
+`TypeError`, nad ním byl `catch`, který to vydával za selhání načtení,
+a uživatel koukal na šest správně vyplněných polí a hlášku, že nic
+nedorazilo. Každá karta navíc nesla vlastní kopii té obsluhy a kopie
+se už rozešly (dodavatelská zapomínala obchodní skupinu).
+
+- **Hodnota do lookupu jde přes `Field.fill` + `await field.validate()`**,
+  ne přiřazením `.value`. `validate()` ji dohledá (a vrátí `false` pro
+  kód, který číselník nezná), takže čekat se na něj musí dvakrát proto:
+  kvůli odpovědi a kvůli tomu, že další pole se smí psát až potom.
+- **Pořadí polí v `MAPPING` je významné.** PSČ se píše **před** městem,
+  protože vyplnění PSČ přepíše město podle číselníku – karta to tak dělá
+  schválně – a sídlo subjektu zná registr, kdežto číselník zná
+  k jednomu PSČ jednu reprezentativní obec (30100 → „Bolevec (část)“,
+  zatímco ARES u téhož subjektu říká „Plzeň“).
+- **Přepíše se jen prázdné pole.** „Už vyplněné“ se měří proti stavu
+  **před** během, ne proti živé hodnotě: jinak by město, které o krok
+  dřív dopsalo PSČ, vypadalo jako hodnota uživatele. Co se podle
+  hlášení ponechalo, se na konci běhu vrátí zpátky – „ponecháno beze
+  změny“ musí platit, když běh skončí, ne jen když se to rozhodlo.
+  Vyplněná pole přepíše až tlačítko **Přepsat i vyplněná pole**.
+- Výsledek se hlásí do `#aresLookupNote` (co se doplnilo, co se
+  ponechalo, která hodnota není v číselníku CARDIS), chyby do
+  `#aresLookupError`. Chyba zápisu do karty se hlásí jako chyba zápisu,
+  ne jako chyba načtení – je to vada CARDIS a poslat uživatele hledat ji
+  do registru je ztráta času.
+- `pravniForma` z registru se nikam nemapuje: CARDIS pro právní formu
+  nemá pole a ARES vrací jen číselný kód („112“), ne název.
+
 ## Doklady (Purchase/Sales/Service)
 Všechny doklady (Quote / Order / Invoice / Credit Memo, nákupní i 
 prodejní) jdou podle jedné předlohy – Purchase Order, viz 

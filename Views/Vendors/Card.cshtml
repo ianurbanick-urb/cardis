@@ -104,7 +104,11 @@
                             Load from ARES
                         </button>
                     </div>
-                    <div id="aresLookupError" class="text-danger small mt-1 d-none"></div>
+                    <div id="aresLookupError" class="text-danger small mt-1 d-none" data-test="ares-error"></div>
+                    <div id="aresLookupNote" class="text-muted small mt-1 d-none" data-test="ares-note"></div>
+                    <button type="button" id="aresOverwriteBtn" class="btn btn-link btn-sm p-0 mt-1 d-none" data-test="ares-overwrite">
+                        Přepsat i vyplněná pole
+                    </button>
                 </div>
 
                 <div class="col-md-3">
@@ -278,80 +282,7 @@
             }
         });
 
-        document.getElementById('aresLookupBtn').addEventListener('click', async function () {
-            const button = this;
-            const icoInput = document.getElementById('RegistrationNo');
-            const errorBox = document.getElementById('aresLookupError');
-            const ico = icoInput.value.trim();
-
-            errorBox.classList.add('d-none');
-            errorBox.textContent = '';
-
-            if (!ico) {
-                errorBox.textContent = 'Zadejte IČO.';
-                errorBox.classList.remove('d-none');
-                return;
-            }
-
-            button.disabled = true;
-            const originalText = button.textContent;
-            button.textContent = 'Loading…';
-
-            try {
-                const response = await fetch('/Ares/Lookup?ico=' + encodeURIComponent(ico));
-                const data = await response.json();
-
-                if (!response.ok) {
-                    errorBox.textContent = data && data.error ? data.error : 'Data se nepodařilo načíst.';
-                    errorBox.classList.remove('d-none');
-                    return;
-                }
-
-                setValue('Name', data.name);
-                setValue('RegisteredName', data.registeredName);
-                setValue('VATRegistrationNo', data.vatRegistrationNo);
-                setValue('AddressLine1', data.addressLine1);
-                setValue('City', data.city);
-                setValue('PostCodeCode', data.postCode);
-                selectByValue('CountryCode', data.countryCode);
-                selectByValue('VATGroupCode', data.vatGroupCode);
-            } catch (err) {
-                errorBox.textContent = 'Data se nepodařilo načíst.';
-                errorBox.classList.remove('d-none');
-            } finally {
-                button.disabled = false;
-                button.textContent = originalText;
-            }
-        });
-
-        function setValue(elementId, value) {
-            if (value === undefined || value === null) {
-                return;
-            }
-
-            const el = document.getElementById(elementId);
-            if (el) {
-                el.value = value;
-            }
-        }
-
-        function selectByValue(elementId, value) {
-            if (!value) {
-                return;
-            }
-
-            const el = document.getElementById(elementId);
-            if (!el) {
-                return;
-            }
-
-            const target = value.toString().toLowerCase();
-            for (const option of el.options) {
-                if (option.value.toLowerCase() === target) {
-                    el.value = option.value;
-                    return;
-                }
-            }
-        }
+        // "Load from ARES" lives in wwwroot/js/ares-lookup.js, which wires itself
+        // to the button below and is shared with the other card.
     </script>
 }

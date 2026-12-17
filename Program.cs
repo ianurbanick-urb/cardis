@@ -16,7 +16,16 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllersWithViews();
 builder.Services.AddDbContext<CardisDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("CardisDb")));
-builder.Services.AddHttpClient<AresService>();
+// ARES answers a well-formed query in well under a second, so ten is already generous;
+// HttpClient's own default is 100 s, long enough that a user pressing "Load from ARES"
+// would give up before it did. A plain client name, and nothing identifying, is what a
+// public register should be told about who is asking.
+builder.Services.AddHttpClient<AresService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("CARDIS/1.0");
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+});
 builder.Services.AddScoped<NumberSeriesService>();
 builder.Services.AddScoped<SalesInvoicePostingService>();
 builder.Services.AddScoped<PurchaseInvoicePostingService>();

@@ -1,5 +1,4 @@
-﻿using System.Net;
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using CARDIS.Services;
 
 namespace CARDIS.Controllers;
@@ -7,80 +6,105 @@ namespace CARDIS.Controllers;
 public class AresController : Controller
 {
     private readonly AresService _aresService;
+    private readonly ILogger<AresController> _logger;
 
-    public AresController(AresService aresService)
+    public AresController(AresService aresService, ILogger<AresController> logger)
     {
         _aresService = aresService;
-    }
-
-    public async Task<IActionResult> Test()
-    {
-        var result = await _aresService.GetCompanyRawAsync("27074358");
-
-        return Content(result, "text/plain");
+        _logger = logger;
     }
 
     [HttpGet]
-    public async Task<IActionResult> Lookup(string ico)
+    public async Task<IActionResult> Lookup(string? ico, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(ico))
-        {
-            return BadRequest(new { error = "Zadejte IČO." });
-        }
+        AresResult result;
 
         try
         {
-            var subject = await _aresService.GetCompanyAsync(ico.Trim());
+            result = await _aresService.GetCompanyAsync(ico, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            // Nothing below this line may reach the error page. The card reads the answer
+            // as JSON, so an HTML page is a parse failure on the other side and the user
+            // is told "nepodařilo se načíst" about a register that was never the problem.
+            _logger.LogError(ex, "ARES: dotaz na IČO {Ico} skončil neošetřenou výjimkou.", ico);
 
-            if (subject == null)
+            return StatusCode(StatusCodes.Status502BadGateway,
+                new { error = "Při dotazu do ARES došlo k chybě. Zkuste to prosím znovu." });
+        }
+
+        switch (result.Outcome)
+        {
+            case AresOutcome.InvalidIco:
+                return BadRequest(new { error = "IČO musí mít 1 až 8 číslic." });
+
+            case AresOutcome.NotFound:
+                _logger.LogInformation("ARES: IČO {Ico} není v registru. {Detail}", result.Ico, result.Detail);
+
+                return NotFound(new { error = $"IČO {result.Ico} není v registru ARES." });
+
+            case AresOutcome.Timeout:
+                _logger.LogWarning("ARES: dotaz na IČO {Ico} vypršel. {Detail}", result.Ico, result.Detail);
+
+                return StatusCode(StatusCodes.Status504GatewayTimeout,
+                    new { error = "ARES neodpovídá. Zkuste to prosím za chvíli." });
+
+            case AresOutcome.Unavailable:
+                _logger.LogWarning("ARES: dotaz na IČO {Ico} selhal. {Detail}", result.Ico, result.Detail);
+
+                return StatusCode(StatusCodes.Status502BadGateway,
+                    new { error = "Službu ARES se nepodařilo zastihnout. Zkuste to prosím za chvíli." });
+
+            case AresOutcome.BadResponse:
+                _logger.LogError("ARES: odpověď na IČO {Ico} nešla přečíst. {Detail}", result.Ico, result.Detail);
+
+                return StatusCode(StatusCodes.Status502BadGateway,
+                    new { error = "ARES vrátil odpověď, které CARDIS nerozumí." });
+        }
+
+        var subject = result.Subject!;
+        var sidlo = subject.Sidlo;
+
+        return Json(new
+        {
+            name = subject.ObchodniJmeno,
+            registeredName = subject.ObchodniJmeno,
+            registrationNo = subject.Ico,
+            vatRegistrationNo = subject.Dic,
+            addressLine1 = StreetLine(sidlo),
+            city = sidlo?.NazevObce,
+            postCode = sidlo?.Psc?.ToString(),
+            countryCode = sidlo?.KodStatu ?? "CZ",
+            generalGroupCode = "TUZEMSKO",
+            vatGroupCode = "21"
+        });
+    }
+
+    /// <summary>
+    /// "Sedláčkova 191/9" out of the register's separate pieces. A seat with no street
+    /// name falls back to the part of town and then the town itself, which is how the
+    /// register writes an address in a village that has no street names.
+    /// </summary>
+    private static string? StreetLine(AresAddressDto? sidlo)
+    {
+        if (sidlo == null)
+        {
+            return null;
+        }
+
+        var line = sidlo.NazevUlice ?? sidlo.NazevCastiObce ?? sidlo.NazevObce;
+
+        if (sidlo.CisloDomovni.HasValue)
+        {
+            line += " " + sidlo.CisloDomovni;
+
+            if (sidlo.CisloOrientacni.HasValue)
             {
-                return NotFound(new { error = "Subjekt s tímto IČO nebyl v ARES nalezen." });
+                line += "/" + sidlo.CisloOrientacni + sidlo.CisloOrientacniPismeno;
             }
-
-            var sidlo = subject.Sidlo;
-            string? addressLine1 = null;
-
-            if (sidlo != null)
-            {
-                var street = sidlo.NazevUlice ?? sidlo.NazevCastiObce ?? sidlo.NazevObce;
-                addressLine1 = street;
-
-                if (sidlo.CisloDomovni.HasValue)
-                {
-                    addressLine1 += " " + sidlo.CisloDomovni;
-
-                    if (sidlo.CisloOrientacni.HasValue)
-                    {
-                        addressLine1 += "/" + sidlo.CisloOrientacni + sidlo.CisloOrientacniPismeno;
-                    }
-                }
-            }
-
-            return Json(new
-            {
-                name = subject.ObchodniJmeno,
-                registeredName = subject.ObchodniJmeno,
-                registrationNo = subject.Ico,
-                vatRegistrationNo = subject.Dic,
-                addressLine1,
-                city = sidlo?.NazevObce,
-                postCode = sidlo?.Psc?.ToString(),
-                countryCode = "CZ",
-                generalGroupCode = "TUZEMSKO",
-                vatGroupCode = "21"
-            });
         }
-        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
-        {
-            return NotFound(new { error = "Subjekt s tímto IČO nebyl v ARES nalezen." });
-        }
-        catch (HttpRequestException)
-        {
-            return StatusCode(StatusCodes.Status502BadGateway, new { error = "Nepodařilo se spojit se službou ARES." });
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            return StatusCode(StatusCodes.Status502BadGateway, new { error = "Neplatná odpověď ze služby ARES." });
-        }
+
+        return string.IsNullOrWhiteSpace(line) ? null : line.Trim();
     }
 }
