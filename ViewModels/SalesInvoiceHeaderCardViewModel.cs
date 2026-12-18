@@ -111,6 +111,21 @@ namespace CARDIS.ViewModels
         /// <summary>How many lines a reserve or cancel would consider, for the button label.</summary>
         public int ReservableLineCount => Lines.Count(l => l.Reservable);
 
+        /// <summary>Sales.Shipment.Post: may run Vydat from the order.</summary>
+        public bool CanShip { get; set; }
+
+        /// <summary>Same gate as the reservation button: only an open order ships.</summary>
+        public bool ShowShipButton => ReservationsApply && CanShip;
+
+        /// <summary>
+        /// How many Item lines still have something outstanding, and of those, how many have
+        /// at least some stock free right now - "Vydat (dostupné: 3 z 4 řádků)". Set by
+        /// SalesInvoiceHeadersController.ShipCountsAsync; zero until it runs.
+        /// </summary>
+        public int ShipOutstandingLineCount { get; set; }
+
+        public int ShipAvailableLineCount { get; set; }
+
         // ------------------------------------------------------------------
         // The new card's skeleton (Views/SalesInvoiceHeaders/OrderCard.cshtml). Built on the
         // server so another document type can build the same two objects and get the same

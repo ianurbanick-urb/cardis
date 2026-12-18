@@ -311,6 +311,8 @@ body {
     flex-wrap: wrap;
 }
 
+
+
 /* -------------------------------------------------------- lišta řádků */
 
 .cardis-line-toolbar {
@@ -1098,6 +1100,63 @@ select.cardis-cell-input {
 .cardis-ctl-currency { --ctl: 4.5rem; }
 
 /* ===================================================================
+   ZKOUŠKA VZHLEDU: podbarvený doklad
+   ===================================================================
+
+   Doklad dostane světlý podklad a bílé zůstane jen to, co nese údaje -
+   pole v hlavičce a tabulka řádků. Fakta o dokladu jsou od sebe dál.
+
+   Celý blok je navíc a nic nad ním nepřepisuje natvrdo: smazáním
+   tohoto oddílu se karta vrátí do bílé podoby.
+   =================================================================== */
+
+body.cardis-framed,
+.cardis-doc {
+    --cardis-page-bg: #e5eaf0;
+    --cardis-surface: #eef2f7;
+    --cardis-data-bg: #fff;
+}
+
+/* Pozadí stránky je proměnná jen uvnitř karty, tělo ji má natvrdo. */
+body:has(.cardis-doc) {
+    background-color: #e5eaf0;
+}
+
+/* Fakta dál od sebe - při nižších polích se slévala do jednoho pruhu. */
+.cardis-doc .cardis-facts-band {
+    gap: .25rem 2.5rem;
+}
+
+/* Co nese údaje, zůstává bílé: pole v hlavičce... */
+.cardis-doc .form-control,
+.cardis-doc .form-select,
+.cardis-doc .lookup-input {
+    background-color: var(--cardis-data-bg);
+}
+
+/* ...a celá tabulka řádků, oddělená od podbarveného panelu rámečkem. */
+.cardis-doc .cardis-table-scroll {
+    background-color: var(--cardis-data-bg);
+    border: 1px solid var(--cardis-border);
+    border-radius: 6px;
+}
+
+.cardis-doc .cardis-table thead th {
+    background-color: var(--cardis-data-bg);
+}
+
+/* Popisný box lookupu patří k poli, ne k podkladu. */
+.cardis-doc .lookup-description {
+    background-color: #f4f6f9;
+}
+
+/* Souhrn sbaleného panelu a lišta nad tabulkou leží na podkladu, ne na
+   bílé - jinak by se podbarvení ztratilo úplně. */
+.cardis-doc .cardis-line-new > td {
+    background-color: #f7f9fb;
+}
+
+/* ===================================================================
    JEDNOTNÉ OVLÁDACÍ PRVKY KOSTRY DOKLADU
    ===================================================================
 
@@ -1253,6 +1312,27 @@ select.cardis-cell-input {
     border-radius: 0;
     padding: .375rem .75rem;
     font-size: var(--doc-control-font);
+}
+
+/* Vydat - zelená, ne bootstrapí btn-success (#198754), přesně #146c43 podle zadání. */
+.cardis-btn-ship {
+    background-color: #146c43;
+    border-color: #146c43;
+    color: #fff;
+}
+
+.cardis-btn-ship:hover,
+.cardis-btn-ship:focus {
+    background-color: #0f5132;
+    border-color: #0f5132;
+    color: #fff;
+}
+
+.cardis-btn-ship:disabled,
+.cardis-btn-ship.disabled {
+    background-color: #146c43;
+    border-color: #146c43;
+    opacity: .65;
 }
 
 /* ------------------------------------------------- hustá tabulka řádků */

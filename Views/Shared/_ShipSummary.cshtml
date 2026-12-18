@@ -1,0 +1,70 @@
+@model CARDIS.ViewModels.ShipActionSummary
+
+@*
+    What the Vydat button just did, line by line. Shown on the card itself, the same place
+    and shape as _ReservationSummary - the two buttons sit next to each other and should not
+    read as two different programs.
+*@
+
+<div class="card mb-3 border-success" id="shipSummary" data-test="ship-summary">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>
+            @(Model.ShipmentNo != null ? $"Výdejka {Model.ShipmentNo}" : "Vydat")
+        </strong>
+        <span class="text-muted small">
+            @Model.Lines.Count @(Model.Lines.Count == 1 ? "řádek" : Model.Lines.Count < 5 ? "řádky" : "řádků"),
+            celkem @Model.TotalQuantity.ToString("0.##")
+        </span>
+    </div>
+
+    <div class="card-body">
+        @if (Model.Lines.Count == 0 && Model.Skipped.Count == 0)
+        {
+            <p class="mb-0 text-muted">Nebylo co vydat.</p>
+        }
+
+        @if (Model.Lines.Count > 0)
+        {
+            <table class="table table-sm mb-0 align-middle" data-test="ship-summary-lines">
+                <thead>
+                    <tr>
+                        <th>Řádek</th>
+                        <th>Zboží</th>
+                        <th class="text-end">Množství</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var line in Model.Lines)
+                    {
+                        <tr data-test="ship-summary-line-@line.Line_No">
+                            <td>@line.Line_No</td>
+                            <td>@line.Item_No @(string.IsNullOrWhiteSpace(line.Description) ? "" : $"- {line.Description}")</td>
+                            <td class="text-end">@line.Quantity.ToString("0.##")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @if (Model.Skipped.Count > 0)
+        {
+            <div class="alert alert-secondary mt-3 mb-0" data-test="ship-skipped">
+                <strong>Přeskočeno</strong>
+                <ul class="mb-0">
+                    @foreach (var skip in Model.Skipped)
+                    {
+                        <li>Řádek @skip.Line_No@(skip.Item_No != null ? $" ({skip.Item_No})" : ""): @skip.Reason</li>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+</div>
+
+@if (Context.Request.Headers["X-Requested-With"] != "fetch")
+{
+    <script>
+        document.getElementById('shipSummary')
+            ?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    </script>
+}

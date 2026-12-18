@@ -74,6 +74,11 @@
         <partial name="_ReservationSummary" model="summary" />
     }
 
+    @if (ViewBag.ShipSummary is CARDIS.ViewModels.ShipActionSummary shipSummary)
+    {
+        <partial name="_ShipSummary" model="shipSummary" />
+    }
+
     @*
         No Save button: every change to a header field is posted to SaveHeader by
         wwwroot/js/document-autosave.js and the status shows up in the title bar. The action
@@ -340,6 +345,19 @@
         </form>
     }
 
+    @if (Model.ShowShipButton)
+    {
+        @* Vydat posts here; the checkboxes are reserveForm's (see above - one checkbox
+           cannot belong to two forms), so document-card.js reads them off the page for
+           "Vydat vybrané" the same way it already counts them for Rezervovat's own label. *@
+        <form asp-controller="SalesInvoiceHeaders" asp-action="Ship" method="post"
+              id="shipForm" data-requires-save="false" data-ship-form
+              data-preview-url="@Url.Action("PreviewShip")"
+              data-test="ship-form">
+            <input type="hidden" name="no" value="@Model.Document_No" />
+        </form>
+    }
+
     @if (Model.LinesPanel is { } lines)
     {
         <document-panel title="Řádky" grow="true" test-id="lines-panel">
@@ -355,6 +373,52 @@
                 @foreach (var action in lines.Toolbar)
                 {
                     <partial name="_CardAction" model="action" />
+                }
+
+                @if (Model.ShowShipButton)
+                {
+                    @* Split button, same shape as Rezervovat's dropdown: the left half is
+                       "all available" (the button's own label says how much that is right
+                       now), the right half opens the menu for a narrower or a future
+                       action. data-ship-main/-total/-available let document-card.js rewrite
+                       the label after a Ship without asking the server to redraw the whole
+                       toolbar. *@
+                    <div class="btn-group" data-test="ship-group">
+                        <button type="submit" form="shipForm" name="mode" value="All"
+                                class="btn btn-sm cardis-btn-ship" data-ship-main
+                                data-ship-available="@Model.ShipAvailableLineCount"
+                                data-ship-total="@Model.ShipOutstandingLineCount"
+                                data-test="ship-button">
+                            Vydat (dostupné: @Model.ShipAvailableLineCount z @Model.ShipOutstandingLineCount řádků)
+                        </button>
+
+                        <button class="btn btn-sm cardis-btn-ship dropdown-toggle dropdown-toggle-split" type="button"
+                                data-bs-toggle="dropdown" aria-label="Další možnosti výdeje"
+                                data-test="ship-dropdown-toggle"></button>
+
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li>
+                                <button type="submit" class="dropdown-item" form="shipForm"
+                                        name="mode" value="Selected" data-ship-selected-label
+                                        data-test="ship-selected">
+                                    Vydat vybrané (0)
+                                </button>
+                            </li>
+                            <li><hr class="dropdown-divider" /></li>
+                            <li>
+                                <button type="button" class="dropdown-item disabled" disabled
+                                        title="Připravujeme" data-test="ship-return-all">
+                                    Vrátit vše
+                                </button>
+                            </li>
+                            <li>
+                                <button type="button" class="dropdown-item disabled" disabled
+                                        title="Připravujeme" data-test="ship-return-selected">
+                                    Vrátit vybrané
+                                </button>
+                            </li>
+                        </ul>
+                    </div>
                 }
 
                 @if (Model.ShowReservationButton)

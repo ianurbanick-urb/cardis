@@ -433,6 +433,7 @@ namespace CARDIS.Services
                     Customer_No = header.Customer_No,
                     Customer_Posting_Group = postingGroupCode,
                     Purch_Order_Type = header.Purch_Order_Type,
+                    Item_Sales_Price_Group = header.Item_Sales_Price_Group,
                     Salesperson_Code = header.Salesperson_Code,
                     Bill_to_Customer_No = header.Bill_to_Customer_No ?? header.Customer_No,
                     Bill_to_Customer_Name = header.Bill_to_Customer_Name ?? header.Sell_to_Customer_Name,

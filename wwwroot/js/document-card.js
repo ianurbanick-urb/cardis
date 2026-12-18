@@ -295,6 +295,56 @@
             });
         }
 
+        // The status chip beside the title (see _DocumentTitleBar's [data-doc-status]) is
+        // text and a CSS class, not markup worth asking the server to render - Vydat is the
+        // only action that can move it, and only this far along is that known.
+        function swapStatus(text, variant) {
+            // undefined means this answer says nothing about the status - most actions
+            // don't move it - so the chip already on the page is left exactly as it is.
+            // null or '' is the server actually saying there is none, which does clear it.
+            if (text === undefined) {
+                return;
+            }
+
+            var host = document.querySelector('[data-doc-status]');
+
+            if (!host) {
+                return;
+            }
+
+            host.innerHTML = '';
+
+            if (!text) {
+                return;
+            }
+
+            var chip = document.createElement('span');
+
+            chip.className = 'cardis-chip cardis-chip-' + variant;
+            chip.setAttribute('data-test', 'document-status');
+            chip.textContent = text;
+            host.appendChild(chip);
+        }
+
+        // Vydat's own label never changes with the tick boxes - only shipping something
+        // moves it - so it is written once from the server's counts and left alone until the
+        // next answer, unlike [data-scope-label] which retitle() redraws on every tick.
+        function swapShipAvailability(available, outstanding) {
+            if (available === undefined || outstanding === undefined) {
+                return;
+            }
+
+            var button = document.querySelector('[data-ship-main]');
+
+            if (!button) {
+                return;
+            }
+
+            button.dataset.shipAvailable = available;
+            button.dataset.shipTotal = outstanding;
+            button.textContent = 'Vydat (dostupné: ' + available + ' z ' + outstanding + ' řádků)';
+        }
+
         // The table that came back from the server replaces the one on the page, and the
         // two scripts that wire fields up are asked to look at it - a lookup or a defaults
         // hook in fresh markup has nobody listening until they do.
@@ -447,6 +497,11 @@
 
                     totals(data.amount, data.amountInclVat);
 
+                    if (data.ok) {
+                        swapStatus(data.statusText, data.statusVariant);
+                        swapShipAvailability(data.shipAvailable, data.shipOutstanding);
+                    }
+
                     if (onDone) {
                         onDone(data);
                     }
@@ -555,6 +610,98 @@
                 master.checked = count > 0 && count === boxes.length;
                 master.indeterminate = count > 0 && count < boxes.length;
             }
+
+            // Vydat vybrané always says exactly how many are ticked, 0 included - unlike
+            // [data-scope-label] it never falls back to "all", because picking it with
+            // nothing ticked is "ship nothing", not "ship everything". document-wide, like
+            // [data-scope-label] above: the button lives in the toolbar above the table,
+            // which is outside host ([data-lines-host] wraps only the table itself).
+            var shipSelected = document.querySelector('[data-ship-selected-label]');
+
+            if (shipSelected) {
+                shipSelected.textContent = 'Vydat vybrané (' + count + ')';
+            }
+        }
+
+        // ---- Vydat: every checked [data-reserve-line], read off the page rather than
+        // through a form - the boxes already belong to reserveForm (one checkbox cannot
+        // carry two form="" attributes), so shipForm collects them itself.
+        function tickedLineNos() {
+            return Array.prototype.map.call(
+                host.querySelectorAll('[data-reserve-line]:checked'),
+                function (box) { return box.value; });
+        }
+
+        function lineWord(n) {
+            return n === 1 ? 'řádek' : n < 5 ? 'řádky' : 'řádků';
+        }
+
+        // Vydat cannot reuse run()'s own ask-then-run: the confirmation has to say what the
+        // plan actually is (count, quantity, why a line was left out), and that is only
+        // known after asking the server, not before. PreviewShip writes nothing and locks
+        // nothing, so asking twice - once to show the plan, once more inside run() to post it
+        // - costs nothing but a round trip, and keeps the browser from ever trusting a plan
+        // it built itself.
+        function previewAndConfirmShip(form, mode, lineNos) {
+            if (form.dataset.busy === '1') {
+                return;
+            }
+
+            busy(form, true);
+
+            var body = new FormData();
+            var noField = form.querySelector('[name="no"]');
+
+            body.append('no', noField ? noField.value : '');
+            body.append('mode', mode);
+            lineNos.forEach(function (n) { body.append('lineNos', n); });
+
+            var token = form.querySelector('input[name="__RequestVerificationToken"]');
+
+            if (token) {
+                body.append('__RequestVerificationToken', token.value);
+            }
+
+            fetch(form.dataset.previewUrl, {
+                method: 'POST',
+                body: body,
+                headers: { 'X-Requested-With': 'fetch' },
+                credentials: 'same-origin'
+            }).then(function (response) {
+                return response.json().catch(function () {
+                    return { ok: false, error: 'Náhled výdeje se nepodařilo získat.' };
+                });
+            }).then(function (data) {
+                busy(form, false);
+
+                if (!data.ok) {
+                    say('error', data.error || 'Náhled výdeje se nepodařilo získat.');
+                    return;
+                }
+
+                if (data.lineCount === 0) {
+                    say('info', data.skipped && data.skipped.length
+                        ? 'Nic k vydání - vše bylo přeskočeno.'
+                        : 'Nic k vydání.');
+                    return;
+                }
+
+                var question = 'Vydat ' + data.lineCount + ' ' + lineWord(data.lineCount)
+                    + ', celkem ' + data.totalQty + '.';
+
+                if (data.skipped && data.skipped.length) {
+                    question += ' Přeskočeno: ' + data.skipped.map(function (s) {
+                        return 'řádek ' + s.lineNo + ' (' + s.reason + ')';
+                    }).join('; ') + '.';
+                }
+
+                ask(question, function () {
+                    run(form, { mode: mode, lineNos: lineNos.join(',') }, null);
+                });
+            }).catch(function () {
+                busy(form, false);
+                say('error', 'Náhled výdeje se nepodařilo získat.');
+            });
         }
 
         // ---- one place for every click and change inside the table
@@ -735,12 +882,23 @@
             var isUpdate = form.dataset.lineForm !== undefined;
             var isDelete = form.dataset.lineDelete !== undefined;
             var isReserve = form.dataset.reserveForm !== undefined;
+            var isShip = form.dataset.shipForm !== undefined;
 
-            if (!isAdd && !isUpdate && !isDelete && !isReserve) {
+            if (!isAdd && !isUpdate && !isDelete && !isReserve && !isShip) {
                 return;
             }
 
             event.preventDefault();
+
+            if (isShip) {
+                var shipOption = event.submitter;
+                var shipMode = shipOption ? shipOption.value : 'All';
+                var shipLineNos = shipMode === 'Selected' ? tickedLineNos() : [];
+
+                previewAndConfirmShip(form, shipMode, shipLineNos);
+
+                return;
+            }
 
             if (isAdd) {
                 run(form, null, function (data) {

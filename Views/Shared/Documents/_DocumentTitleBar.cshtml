@@ -17,10 +17,15 @@
             data-caption="@Model.Caption" data-document-no="@Model.DocumentNo"
             data-party-missing="@Model.PartyMissing">@Model.Heading</h1>
 
-        @if (Model.Status is { } status)
-        {
-            <span class="cardis-chip cardis-chip-@status.Variant" data-test="document-status">@status.Text</span>
-        }
+        @* Wrapped so a fetch that moves the status - only Vydat does, so far - can replace
+           it without touching the title next to it. display: contents keeps the wrapper out
+           of the layout the chip already had. *@
+        <span data-doc-status style="display: contents">
+            @if (Model.Status is { } status)
+            {
+                <span class="cardis-chip cardis-chip-@status.Variant" data-test="document-status">@status.Text</span>
+            }
+        </span>
     </div>
 
     <div class="cardis-doc-actions">

@@ -178,6 +178,14 @@
             clearFieldErrors();
 
             if (result.ok && result.data && result.data.saved) {
+                // The save changed something a field-by-field patch cannot reach - a line's
+                // price, a payer the page has no input for. The card is stale in ways
+                // applyServerFields was never meant to fix, so it is fetched fresh instead.
+                if (result.data.reload) {
+                    window.location.reload();
+                    return true;
+                }
+
                 applyServerFields(result.data.fields);
                 setStatus('Uloženo', 'is-saved');
 

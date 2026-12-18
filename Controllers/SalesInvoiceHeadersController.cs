@@ -51,6 +51,12 @@ namespace CARDIS.Controllers
         /// <summary>Where the Rezervovat outcome waits while the card is redirected to.</summary>
         private const string ReservationSummaryKey = "ReservationSummary";
 
+        /// <summary>Where the Vydat outcome waits while the card is redirected to.</summary>
+        private const string ShipSummaryKey = "ShipSummary";
+
+        private const string ShipModeAll = "All";
+        private const string ShipModeSelected = "Selected";
+
         public SalesInvoiceHeadersController(
             CardisDbContext context, NumberSeriesService numberSeriesService, SalesInvoicePostingService postingService,
             SalesShipmentPostingService shipmentPostingService, ICurrentUserService currentUser,
@@ -313,12 +319,31 @@ namespace CARDIS.Controllers
                     _currentUser.HasPermission(Permissions.SalesOrderCancelReservation);
 
                 await ApplyCoverageAsync(header, vm.Lines);
+
+                vm.CanShip = _currentUser.HasPermission(Permissions.SalesShipmentPost);
+
+                if (vm.CanShip)
+                {
+                    var lines = await _context.SalesInvoiceLines
+                        .AsNoTracking()
+                        .Where(l => l.Document_Type == "Order" && l.Document_No == header.Document_No)
+                        .ToListAsync();
+
+                    (vm.ShipAvailableLineCount, vm.ShipOutstandingLineCount) =
+                        await ShipCountsAsync(header, lines);
+                }
             }
 
             if (TempData[ReservationSummaryKey] is string summaryJson)
             {
                 ViewBag.ReservationSummary = System.Text.Json.JsonSerializer
                     .Deserialize<ReservationActionSummary>(summaryJson);
+            }
+
+            if (TempData[ShipSummaryKey] is string shipSummaryJson)
+            {
+                ViewBag.ShipSummary = System.Text.Json.JsonSerializer
+                    .Deserialize<ShipActionSummary>(shipSummaryJson);
             }
 
             // Why Smazat cannot be pressed, straight from the guard that would refuse the
@@ -474,16 +499,35 @@ namespace CARDIS.Controllers
         {
             var actions = new List<DocumentActionViewModel>();
 
-            // Účtovat is not one irreversible step: it opens the dialog that chooses between
-            // shipping the goods, billing what already went out, or both. Drawn for anyone
-            // who may do either half - the dialog hides the half they may not.
+            // Účtovat used to open one dialog that could ship, invoice, or both. Shipping
+            // moved to Vydat above the lines (its own button, its own confirmation) and no
+            // longer lives here at all. Billing has nowhere to go yet, so it is shown but
+            // dead until "Vytvořit fakturu" is built - see Fakturovat below for where the
+            // old dialog's invoicing half still runs in the meantime.
             if (editable && _currentUser.HasAnyPermission(
                     Permissions.SalesShipmentPost, Permissions.SalesInvoicePost))
             {
                 actions.Add(new DocumentActionViewModel
                 {
-                    Text = "Účtovat",
+                    Text = "Vytvořit fakturu",
                     Style = "btn-success",
+                    TestId = "create-invoice",
+                    DisabledReason = "Připravujeme"
+                });
+            }
+
+            // Not asked for by name, but Účtovat's billing half (CreateInvoiceFromShipmentsAsync,
+            // via the PostOrder dialog) has to stay reachable from somewhere until Vytvořit
+            // fakturu above actually works - see the brief's own instruction not to drop a
+            // working capability without one. The dialog still offers to ship too; that is
+            // harmless (ShipAsync is the same call either way) but is not the way in any more,
+            // which "(dočasně)" is here to say out loud rather than leave to be discovered.
+            if (editable && _currentUser.HasPermission(Permissions.SalesInvoicePost))
+            {
+                actions.Add(new DocumentActionViewModel
+                {
+                    Text = "Fakturovat (dočasně)",
+                    Style = "btn-outline-success",
                     TestId = "post-document",
                     Url = Url.Action("PostOrder", "SalesInvoiceHeaders", new { no = header.Document_No })
                 });
@@ -683,7 +727,13 @@ namespace CARDIS.Controllers
         /// picked; doing it again here is what makes a document written without JavaScript
         /// - an import, a direct post - come out the same.
         /// </summary>
-        private async Task ApplyHeaderEditsAsync(SalesInvoiceHeader existing, SalesInvoiceHeaderCardViewModel vm)
+        /// <summary>
+        /// Returns whether the customer or the payer just moved - the one thing an autosave
+        /// cannot patch back into the page on its own, because it re-prices lines that live
+        /// in a form of their own and names a payer that autosave's field list never carried.
+        /// SaveHeader uses this to ask the browser for a full reload instead.
+        /// </summary>
+        private async Task<bool> ApplyHeaderEditsAsync(SalesInvoiceHeader existing, SalesInvoiceHeaderCardViewModel vm)
         {
             // Only the fields this post actually carried are written. A post that says
             // nothing about the customer leaves the customer as the database has it, so no
@@ -756,32 +806,92 @@ namespace CARDIS.Controllers
                 // lands on is theirs too. Left empty when they have none, so posting says
                 // so instead of quietly booking the debt against the buyer's account.
                 existing.Customer_Posting_Group = payer?.Customer_Posting_Group;
+
+                // The price band is the payer's, not the sell-to customer's: a customer
+                // change moves the payer (above), which moves the band; a payer change on
+                // its own moves it the same way, the customer never having to move at all.
+                existing.Item_Sales_Price_Group = payer?.Item_Sales_Price_Group;
             }
+
+            // Either change can have just moved the price band, and CustomerChangeVerdictAsync
+            // used to only warn about that and leave the old prices standing on every Item
+            // line. Re-quote them now that the band is settled.
+            if (customerChanged || payerChanged)
+            {
+                await RecalculateLinePricesAsync(existing);
+            }
+
+            return customerChanged || payerChanged;
         }
 
         /// <summary>
-        /// The price band the document is priced in: the customer's, because the header
-        /// does not carry one of its own.
+        /// Re-quotes every Item line from the price list after the customer just changed -
+        /// what the warning in <see cref="CustomerChangeVerdictAsync"/> used to be the whole
+        /// answer to. Only Unit_Price (and what is added up from it) moves: a
+        /// Line_Discount_Percent someone typed in by hand is theirs and is left alone, the
+        /// same way AddLine never overwrites a price someone typed.
         /// </summary>
-        private async Task<string?> SalesPriceGroupAsync(SalesInvoiceHeader header)
+        private async Task RecalculateLinePricesAsync(SalesInvoiceHeader header)
         {
-            if (string.IsNullOrWhiteSpace(header.Customer_No))
+            var lines = await _context.SalesInvoiceLines
+                .Where(l => l.Document_Type == header.Document_Type
+                            && l.Document_No == header.Document_No
+                            && l.Type == DocumentLineTypes.Item)
+                .ToListAsync();
+
+            if (lines.Count == 0)
             {
-                return null;
+                return;
             }
 
-            return await _context.Customers
-                .Where(c => c.CustomerNo == header.Customer_No)
-                .Select(c => c.ItemSalesPriceGroup)
-                .FirstOrDefaultAsync();
+            var salesPriceGroup = await SalesPriceGroupAsync(header);
+
+            foreach (var line in lines)
+            {
+                var priced = await _defaults.ForLineAsync(
+                    line.Type, line.No_, header.General_Group_Code, line.Location_Code,
+                    new LinePriceContext
+                    {
+                        Target = "Unit Price",
+                        Sales_Price_Group = salesPriceGroup,
+                        Purch_Order_Type = header.Purch_Order_Type,
+                        Document_Date = header.Document_Date
+                    });
+
+                if (priced.Price == null)
+                {
+                    continue;
+                }
+
+                line.Unit_Price = priced.Price;
+                line.Line_Amount = LineAmountOf(line.Quantity, line.Unit_Price, line.Line_Discount_Percent);
+
+                var vatPercent = line.VAT_Percent ?? 0m;
+                line.Amount_Including_VAT = line.Line_Amount.HasValue
+                    ? line.Line_Amount * (1 + vatPercent / 100m)
+                    : null;
+            }
+
+            await _context.SaveChangesAsync();
+            await RecalculateHeaderTotalsAsync(header.Document_Type, header.Document_No);
+        }
+
+        /// <summary>
+        /// The price band the document is priced in. Stored on the header (see
+        /// Item_Sales_Price_Group's own comment for why) rather than read from the customer
+        /// fresh each time - ApplyHeaderEditsAsync is what keeps it in step with the payer.
+        /// </summary>
+        private static Task<string?> SalesPriceGroupAsync(SalesInvoiceHeader header)
+        {
+            return Task.FromResult(header.Item_Sales_Price_Group);
         }
 
         /// <summary>
         /// What a change of customer on this document costs. Lines alone are not a reason to
-        /// refuse: they were priced under the old customer's price group and discounts, which
-        /// is something to tell the user, not something to stop them doing - a counter sale
-        /// typed under the wrong customer is an ordinary mistake and a whole new document is
-        /// a heavy way to fix it.
+        /// refuse: ApplyHeaderEditsAsync re-quotes every Item line from the new customer's
+        /// price group right after this verdict is returned, so the only thing left to warn
+        /// about is what re-pricing cannot reach - a counter sale typed under the wrong
+        /// customer is an ordinary mistake and a whole new document is a heavy way to fix it.
         ///
         /// What cannot be moved is a line that has already been posted. A shipment or an
         /// invoice was made out to the customer on the header, and the stock and the ledger
@@ -823,6 +933,7 @@ namespace CARDIS.Controllers
                 .Select(l => new
                 {
                     l.Line_No,
+                    l.Type,
                     Shipped = l.Quantity_Shipped ?? 0m,
                     Invoiced = l.Quantity_Invoiced ?? 0m
                 })
@@ -853,13 +964,28 @@ namespace CARDIS.Controllers
                     + "Dokud se z dokladu nic nevydá ani nevyfakturuje, změnit ho jde.");
             }
 
-            var many = lines.Count == 1
-                ? "řádek si ponechal"
-                : lines.Count < 5 ? "řádky si ponechaly" : "řádků si ponechalo";
+            // Only an Item line has a price list behind it - re-pricing never touches a
+            // Vehicle, an Account or a Labor line, so that is the one thing still worth
+            // telling the user about after the swap.
+            var itemLines = lines.Count(l => l.Type == DocumentLineTypes.Item);
+            var otherLines = lines.Count - itemLines;
+
+            if (itemLines == 0)
+            {
+                return CustomerChangeVerdict.Allowed;
+            }
+
+            var many = itemLines == 1
+                ? "řádku byla přepočítána cena"
+                : itemLines < 5 ? "řádcích byly přepočítány ceny" : "řádcích bylo přepočítáno cen";
+
+            var otherNote = otherLines > 0
+                ? $" ({otherLines} {(otherLines == 1 ? "ostatní řádek" : "ostatních řádků")} se netýká - nemá cenový ceník.)"
+                : "";
 
             return CustomerChangeVerdict.Yes(
-                $"Zákazník byl změněn, ale {lines.Count} {many} ceny a slevy původního "
-                + "zákazníka - nový může mít jinou cenovou skupinu. Zkontrolujte ceny na řádcích.");
+                $"Zákazník byl změněn, na {itemLines} {many} podle nové cenové skupiny - "
+                + $"zkontrolujte je.{otherNote}");
         }
 
         /// <summary>
@@ -900,14 +1026,27 @@ namespace CARDIS.Controllers
                 return HeaderRefused(verdict.Refusal, nameof(vm.Customer_No));
             }
 
-            await ApplyHeaderEditsAsync(existing, vm);
+            var needsReload = await ApplyHeaderEditsAsync(existing, vm);
 
             await _context.SaveChangesAsync();
+
+            // A reload throws away the JSON response before document-autosave.js ever reads
+            // the warning out of it, so it travels the same way a plain POST to Card carries
+            // it: through TempData, to whatever the reload's own Card GET renders.
+            if (needsReload && verdict.Warning != null)
+            {
+                TempData["HeaderWarning"] = verdict.Warning;
+            }
 
             // What the server owns goes back to the card: the totals computed from the lines,
             // the lookup codes as they were normalized (a code typed in the wrong case or
             // picked by description snaps back to the stored one), and anything the customer
             // filled in - so a card whose JavaScript did not fire still catches up on save.
+            //
+            // A customer or payer change is not one of these patches: it re-prices Item lines
+            // that live in a form of their own, which this field list cannot reach, and (on
+            // the shared card) names a payer the page has no input for at all. The browser is
+            // told to reload instead of being handed fields it cannot apply.
             return HeaderSaved(new Dictionary<string, string?>
             {
                 ["Amount"] = existing.Amount?.ToString(),
@@ -923,8 +1062,12 @@ namespace CARDIS.Controllers
                 ["Payment_Method_Code"] = existing.Payment_Method_Code,
                 ["Due_Date"] = existing.Due_Date?.ToString("yyyy-MM-dd"),
                 ["Location_Code"] = existing.Location_Code,
-                ["Status"] = existing.Status
-            }, verdict.Warning);
+                ["Status"] = existing.Status,
+                ["Bill_to_Customer_No"] = existing.Bill_to_Customer_No,
+                ["Bill_to_Customer_Name"] = existing.Bill_to_Customer_Name,
+                ["Phone_No"] = existing.Phone_No,
+                ["E_Mail"] = existing.E_Mail
+            }, verdict.Warning, reload: needsReload);
         }
 
         [HttpPost]
@@ -1017,6 +1160,7 @@ namespace CARDIS.Controllers
                     Payment_Terms_Code = quote.Payment_Terms_Code,
                     Payment_Method_Code = quote.Payment_Method_Code,
                     Location_Code = quote.Location_Code,
+                    Item_Sales_Price_Group = quote.Item_Sales_Price_Group,
                     Status = "Draft",
                     Amount = quote.Amount,
                     Amount_Including_VAT = quote.Amount_Including_VAT
@@ -2101,6 +2245,7 @@ namespace CARDIS.Controllers
                     Payment_Method_Code = order.Payment_Method_Code,
                     Branch_ID = order.Branch_ID,
                     Location_Code = order.Location_Code,
+                    Item_Sales_Price_Group = order.Item_Sales_Price_Group,
                     Status = "Draft"
                 });
 
@@ -2595,6 +2740,384 @@ namespace CARDIS.Controllers
             ReserveMode_Cancel => "Zrušit rezervaci",
             _ => mode
         };
+
+        // ==================================================================
+        // Vydat - what used to be the Ship half of Účtovat, now its own button above the
+        // lines. The GL and the stock side of this are entirely SalesShipmentPostingService's
+        // (FIFO, reserved layers first, locks, deadlock retry, the Quantity_Shipped bookkeeping
+        // and the order's status) - nothing here duplicates any of that. What lives on this
+        // side is only the plan a button press needs before it may call ShipAsync at all:
+        // which lines, how much of each, and why a line was left out.
+        // ==================================================================
+
+        /// <summary>
+        /// What Vydat would do, worked out once and used twice: unchanged for the
+        /// confirmation PreviewShip answers with, and again by Ship right before it actually
+        /// calls ShipAsync - so the plan the user confirmed is the plan that posts, not a
+        /// second guess taken under lock a moment later.
+        ///
+        /// Selected with nothing ticked plans nothing, on purpose: a button that silently
+        /// fell back to "all" the moment the selection was empty would ship lines nobody
+        /// pointed at.
+        ///
+        /// Two lines on the same item and location share one pool of free stock - exactly
+        /// what SalesShipmentPostingService.CheckStockAsync checks before ShipAsync writes
+        /// anything. Asking AvailableStockAsync once per line without remembering what an
+        /// earlier line in this same plan already spoke for would let both see the same free
+        /// quantity and plan for it twice; ShipAsync would then refuse the whole shipment
+        /// where this plan said everything was fine. The running total below is what keeps
+        /// the two checks agreeing: each line takes its own reservation first, and only the
+        /// rest draws on a pool every line for that item and location is seen reducing.
+        /// </summary>
+        private async Task<ShipActionSummary> BuildShipPlanAsync(
+            SalesInvoiceHeader header, List<SalesInvoiceLine> lines, string mode, int[]? lineNos)
+        {
+            var summary = new ShipActionSummary { Mode = mode };
+
+            var candidates = (mode == ShipModeSelected
+                ? lines.Where(l => lineNos != null && lineNos.Contains(l.Line_No))
+                : lines.AsEnumerable()).OrderBy(l => l.Line_No);
+
+            var freeRemaining = new Dictionary<(string ItemNo, string Location), decimal>();
+
+            foreach (var line in candidates)
+            {
+                // Not a real line at all - never worth reporting as skipped.
+                if (line.Type == "Comment")
+                {
+                    continue;
+                }
+
+                if (!SalesShipmentPostingService.IsShippableType(line.Type))
+                {
+                    summary.Skipped.Add(new ShipActionSkip
+                    {
+                        Line_No = line.Line_No,
+                        Item_No = line.No_,
+                        Reason = $"jiný typ ({line.Type})"
+                    });
+
+                    continue;
+                }
+
+                var outstanding = SalesShipmentPostingService.OutstandingQuantity(line);
+
+                if (outstanding <= 0m)
+                {
+                    summary.Skipped.Add(new ShipActionSkip
+                    {
+                        Line_No = line.Line_No,
+                        Item_No = line.No_,
+                        Reason = "nulové množství k výdeji - už vydáno celé"
+                    });
+
+                    continue;
+                }
+
+                var location = SalesShipmentPostingService.LocationOf(line, header);
+
+                if (string.IsNullOrWhiteSpace(location) || string.IsNullOrWhiteSpace(line.No_))
+                {
+                    summary.Skipped.Add(new ShipActionSkip
+                    {
+                        Line_No = line.Line_No,
+                        Item_No = line.No_,
+                        Reason = "chybí lokace"
+                    });
+
+                    continue;
+                }
+
+                var key = (line.No_!, location!);
+
+                var (free, reservedForLine) = await InventoryFifoConsumer.AvailableAsync(
+                    _context, line.No_!, location!,
+                    ReservationDemand.SalesLine(header.Document_No, line.Line_No));
+
+                if (!freeRemaining.TryGetValue(key, out var remainingFree))
+                {
+                    remainingFree = Math.Max(free, 0m);
+                }
+
+                // The line's own reservation is exclusively its - taken first, and never
+                // shared with anybody else's line - with only what is still outstanding
+                // after that drawing on the pool the rest of this plan is also spending from.
+                var ownShare = Math.Min(outstanding, Math.Max(reservedForLine, 0m));
+                var fromPool = Math.Min(outstanding - ownShare, remainingFree);
+                var quantity = ownShare + fromPool;
+
+                freeRemaining[key] = remainingFree - fromPool;
+
+                if (quantity <= 0m)
+                {
+                    summary.Skipped.Add(new ShipActionSkip
+                    {
+                        Line_No = line.Line_No,
+                        Item_No = line.No_,
+                        Reason = "nedostupné - na skladě není nic volného"
+                    });
+
+                    continue;
+                }
+
+                summary.Lines.Add(new ShipActionLine
+                {
+                    Line_No = line.Line_No,
+                    Item_No = line.No_,
+                    Description = line.Description,
+                    Quantity = quantity
+                });
+            }
+
+            return summary;
+        }
+
+        /// <summary>
+        /// The counts behind the button's own label - "Vydat (dostupné: 3 ze 4 řádků)" - kept
+        /// apart from <see cref="BuildShipPlanAsync"/> because the label needs no quantities
+        /// and no skip reasons, only how many lines still owe something and how many of those
+        /// have anything free right now.
+        /// </summary>
+        private async Task<(int Available, int Outstanding)> ShipCountsAsync(
+            SalesInvoiceHeader header, List<SalesInvoiceLine> lines)
+        {
+            var outstanding = 0;
+            var available = 0;
+
+            foreach (var line in lines)
+            {
+                if (!SalesShipmentPostingService.IsShippableType(line.Type)
+                    || SalesShipmentPostingService.OutstandingQuantity(line) <= 0m)
+                {
+                    continue;
+                }
+
+                outstanding++;
+
+                var location = SalesShipmentPostingService.LocationOf(line, header);
+
+                if (string.IsNullOrWhiteSpace(location))
+                {
+                    continue;
+                }
+
+                var free = await _shipmentPostingService.AvailableStockAsync(
+                    line.No_, location, header.Document_No, line.Line_No);
+
+                if (free > 0m)
+                {
+                    available++;
+                }
+            }
+
+            return (available, outstanding);
+        }
+
+        /// <summary>
+        /// The plan Vydat is about to carry out, for the confirmation bar - no lock, no
+        /// write, so pressing the button costs nothing and a plan nobody confirms changes
+        /// nothing on the order.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> PreviewShip(string no, string mode, int[]? lineNos)
+        {
+            if (!_currentUser.HasPermission(Permissions.SalesShipmentPost))
+            {
+                Response.StatusCode = StatusCodes.Status403Forbidden;
+
+                return Json(new { ok = false, error = "K této akci nemáte oprávnění." });
+            }
+
+            var header = await _context.SalesInvoiceHeaders
+                .AsNoTracking()
+                .FirstOrDefaultAsync(h => h.Document_Type == "Order" && h.Document_No == no);
+
+            if (header == null)
+            {
+                return Json(new { ok = false, error = $"Objednávka '{no}' nebyla nalezena." });
+            }
+
+            if (SalesOrderStatus.IsLocked(header.Status))
+            {
+                return Json(new
+                {
+                    ok = false,
+                    error = $"Objednávka {no} je ve stavu '{header.Status}' a nelze z ní vydávat zboží."
+                });
+            }
+
+            var lines = await _context.SalesInvoiceLines
+                .AsNoTracking()
+                .Where(l => l.Document_Type == "Order" && l.Document_No == no)
+                .OrderBy(l => l.Line_No)
+                .ToListAsync();
+
+            var plan = await BuildShipPlanAsync(header, lines, mode, lineNos);
+
+            return Json(new
+            {
+                ok = true,
+                lineCount = plan.Lines.Count,
+                totalQty = DocumentMoney.Quantity(plan.TotalQuantity),
+                lines = plan.Lines.Select(l => new
+                {
+                    lineNo = l.Line_No, itemNo = l.Item_No, description = l.Description,
+                    qty = DocumentMoney.Quantity(l.Quantity)
+                }),
+                // Named explicitly rather than left to the default camelCase policy, which
+                // only lowercases the first letter: "Line_No" would otherwise reach the
+                // browser as "line_No", not "lineNo", and previewAndConfirmShip's s.lineNo
+                // would read undefined.
+                skipped = plan.Skipped.Select(s => new { lineNo = s.Line_No, itemNo = s.Item_No, reason = s.Reason })
+            });
+        }
+
+        /// <summary>
+        /// The Vydat button: re-plans exactly as PreviewShip just did (stock can move between
+        /// the two calls, so the plan is not trusted from the browser) and, if there is
+        /// anything left in it, hands the quantities to
+        /// <see cref="SalesShipmentPostingService.ShipAsync"/> - the one place that locks,
+        /// retries on deadlock and actually moves stock.
+        /// </summary>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Ship(string no, string mode, int[]? lineNos)
+        {
+            if (!_currentUser.HasPermission(Permissions.SalesShipmentPost))
+            {
+                if (this.IsFetchRequest())
+                {
+                    Response.StatusCode = StatusCodes.Status403Forbidden;
+
+                    return Json(new { ok = false, error = "K této akci nemáte oprávnění." });
+                }
+
+                return RedirectToAction("Denied", "Account");
+            }
+
+            var header = await _context.SalesInvoiceHeaders
+                .FirstOrDefaultAsync(h => h.Document_Type == "Order" && h.Document_No == no);
+
+            if (header == null)
+            {
+                return NotFound();
+            }
+
+            if (SalesOrderStatus.IsLocked(header.Status))
+            {
+                TempData["PostError"] = $"Objednávka {no} je ve stavu '{header.Status}' a nelze z ní vydávat zboží.";
+
+                return await ShipOutcomeAsync(no, null);
+            }
+
+            var lines = await _context.SalesInvoiceLines
+                .AsNoTracking()
+                .Where(l => l.Document_Type == "Order" && l.Document_No == no)
+                .OrderBy(l => l.Line_No)
+                .ToListAsync();
+
+            var plan = await BuildShipPlanAsync(header, lines, mode, lineNos);
+
+            if (plan.Lines.Count == 0)
+            {
+                TempData["PostError"] = mode == ShipModeSelected
+                    ? "Nic k vydání - z vybraných řádků není dostupný žádný."
+                    : "Nic k vydání - žádný řádek není dostupný.";
+
+                return await ShipOutcomeAsync(no, plan);
+            }
+
+            var requested = plan.Lines.ToDictionary(l => l.Line_No, l => l.Quantity);
+
+            var result = await _shipmentPostingService.ShipAsync(
+                no, DateOnly.FromDateTime(DateTime.Today), requested);
+
+            if (!result.Success)
+            {
+                TempData["PostError"] = result.ErrorMessage;
+
+                return await ShipOutcomeAsync(no, null);
+            }
+
+            plan.ShipmentNo = result.ShipmentNo;
+
+            TempData["LineNotice"] = plan.Skipped.Count == 0
+                ? $"Výdejka {result.ShipmentNo} byla vydána."
+                : $"Výdejka {result.ShipmentNo} byla vydána. Přeskočeno {plan.Skipped.Count} "
+                    + (plan.Skipped.Count == 1 ? "řádek" : plan.Skipped.Count < 5 ? "řádky" : "řádků") + ".";
+
+            return await ShipOutcomeAsync(no, plan);
+        }
+
+        /// <summary>
+        /// The same shape LineOutcomeAsync answers every other line action with, plus what is
+        /// particular to Vydat: the summary (confirmed or not, so a 0-line plan still explains
+        /// itself) and the status chip, since shipping is the one action that can move it
+        /// without a Delete or an Add ever being involved.
+        /// </summary>
+        private async Task<IActionResult> ShipOutcomeAsync(string no, ShipActionSummary? plan)
+        {
+            if (!this.IsFetchRequest())
+            {
+                if (plan != null)
+                {
+                    TempData[ShipSummaryKey] = System.Text.Json.JsonSerializer.Serialize(plan);
+                }
+
+                return RedirectToAction("Card", new { documentType = "Order", no });
+            }
+
+            var error = TakeMessage("PostError");
+            var notice = TakeMessage("LineNotice");
+
+            if (error != null)
+            {
+                return Json(new
+                {
+                    ok = false,
+                    error,
+                    summaryHtml = plan == null ? null : await this.RenderPartialToStringAsync("_ShipSummary", plan)
+                });
+            }
+
+            var header = await _context.SalesInvoiceHeaders
+                .AsNoTracking()
+                .FirstOrDefaultAsync(h => h.Document_Type == "Order" && h.Document_No == no);
+
+            var panel = await LinesPanelAsync("Order", no);
+
+            int shipAvailable = 0, shipOutstanding = 0;
+
+            if (header != null)
+            {
+                var lines = await _context.SalesInvoiceLines
+                    .AsNoTracking()
+                    .Where(l => l.Document_Type == "Order" && l.Document_No == no)
+                    .ToListAsync();
+
+                (shipAvailable, shipOutstanding) = await ShipCountsAsync(header, lines);
+            }
+
+            var status = header == null || panel == null
+                ? null
+                : OrderStatusChip(header, panel.Rows);
+
+            return Json(new
+            {
+                ok = true,
+                html = panel == null ? null : await this.RenderPartialToStringAsync("Documents/_DocumentLines", panel),
+                actionsHtml = await ActionBarHtmlAsync("Order", no),
+                amount = DocumentMoney.WithCurrency(panel?.Amount, panel?.CurrencyCode),
+                amountInclVat = DocumentMoney.WithCurrency(panel?.AmountIncludingVAT, panel?.CurrencyCode),
+                summaryHtml = plan == null ? null : await this.RenderPartialToStringAsync("_ShipSummary", plan),
+                statusText = status?.Text,
+                statusVariant = status?.Variant,
+                shipAvailable,
+                shipOutstanding,
+                notice
+            });
+        }
 
         /// <summary>
         /// The per-line window: every entry the line ever had, with its chain. Reading it

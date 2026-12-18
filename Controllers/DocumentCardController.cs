@@ -31,9 +31,12 @@ namespace CARDIS.Controllers
         /// A warning is for a change that went through but has a consequence the user cannot
         /// see from the header alone - swapping the customer under priced lines, say. It is
         /// not an error: the save happened, and the card says so as well as showing this.
+        /// Reload asks for more than a patch: the save changed something the posted fields
+        /// cannot carry back - a line's price, say, or a payer the page has no input for -
+        /// so the browser re-fetches the whole card instead of writing values into it.
         /// </summary>
-        protected IActionResult HeaderSaved(Dictionary<string, string?> fields, string? warning = null) =>
-            Json(new { saved = true, fields, warning });
+        protected IActionResult HeaderSaved(Dictionary<string, string?> fields, string? warning = null, bool reload = false) =>
+            Json(new { saved = true, fields, warning, reload });
 
         /// <summary>A value the card refuses, reported next to the field that carried it.</summary>
         protected IActionResult HeaderInvalid()

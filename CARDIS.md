@@ -832,12 +832,68 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   sticky= collapsed=>` (`TagHelpers/DocumentPanelTagHelper.cs`).
   Je to tag helper, ne partial: partial neumí dostat obsah jako
   parametr, musel by dostat model popisující každé pole.
-- **Akce dokladu patří nahoru, akce řádků nad tabulku.** Účtovat,
-  Smazat a Zpět na seznam jsou v titulní liště; Přidat řádek,
-  Rezervovat (Automaticky / Jen sklad / Jen sešit / Jen sešit –
-  rychlý / Zrušit) a případné další patří do lišty nad řádky. Lišta
-  je seznam `DocumentActionViewModel`, takže přidat tlačítko znamená
-  přidat položku.
+- **Akce dokladu patří nahoru, akce řádků nad tabulku.** Vytvořit
+  fakturu, Smazat a Zpět na seznam jsou v titulní liště; Přidat
+  řádek, Vydat (Vydat vše dostupné / Vydat vybrané / Vrátit vše /
+  Vrátit vybrané), Rezervovat (Automaticky / Jen sklad / Jen sešit /
+  Jen sešit – rychlý / Zrušit) a případné další patří do lišty nad
+  řádky. Lišta je seznam `DocumentActionViewModel`, takže přidat
+  tlačítko znamená přidat položku - kromě Vydat a Rezervovat, které
+  jsou rozbalovací tlačítko napsané přímo v `OrderCard.cshtml`, ne
+  přes tenhle seznam (potřebují vlastní formulář se zaškrtnutými
+  řádky a vlastní potvrzovací text, který `DocumentActionViewModel`
+  nenese).
+- **Účtovat se rozpadlo na dvě věci, protože dřív dělalo dvě věci
+  najednou.** Dřívější tlačítko Účtovat na prodejní objednávce
+  otvíralo `PostOrder` - dialog, který uměl vydat zboží, vyfakturovat
+  už vydané, nebo obojí najednou (`PostOrderAsync` → volitelně
+  `SalesShipmentPostingService.ShipAsync`, pak volitelně
+  `CreateInvoiceFromShipmentsAsync`). Výdej teď má vlastní tlačítko
+  (Vydat, viz níž) a billing zatím nemá kam jinam jít, než zůstat na
+  `PostOrder` - proto v titulní liště zůstává **Fakturovat
+  (dočasně)**, stejná akce, stejná URL, jen přejmenovaná, aby bylo
+  vidět, že je to provizorium do doby, než vznikne skutečné
+  "Vytvořit fakturu" (teď jen vypnuté tlačítko s popiskem
+  "Připravujeme" - `DisabledReason` na `DocumentActionViewModel`,
+  stejný mechanismus jako u Smazat, když to zakazuje `IDeletionGuard`).
+  Fakturovat (dočasně) proto pořád umí i vydat zboží ze svého
+  dialogu (nic se mu nebralo) - není to cesta, kterou se dnes chodí,
+  ale škodit nemůže, protože volá tutéž `ShipAsync`.
+- **Vydat**: split button vedle Rezervovat, stejný vzor (hlavní
+  tlačítko + šipka s nabídkou), ale s potvrzovací lištou navíc -
+  Rezervovat se ptá rovnou obecnou větou, Vydat napřed spočítá plán
+  (`PreviewShip`, nic nezapisuje) a zeptá se na něj konkrétně: počet
+  řádků, celkové množství, přeskočené řádky s důvodem. Teprve
+  potvrzení pošle `Ship`, který plán spočítá znovu (sklad se mezi
+  dotazem a potvrzením mohl hnout) a předá `ShipAsync` - FIFO,
+  přednost rezervovaným vrstvám, zámky, retry na deadlock, nic z toho
+  se neobchází.
+  * `SalesInvoiceHeadersController.BuildShipPlanAsync` je to
+    jediné místo, které rozhoduje, kolik se z které řádky vydá:
+    min(zbývá vydat, dostupné), kde dostupné bere `Vydat vše` ze
+    všech řádků a `Vydat vybrané` jen ze zaškrtnutých
+    (`[data-reserve-line]`, sdílené s Rezervovat - oddělený sloupec
+    checkboxů by to samé rozhodnutí "co je na téhle objednávce
+    zboží" duplikoval). Dvě řádky na stejnou položku a lokaci sdílí
+    jednu volnou zásobu - `BuildShipPlanAsync` ji drží v běžícím
+    součtu, přesně jak to před zápisem ověřuje
+    `SalesShipmentPostingService.CheckStockAsync`, jinak by si plán
+    mohl naplánovat totéž zboží dvakrát a `ShipAsync` by to pak
+    celé odmítl.
+  * Popisek hlavního tlačítka ("Vydat (dostupné: 3 z 4 řádků)") je
+    spočítaný na serveru (`ShipCountsAsync`) při vykreslení karty i
+    po každém Vydat (`shipAvailable`/`shipOutstanding` v odpovědi,
+    `swapShipAvailability` v JS); "Vydat vybrané (N)" je naopak čistě
+    klientské počítadlo zaškrtnutých - viz `retitle()`.
+  * Štítek stavu vedle titulku (Částečně vydáno / Vydáno) se mění
+    jen vydáním, ne přidáním/smazáním řádku, a `_DocumentTitleBar`
+    ho proto nekreslí s `actionsHtml`, ale samostatně: `[data-doc-status]`
+    obaluje čip, odpověď nese `statusText`/`statusVariant`,
+    `swapStatus` v JS ho přepíše (nebo nechá být, když odpověď o
+    stavu nic neříká - jinak by každá jiná akce na kartě čip smazala).
+  * Vrátit vše / Vrátit vybrané jsou v nabídce vidět, ale `disabled`
+    s titulkem "Připravujeme" - dobropisy k výdeji zatím neexistují,
+    tlačítka jen značí, kam by jednou patřily.
 - **Ukládání řádků bez načtení stránky.** Přidání, úprava, smazání
   řádku i rezervace jdou přes `fetch` s hlavičkou
   `X-Requested-With: fetch`; server pozná dotaz přes
@@ -1158,14 +1214,35 @@ doklad je drahé.
   zápisy. Hláška jmenuje první takový řádek a kolik je vydáno nebo
   fakturováno, u více řádků přidá „a dalších N“.
 - **S varováním** projde doklad, který má řádky, ale nic z nich
-  zaúčtovaného: ceny na řádcích se nepřepočítají, hlavička si vezme
-  hodnoty nového partnera celé (`overwrite: true`).
-- Varování není chyba: `HeaderSaved(fields, warning)` ho posílá
-  vedle `saved: true`, `document-autosave.js` ho vykreslí jako
+  zaúčtovaného: hlavička si vezme hodnoty nového partnera celé
+  (`overwrite: true`) a `RecalculateLinePricesAsync` hned po tom
+  přeceňuje řádky typu Item podle **plátcovy** `Item_Sales_Price_Group`
+  (`LinePriceService.ForLineAsync`); ruční `Line_Discount_Percent`
+  na řádku zůstává, protože to je sleva uživatele, ne ceníku.
+- Cenová skupina sama (`Sales_Invoice_Header.Item_Sales_Price_Group`,
+  stejně na `Posted_Sales_Invoice_Header`) je uložený sloupec, ne
+  dotaz za běhu – stejně jako `Purch_Order_Type`. Plní ji výhradně
+  `ApplyHeaderEditsAsync` z toho, kdo je zrovna plátce, takže se mění
+  jak při záměně zákazníka (ten posouvá plátce), tak při záměně
+  samotného plátce (zákazník zůstává). `SalesPriceGroupAsync` ji pak
+  jen čte z hlavičky – nikoho se už neptá.
+- Varování není chyba: `HeaderSaved(fields, warning, reload)` ho
+  posílá vedle `saved: true`, `document-autosave.js` ho vykreslí jako
   `alert alert-warning` do `[data-header-warnings]` (karta ho má nad
   hlavičkou) a malý stav v liště dál hlásí „Uloženo“. Bez JavaScriptu
   jde stejný text přes `TempData["HeaderWarning"]`, takže přímý POST
   na akci `Card` dopadne stejně.
+- Záměna partnera ale mění i to, co `fields` nikdy neslal zpátky:
+  přeceněné řádky (vlastní formulář, mimo hlavičku) a na sdílené
+  kartě i plátce samotného (`Bill_to_Customer_No` v `HEADER_FIELDS`
+  z `document-defaults.js` nikdy nebyl – jen jeho jméno). Proto
+  `ApplyHeaderEditsAsync` vrací, zda se zákazník nebo plátce změnil,
+  a `SaveHeader` v tom případě pošle `reload: true` místo (nebo vedle)
+  `fields`: `document-autosave.js` pak celou kartu znovu načte
+  (`window.location.reload()`), místo aby se snažil záplatovat
+  hodnoty, na které nemá pole. Varování proto putuje i přes
+  `TempData["HeaderWarning"]`, ne jen v JSON odpovědi, kterou reload
+  stejně zahodí dřív, než ji kdokoli přečte.
 - `applyServerFields` při zápisu hodnoty, kterou server změnil,
   pošle `input` i `change`. Titulek dokladu poslouchá na
   `[data-doc-party-name]`, takže bez těch událostí by po záměně

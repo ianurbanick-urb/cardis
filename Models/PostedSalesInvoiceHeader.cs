@@ -79,6 +79,10 @@ namespace CARDIS.Models
         /// </summary>
         [StringLength(10)]
         public string? Purch_Order_Type { get; set; }
+
+        /// <summary>The price band the document was priced in - carried over, not re-read from the payer.</summary>
+        [StringLength(10)]
+        public string? Item_Sales_Price_Group { get; set; }
     }
 }
 

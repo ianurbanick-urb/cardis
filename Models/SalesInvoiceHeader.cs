@@ -111,6 +111,16 @@ namespace CARDIS.Models
         /// </summary>
         [StringLength(10)]
         public string? Purch_Order_Type { get; set; }
+
+        /// <summary>
+        /// The price band this document is priced in - the payer's, not necessarily the
+        /// sell-to customer's. Stored rather than re-read each time, for the same reason
+        /// Purch_Order_Type is: a price rule changed later should not reprice what already
+        /// posted, and the payer moving to another band should not retouch an open document
+        /// nobody has re-saved since. Refreshed whenever the customer or the payer changes.
+        /// </summary>
+        [StringLength(10)]
+        public string? Item_Sales_Price_Group { get; set; }
     }
 }
 
