@@ -218,7 +218,11 @@
         var messages = document.querySelector('[data-lines-messages]');
         var confirmBox = document.querySelector('[data-lines-confirm]');
 
-        function say(kind, text) {
+        // printShipmentNo is optional: Vydat's own notice is the only one that ever carries
+        // it. The link is built as its own node, never by writing the number into markup, so
+        // nothing a shipment number could contain - it comes from a No. Series, never from a
+        // user - needs escaping in the first place.
+        function say(kind, text, printShipmentNo) {
             if (!messages) {
                 return;
             }
@@ -232,8 +236,26 @@
             var box = document.createElement('div');
 
             box.className = 'cardis-line-message cardis-line-message-' + kind;
-            box.textContent = text;
+            box.appendChild(document.createTextNode(text));
             box.setAttribute('data-test', 'line-message');
+
+            if (printShipmentNo) {
+                var shipForm = document.querySelector('[data-ship-form]');
+                var base = shipForm ? shipForm.dataset.printUrl : null;
+
+                if (base) {
+                    var link = document.createElement('a');
+
+                    link.href = base + '?no=' + encodeURIComponent(printShipmentNo);
+                    link.target = '_blank';
+                    link.rel = 'noopener';
+                    link.className = 'cardis-line-message-action';
+                    link.textContent = 'Tisk';
+                    link.setAttribute('data-test', 'print-shipment-notice');
+                    box.appendChild(link);
+                }
+            }
+
             messages.appendChild(box);
         }
 
@@ -433,7 +455,7 @@
             } else if (data.warning) {
                 say('warning', data.warning);
             } else if (data.notice) {
-                say('info', data.notice);
+                say('info', data.notice, data.noticeShipmentNo);
             } else {
                 say('info', null);
             }
@@ -1000,6 +1022,28 @@
         window.addEventListener('resize', measure);
     }
 
+    // A Tisk link that also puts away the panel it sits in - the shipment or reservation
+    // summary above the rows. Document-wide rather than scoped to the lines host: both panels
+    // (data-lines-summary) sit beside it, not inside it. The link's own target="_blank" still
+    // opens the print page normally; this only hides what is left behind on the card, with no
+    // request of its own - a reload already drops the panel once the Ship or Reserve answer
+    // is no longer the newest thing TempData is holding.
+    function initDismissCards() {
+        document.addEventListener('click', function (event) {
+            var trigger = event.target.closest('[data-dismiss-card]');
+
+            if (!trigger) {
+                return;
+            }
+
+            var card = trigger.closest('.card');
+
+            if (card) {
+                card.hidden = true;
+            }
+        });
+    }
+
     function start() {
         initNav();
         initSticky();
@@ -1007,6 +1051,7 @@
         initScroll();
         initLines();
         initTitle();
+        initDismissCards();
     }
 
     if (document.readyState === 'loading') {

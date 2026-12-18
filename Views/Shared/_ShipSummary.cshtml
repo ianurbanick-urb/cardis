@@ -4,6 +4,11 @@
     What the Vydat button just did, line by line. Shown on the card itself, the same place
     and shape as _ReservationSummary - the two buttons sit next to each other and should not
     read as two different programs.
+
+    Only a real shipment (ShipmentNo set) gets a Tisk link - the 0-line "nebylo co vydat"
+    case this same partial also renders has nothing to print. data-dismiss-card is read by
+    document-card.js: clicking Tisk also hides this panel, client-side only, the same way a
+    reload already would once the card is fetched fresh.
 *@
 
 <div class="card mb-3 border-success" id="shipSummary" data-test="ship-summary">
@@ -11,9 +16,18 @@
         <strong>
             @(Model.ShipmentNo != null ? $"Výdejka {Model.ShipmentNo}" : "Vydat")
         </strong>
-        <span class="text-muted small">
-            @Model.Lines.Count @(Model.Lines.Count == 1 ? "řádek" : Model.Lines.Count < 5 ? "řádky" : "řádků"),
-            celkem @Model.TotalQuantity.ToString("0.##")
+        <span class="d-flex align-items-center gap-2">
+            <span class="text-muted small">
+                @Model.Lines.Count @(Model.Lines.Count == 1 ? "řádek" : Model.Lines.Count < 5 ? "řádky" : "řádků"),
+                celkem @Model.TotalQuantity.ToString("0.##")
+            </span>
+
+            @if (Model.ShipmentNo != null)
+            {
+                <a class="btn btn-sm btn-outline-secondary" asp-controller="SalesShipments" asp-action="Print"
+                   asp-route-no="@Model.ShipmentNo" target="_blank" rel="noopener"
+                   data-dismiss-card data-test="print-shipment-panel">Tisk</a>
+            }
         </span>
     </div>
 

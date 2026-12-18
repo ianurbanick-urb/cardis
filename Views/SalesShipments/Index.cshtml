@@ -56,6 +56,9 @@
                 <td>@shipment.Posted_At</td>
                 <td>
                     <a asp-controller="SalesShipments" asp-action="Card" asp-route-no="@shipment.Shipment_No">Open</a>
+                    ·
+                    <a asp-controller="SalesShipments" asp-action="Print" asp-route-no="@shipment.Shipment_No"
+                       target="_blank" rel="noopener" data-test="print-shipment-row">Tisk</a>
                 </td>
             </tr>
         }

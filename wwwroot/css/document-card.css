@@ -581,6 +581,14 @@ select.cardis-cell-input {
     color: #052c65;
 }
 
+/* A Tisk link riding along inside the info message (Vydat's own notice only). */
+.cardis-line-message-action {
+    margin-left: .75rem;
+    font-weight: 600;
+    text-decoration: underline;
+    color: inherit;
+}
+
 /* Potvrzení akce nad řádky. window.confirm() by stránku zablokoval, tohle
    se zeptá na místě a nechá vidět, kolika řádků se akce týká. */
 .cardis-confirm {

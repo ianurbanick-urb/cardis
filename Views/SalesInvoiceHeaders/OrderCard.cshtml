@@ -353,6 +353,7 @@
         <form asp-controller="SalesInvoiceHeaders" asp-action="Ship" method="post"
               id="shipForm" data-requires-save="false" data-ship-form
               data-preview-url="@Url.Action("PreviewShip")"
+              data-print-url="@Url.Action("Print", "SalesShipments")"
               data-test="ship-form">
             <input type="hidden" name="no" value="@Model.Document_No" />
         </form>
@@ -507,7 +508,15 @@
                 }
                 else if (TempData["LineNotice"] is string lineNotice)
                 {
-                    <div class="cardis-line-message cardis-line-message-info" data-test="line-message">@lineNotice</div>
+                    <div class="cardis-line-message cardis-line-message-info" data-test="line-message">
+                        @lineNotice
+                        @if (TempData["LineNoticeShipmentNo"] is string noticeShipmentNo)
+                        {
+                            <a href="@Url.Action("Print", "SalesShipments", new { no = noticeShipmentNo })"
+                               target="_blank" rel="noopener" class="cardis-line-message-action"
+                               data-test="print-shipment-notice">Tisk</a>
+                        }
+                    </div>
                 }
             </div>
 

@@ -1,0 +1,149 @@
+@model CARDIS.ViewModels.ShipmentPrintViewModel
+@using CARDIS.ViewModels
+@{
+    Layout = null;
+    ViewData["Title"] = $"Výdejka {Model.ShipmentNo}";
+}
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Výdejka @Model.ShipmentNo</title>
+    <link rel="stylesheet" href="~/css/print-document.css" asp-append-version="true" />
+</head>
+<body>
+    @* Screen-only; @media print in print-document.css hides this entirely. No content below
+       depends on JavaScript running - these two buttons are the only script on the page. *@
+    <div class="print-toolbar">
+        <button type="button" class="print-btn-primary" onclick="window.print()">Vytisknout</button>
+        <button type="button" class="print-btn-secondary" onclick="window.close()">Zavřít</button>
+    </div>
+
+    <div class="print-sheet" data-test="print-sheet">
+        <div class="print-header">
+            <div class="print-company">
+                <strong>@(Model.BranchDisplay ?? "CARDIS")</strong>
+                @if (!string.IsNullOrWhiteSpace(Model.LocationDisplay) && Model.LocationDisplay != Model.BranchDisplay)
+                {
+                    <br />@Model.LocationDisplay
+                }
+            </div>
+
+            <div class="print-doc-heading">
+                <h1>Výdejka</h1>
+                <div class="print-doc-no" data-test="print-shipment-no">@Model.ShipmentNo</div>
+                <div class="print-doc-facts">
+                    Datum vydání: @(Model.PostingDate?.ToString("d. M. yyyy") ?? "—")<br />
+                    @if (!string.IsNullOrWhiteSpace(Model.OrderNo))
+                    {
+                        <text>Objednávka: @Model.OrderNo<br /></text>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(Model.LocationDisplay))
+                    {
+                        <text>Lokace: @Model.LocationDisplay<br /></text>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(Model.BranchDisplay))
+                    {
+                        <text>Pobočka: @Model.BranchDisplay</text>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="print-parties">
+            <div class="print-box" data-test="print-customer-box">
+                <h2>Odběratel</h2>
+                <p>
+                    <strong>@(Model.CustomerName ?? "—")</strong>
+                    @foreach (var line in Model.CustomerAddressLines)
+                    {
+                        <br />@line
+                    }
+                    @if (!string.IsNullOrWhiteSpace(Model.CustomerRegistrationNo))
+                    {
+                        <br /><text>IČ: @Model.CustomerRegistrationNo</text>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(Model.CustomerVatRegistrationNo))
+                    {
+                        <br /><text>DIČ: @Model.CustomerVatRegistrationNo</text>
+                    }
+                </p>
+            </div>
+
+            @if (Model.DeliveryAddressLines.Count > 0)
+            {
+                <div class="print-box" data-test="print-delivery-box">
+                    <h2>Dodací adresa</h2>
+                    <p>
+                        @for (var i = 0; i < Model.DeliveryAddressLines.Count; i++)
+                        {
+                            if (i > 0)
+                            {
+                                <br />
+                            }
+                            @Model.DeliveryAddressLines[i]
+                        }
+                    </p>
+                </div>
+            }
+        </div>
+
+        <table class="print-table" data-test="print-lines">
+            <thead>
+                <tr>
+                    <th>Řádek</th>
+                    <th>Číslo zboží</th>
+                    <th>Popis</th>
+                    <th>MJ</th>
+                    <th class="print-num">Množství</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var line in Model.Lines)
+                {
+                    <tr>
+                        <td>@line.LineNo</td>
+                        <td>@line.ItemNo</td>
+                        <td>@line.Description</td>
+                        <td>@line.UnitOfMeasure</td>
+                        <td class="print-num">@DocumentMoney.Quantity(line.Quantity)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="print-totals" data-test="print-totals">
+            Celkem položek: @Model.Lines.Count, celkem kusů: @DocumentMoney.Quantity(Model.TotalQuantity)
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(Model.Note))
+        {
+            <div class="print-note" data-test="print-note">
+                <h2>Poznámka</h2>
+                <p>@Model.Note</p>
+            </div>
+        }
+
+        <div class="print-issued">
+            Vydal: @(Model.IssuedBy ?? "—"), @Model.IssuedAt.ToString("d. M. yyyy H:mm")
+        </div>
+
+        <div class="print-signatures">
+            <div class="print-signature">
+                <div class="print-signature-line"></div>
+                Vydal
+            </div>
+            <div class="print-signature">
+                <div class="print-signature-line"></div>
+                Převzal (jméno, datum, podpis)
+            </div>
+        </div>
+
+        <div class="print-footer">
+            <span>Výdejka @Model.ShipmentNo</span>
+            <span>Strana</span>
+        </div>
+    </div>
+</body>
+</html>

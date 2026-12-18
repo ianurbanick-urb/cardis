@@ -3047,6 +3047,11 @@ namespace CARDIS.Controllers
                 : $"Výdejka {result.ShipmentNo} byla vydána. Přeskočeno {plan.Skipped.Count} "
                     + (plan.Skipped.Count == 1 ? "řádek" : plan.Skipped.Count < 5 ? "řádky" : "řádků") + ".";
 
+            // Carried separately from the sentence itself - the notice is plain text (it goes
+            // through a browser's textContent on the fetch path), but the card still owes a
+            // way to print what just posted, not only a description of it.
+            TempData["LineNoticeShipmentNo"] = result.ShipmentNo;
+
             return await ShipOutcomeAsync(no, plan);
         }
 
@@ -3070,6 +3075,7 @@ namespace CARDIS.Controllers
 
             var error = TakeMessage("PostError");
             var notice = TakeMessage("LineNotice");
+            var noticeShipmentNo = TakeMessage("LineNoticeShipmentNo");
 
             if (error != null)
             {
@@ -3115,7 +3121,8 @@ namespace CARDIS.Controllers
                 statusVariant = status?.Variant,
                 shipAvailable,
                 shipOutstanding,
-                notice
+                notice,
+                noticeShipmentNo
             });
         }
 

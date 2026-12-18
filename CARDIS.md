@@ -894,6 +894,46 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   * Vrátit vše / Vrátit vybrané jsou v nabídce vidět, ale `disabled`
     s titulkem "Připravujeme" - dobropisy k výdeji zatím neexistují,
     tlačítka jen značí, kam by jednou patřily.
+- **Tisk výdejky** (`SalesShipmentsController.Print`, `Views/SalesShipments/Print.cshtml`)
+  je svoje vlastní HTML stránka, ne kus karty: `Layout = null`, žádné menu ani horní
+  panel, jediné CSS je sdílené `wwwroot/css/print-document.css`, žádný JavaScript
+  obsahu (dvě tlačítka toolbaru - Vytisknout/Zavřít - jsou to jediné `<script>`-like
+  chování na stránce, a to inline `onclick`, ne modul). Právo je stejné jako na celý
+  archiv (`Sales.Shipment.Post` drží celou `SalesShipmentsController` na třídě),
+  neexistující číslo odpovídá 404 s textem, ne prázdnou stránkou.
+  * CARDIS nemá tabulku "Company Information" - záhlaví proto ukazuje jen to, co
+    existuje (`Branch.Description`, `Location.Description`), ne vymyšlenou adresu
+    nebo IČ/DIČ firmy. Odběratel je `Sales_Shipment_Header.Sell_to_Customer_No`
+    dotažený na `Customer` (jméno, `Address`, IČ, DIČ); dodací adresa a poznámka
+    (řádky typu `Comment` na objednávce) se čtou přes `Order_No` z
+    `Sales_Invoice_Header`/`_Line` - je to snímek dokladu v době vydání, ne
+    aktuální karta zákazníka.
+  * `@page { size: A4; margin: 15mm }` a `.print-table thead { display:
+    table-header-group }` + `tr { break-inside: avoid }` dělají, co se na stránce
+    s mnoha řádky čeká - záhlaví tabulky se opakuje, řádek se nepřelomí. Patička
+    s číslem výdejky je `position: fixed` (to repertuje na každé vytištěné straně
+    ve všech běžných enginech); "Strana X z Y" je navíc napsáno jako
+    `@page { @bottom-right { content: counter(page) " z " counter(pages) } }` -
+    správně podle specifikace, ale obyčejný tisk z prohlížeče (Ctrl+P i jeho
+    print-to-PDF) `@page` margin-box obsah nekreslí vůbec, takže se to reálně
+    projeví, až tenhle HTML/CSS pár uvidí skutečný paged-media engine. Proto je
+    v `print-document.css` zdůvodněno oběma větami najednou, ne jen jednou z nich.
+  * Stejný soubor `print-document.css` je myšlený pro každý příští tiskový doklad
+    (fakturu, dobropis) - stejné třídy (`print-sheet`, `print-header`,
+    `print-parties`, `print-box`, `print-table`, `print-footer`), stejný `@page`.
+    Až přibude generování PDF, vezme si přesně tuhle stránku (stejné HTML, stejné
+    CSS) a nebude muset nic kreslit znovu - to je důvod, proč stránka nezávisí na
+    JavaScriptu pro obsah a proč je `ShipmentPrintViewModel` čten vždy predem v
+    controlleru, ne dopočítáván ve view.
+  * Tisk se spouští ze tří míst na stejné URL (`SalesShipments/Print?no=...`,
+    `target="_blank" rel="noopener"`): z `_ShipSummary.cshtml` (panel po Vydat,
+    jen když `ShipmentNo` není null), z modré `LineNotice` zprávy na kartě
+    objednávky (`TempData["LineNoticeShipmentNo"]` nese číslo vedle textu zprávy,
+    protože zpráva samotná je čistý text) a z archivu (`Index.cshtml`,
+    `Card.cshtml`). Klik na Tisk v panelu panel zároveň schová - `[data-dismiss-card]`,
+    delegovaný listener v `document-card.js` (`initDismissCards`), ne request na
+    server: stejně jako refresh dnes nechá "Výdejka SH-..." zmizet, jen bez čekání
+    na refresh.
 - **Ukládání řádků bez načtení stránky.** Přidání, úprava, smazání
   řádku i rezervace jdou přes `fetch` s hlavičkou
   `X-Requested-With: fetch`; server pozná dotaz přes

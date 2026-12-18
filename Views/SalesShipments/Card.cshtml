@@ -8,7 +8,11 @@
 
 <div class="d-flex justify-content-between align-items-center">
     <h1>Sales Shipment @Model.Shipment_No</h1>
-    <a class="btn btn-secondary" asp-controller="SalesShipments" asp-action="Index">Zpět na seznam</a>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary" asp-controller="SalesShipments" asp-action="Print"
+           asp-route-no="@Model.Shipment_No" target="_blank" rel="noopener" data-test="print-shipment-card">Tisk</a>
+        <a class="btn btn-secondary" asp-controller="SalesShipments" asp-action="Index">Zpět na seznam</a>
+    </div>
 </div>
 
 @if (TempData["PostSuccess"] is string postSuccess)
