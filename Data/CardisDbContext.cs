@@ -14,6 +14,7 @@ namespace CARDIS.Data
         {
         }
 
+        public DbSet<CompanyInformation> CompanyInformations { get; set; }
         public DbSet<Customer> Customers { get; set; }
         public DbSet<Address> Addresses { get; set; }
         public DbSet<NumberSeries> NumberSeries { get; set; }

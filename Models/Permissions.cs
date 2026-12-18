@@ -102,6 +102,8 @@
         public const string PricingRecalcMake = "Pricing.Recalc.Make";
 
         public const string SetupView = "Setup.View";
+        public const string SetupCompanyView = "Setup.Company.View";
+        public const string SetupCompanyEdit = "Setup.Company.Edit";
         public const string SetupGeneralView = "Setup.General.View";
         public const string SetupGeneralEdit = "Setup.General.Edit";
         public const string SetupInventoryView = "Setup.Inventory.View";

@@ -21,12 +21,39 @@
     </div>
 
     <div class="print-sheet" data-test="print-sheet">
+        @{
+            // One line per fact the company record actually has - nothing invented where a
+            // field is blank, which is also why there is no line joined in with <br/> for an
+            // empty one. The bank fields are deliberately left out of this list: a shipment
+            // is not a payment document, whatever Company_Information carries for one.
+            var companyLines = new List<string>();
+
+            if (!string.IsNullOrWhiteSpace(Model.Company.Name)) { companyLines.Add(Model.Company.Name!); }
+            if (!string.IsNullOrWhiteSpace(Model.Company.Name2)) { companyLines.Add(Model.Company.Name2!); }
+            companyLines.AddRange(Model.Company.AddressLines);
+            if (!string.IsNullOrWhiteSpace(Model.Company.RegistrationNo)) { companyLines.Add("IČ: " + Model.Company.RegistrationNo); }
+            if (!string.IsNullOrWhiteSpace(Model.Company.VatRegistrationNo)) { companyLines.Add("DIČ: " + Model.Company.VatRegistrationNo); }
+            if (!string.IsNullOrWhiteSpace(Model.Company.PhoneNo)) { companyLines.Add("Tel: " + Model.Company.PhoneNo); }
+            if (!string.IsNullOrWhiteSpace(Model.Company.Email)) { companyLines.Add(Model.Company.Email!); }
+        }
+
         <div class="print-header">
-            <div class="print-company">
-                <strong>@(Model.BranchDisplay ?? "CARDIS")</strong>
-                @if (!string.IsNullOrWhiteSpace(Model.LocationDisplay) && Model.LocationDisplay != Model.BranchDisplay)
+            <div class="print-company" data-test="print-company">
+                @for (var i = 0; i < companyLines.Count; i++)
                 {
-                    <br />@Model.LocationDisplay
+                    if (i > 0)
+                    {
+                        <br />
+                    }
+
+                    if (i == 0)
+                    {
+                        <strong>@companyLines[i]</strong>
+                    }
+                    else
+                    {
+                        @companyLines[i]
+                    }
                 }
             </div>
 

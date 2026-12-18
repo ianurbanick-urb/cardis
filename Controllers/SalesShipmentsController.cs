@@ -17,10 +17,12 @@ namespace CARDIS.Controllers
     public class SalesShipmentsController : Controller
     {
         private readonly CardisDbContext _context;
+        private readonly ICompanyInfoService _companyInfo;
 
-        public SalesShipmentsController(CardisDbContext context)
+        public SalesShipmentsController(CardisDbContext context, ICompanyInfoService companyInfo)
         {
             _context = context;
+            _companyInfo = companyInfo;
         }
 
         public async Task<IActionResult> Index(string? customerNo = null)
@@ -113,12 +115,13 @@ namespace CARDIS.Controllers
                 OrderNo = header.Order_No,
                 IssuedBy = header.Posted_By,
                 IssuedAt = header.Posted_At,
-                Lines = lines
+                Lines = lines,
+                Company = await _companyInfo.GetForPrintAsync()
             };
 
-            // Branch and location carry no address or tax numbers of their own - CARDIS has no
-            // Company Information table - so the header shows what the branch record actually
-            // has (its name) and nothing invented in its place.
+            // Branch and location still show in the facts column on the right - they say
+            // which of the dealer's own locations the goods left from, which Company_Information
+            // (one row for the whole company) has no way to carry.
             if (!string.IsNullOrWhiteSpace(header.Branch_ID))
             {
                 vm.BranchDisplay = await _context.Branches

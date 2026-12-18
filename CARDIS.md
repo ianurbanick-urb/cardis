@@ -901,13 +901,14 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
   chování na stránce, a to inline `onclick`, ne modul). Právo je stejné jako na celý
   archiv (`Sales.Shipment.Post` drží celou `SalesShipmentsController` na třídě),
   neexistující číslo odpovídá 404 s textem, ne prázdnou stránkou.
-  * CARDIS nemá tabulku "Company Information" - záhlaví proto ukazuje jen to, co
-    existuje (`Branch.Description`, `Location.Description`), ne vymyšlenou adresu
-    nebo IČ/DIČ firmy. Odběratel je `Sales_Shipment_Header.Sell_to_Customer_No`
+  * Záhlaví vlevo je od `ICompanyInfoService.GetForPrintAsync()` - viz vlastní
+    sekce **Údaje o společnosti** níž. Odběratel je `Sales_Shipment_Header.Sell_to_Customer_No`
     dotažený na `Customer` (jméno, `Address`, IČ, DIČ); dodací adresa a poznámka
     (řádky typu `Comment` na objednávce) se čtou přes `Order_No` z
     `Sales_Invoice_Header`/`_Line` - je to snímek dokladu v době vydání, ne
-    aktuální karta zákazníka.
+    aktuální karta zákazníka. Lokace a pobočka (`Branch.Description`,
+    `Location.Description`) zůstávají ve faktech vpravo - jedna společnost může
+    mít víc poboček, ale jen jedny údaje o sobě.
   * `@page { size: A4; margin: 15mm }` a `.print-table thead { display:
     table-header-group }` + `tr { break-inside: avoid }` dělají, co se na stránce
     s mnoha řádky čeká - záhlaví tabulky se opakuje, řádek se nepřelomí. Patička
@@ -934,6 +935,43 @@ věci dohromady: co už je někomu slíbené a co si nákupčí přidal sám.
     delegovaný listener v `document-card.js` (`initDismissCards`), ne request na
     server: stejně jako refresh dnes nechá "Výdejka SH-..." zmizet, jen bez čekání
     na refresh.
+- **Údaje o společnosti** (`Company_Information`, Setup → Obecné → Údaje o
+  společnosti, `CompanyController`, `Views/Company/Index.cshtml`) je jediný
+  řádek pro celou aplikaci - `Primary_Key nvarchar(10)`, jediná platná hodnota
+  `''`, stejná konvence jako BC singleton tabulky. Bez cizích klíčů schválně:
+  `Country_Code` není vázaný na `Country`, aby šlo uložit, co je na vizitce,
+  i když zrovna není v číselníku.
+  * Čte ji výhradně `ICompanyInfoService` (`Services/CompanyInfoService.cs`) -
+    žádný budoucí tiskový doklad (faktura, objednávka) nemá sahat do
+    `Company_Information` přímo. `GetForPrintAsync()` vrací hotový
+    `CompanyPrintInfo` (jméno, adresní řádky už rozpadlé a bez prázdných,
+    IČ, DIČ, telefon, e-mail, web, poznámka k zápisu, cesta k logu) -
+    *a zvlášť* bankovní pole (`BankName`/`BankAccountNo`/`SwiftCode`), protože
+    ne každý doklad je smí tisknout (výdejka ne, faktura ano).
+  * Práva `Setup.Company.View`/`Setup.Company.Edit` - vzor
+    `GeneralPostingSetupsController`: View na třídě, Edit jen na POST akci.
+    Karta bez Edit práva vykreslí stejná pole jako `readonly` a schová
+    Uložit i Načíst z ARES, místo aby je nekreslila - řádky se tím nehýbou.
+  * **Načíst z ARES funguje beze změny kódu.** `wwwroot/js/ares-lookup.js` píše
+    podle `id` (`Name`, `RegistrationNo`, `VATRegistrationNo`, `AddressLine1`,
+    `PostCodeCode`, `City`, `CountryCode`), ne podle jména modelu - karta
+    společnosti má pole `Registration_No` apod. (s podtržítkem, jak chce
+    zadání), ale `asp-for="Registration_No" id="RegistrationNo"` dá poli
+    `name` z modelu a `id` pro sdílený skript zároveň, beze zbytku shodně se
+    zákaznickou kartou.
+  * Logo je jen cesta (`Logo_Path`, text pod `wwwroot`, např.
+    `uploads/logo.png`) - žádný upload, karta ji jen uloží. Stejně dobře
+    poslouží budoucímu `<img src="...">` na tiskové stránce i HTML→PDF
+    převodu, bez nutnosti ukládat binární data.
+  * **Migrace s diakritikou se MUSÍ pouštět s `-f 65001`** (viz Práce s DB
+    níž) - tahle byla ten případ, který to dokázal: `MERGE dbo.Permission`
+    s `N'Údaje o společnosti...'` spuštěný obyčejným `sqlcmd -i soubor.sql`
+    uložil `Area` o znak delší, než má být (`LEN('Obecné')` mělo vyjít 6,
+    vyšlo 7) - dlaždice v Setupu se pak vůbec neseskupila tam, kam měla.
+    Oprava byla pustit tutéž migraci znovu s `-f 65001`; `MERGE` existující
+    řádek přepsal správně. Dřívější migrace v týhle sérii either neměly nový
+    český text v `N'...'` literálu, nebo jim to vyšlo - tahle poznámka je
+    sem proto, aby příští migrace s katalogovým textem tu sázku už nebrala.
 - **Ukládání řádků bez načtení stránky.** Přidání, úprava, smazání
   řádku i rezervace jdou přes `fetch` s hlavičkou
   `X-Requested-With: fetch`; server pozná dotaz přes

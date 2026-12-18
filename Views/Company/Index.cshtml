@@ -1,0 +1,170 @@
+@model CARDIS.Models.CompanyInformation
+@using CARDIS.Services
+@inject ICurrentUserService CurrentUser
+
+@{
+    ViewData["Title"] = "Údaje o společnosti";
+    var canEdit = CurrentUser.HasPermission(CARDIS.Models.Permissions.SetupCompanyEdit);
+}
+
+<div class="d-flex justify-content-between align-items-center">
+    <h1>Údaje o společnosti</h1>
+    <a class="btn btn-secondary" asp-controller="Setup" asp-action="Index">Zpět do Setupu</a>
+</div>
+
+<p class="text-muted">
+    Název, adresa, IČ, DIČ a kontakt se tisknou na výdejky a další doklady (
+    <code>ICompanyInfoService</code>). Jeden řádek pro celou aplikaci, žádná pobočka
+    svoje vlastní nemá.
+</p>
+
+@if (TempData["PostSuccess"] is string postSuccess)
+{
+    <div class="alert alert-success">@postSuccess</div>
+}
+
+<form asp-controller="Company" asp-action="Index" method="post">
+    @Html.AntiForgeryToken()
+
+    <div class="card mb-3">
+        <div class="card-header"><strong>Firma</strong></div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label">Název</label>
+                    <input asp-for="Name" class="form-control" readonly="@(!canEdit)" />
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">Název 2</label>
+                    <input asp-for="Name_2" class="form-control" readonly="@(!canEdit)" />
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">IČ</label>
+                    <div class="input-group">
+                        <input asp-for="Registration_No" id="RegistrationNo" class="form-control" readonly="@(!canEdit)" />
+                        @if (canEdit)
+                        {
+                            <button type="button" id="aresLookupBtn" class="btn btn-outline-secondary">
+                                Načíst z ARES
+                            </button>
+                        }
+                    </div>
+                    <div id="aresLookupError" class="text-danger small mt-1 d-none" data-test="ares-error"></div>
+                    <div id="aresLookupNote" class="text-muted small mt-1 d-none" data-test="ares-note"></div>
+                    <button type="button" id="aresOverwriteBtn" class="btn btn-link btn-sm p-0 mt-1 d-none" data-test="ares-overwrite">
+                        Přepsat i vyplněná pole
+                    </button>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">DIČ</label>
+                    <input asp-for="VAT_Registration_No" id="VATRegistrationNo" class="form-control" readonly="@(!canEdit)" />
+                </div>
+
+                <div class="col-md-8">
+                    <label class="form-label">Adresa</label>
+                    <input asp-for="Address" id="AddressLine1" class="form-control" readonly="@(!canEdit)" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Adresa 2</label>
+                    <input asp-for="Address_2" class="form-control" readonly="@(!canEdit)" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">PSČ</label>
+                    @if (canEdit)
+                    {
+                        <lookup asp-for="Post_Code" id="PostCodeCode" entity="PostCode" />
+                    }
+                    else
+                    {
+                        <input asp-for="Post_Code" class="form-control" readonly />
+                    }
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">Město</label>
+                    <input asp-for="City" class="form-control" readonly="@(!canEdit)" />
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Země</label>
+                    @if (canEdit)
+                    {
+                        <lookup asp-for="Country_Code" id="CountryCode" entity="Country" />
+                    }
+                    else
+                    {
+                        <input asp-for="Country_Code" class="form-control" readonly />
+                    }
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Telefon</label>
+                    <input asp-for="Phone_No" class="form-control" readonly="@(!canEdit)" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">E-mail</label>
+                    <input asp-for="Email" type="email" class="form-control" readonly="@(!canEdit)" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Web</label>
+                    <input asp-for="Home_Page" class="form-control" readonly="@(!canEdit)" />
+                </div>
+
+                <div class="col-md-12">
+                    <label class="form-label">Poznámka k zápisu (obchodní rejstřík)</label>
+                    <input asp-for="Registry_Note" class="form-control" readonly="@(!canEdit)" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header"><strong>Banka</strong></div>
+        <div class="card-body">
+            <p class="text-muted small">
+                Tiskne se na faktury, ne na výdejky - výdej zboží není platební doklad.
+            </p>
+
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Banka</label>
+                    <input asp-for="Bank_Name" class="form-control" readonly="@(!canEdit)" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Účet (IBAN)</label>
+                    <input asp-for="Bank_Account_No" class="form-control" readonly="@(!canEdit)" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">SWIFT</label>
+                    <input asp-for="Swift_Code" class="form-control" readonly="@(!canEdit)" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header"><strong>Logo</strong></div>
+        <div class="card-body">
+            <label class="form-label">Cesta k souboru (pod wwwroot, např. uploads/logo.png)</label>
+            <input asp-for="Logo_Path" class="form-control" readonly="@(!canEdit)" />
+            <p class="text-muted small mt-1">
+                Nahrávání souboru karta zatím nenabízí - logo se nasadí ručně do
+                <code>wwwroot</code> a sem se napíše jeho cesta.
+            </p>
+        </div>
+    </div>
+
+    @if (canEdit)
+    {
+        <button type="submit" class="btn btn-primary">Uložit</button>
+    }
+</form>

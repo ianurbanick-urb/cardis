@@ -1,3 +1,5 @@
+using CARDIS.Services;
+
 namespace CARDIS.ViewModels
 {
     /// <summary>
@@ -10,6 +12,13 @@ namespace CARDIS.ViewModels
         public string ShipmentNo { get; set; } = "";
         public DateOnly? PostingDate { get; set; }
         public string? OrderNo { get; set; }
+
+        /// <summary>
+        /// The header's left-hand side - ICompanyInfoService.GetForPrintAsync(), shared with
+        /// whichever print page comes next. A shipment never shows the bank fields on it;
+        /// see Print.cshtml for where that line is drawn.
+        /// </summary>
+        public CompanyPrintInfo Company { get; set; } = new();
 
         public string? BranchDisplay { get; set; }
         public string? LocationDisplay { get; set; }
